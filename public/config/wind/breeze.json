@@ -1,0 +1,14 @@
+{
+  "baseSpeed": 5,
+  "direction": { "x": -1, "y": 0, "z": 0 },
+  "referenceHeight": 10,
+  "shearExponent": 0.14,
+  "veerRadiansPerMeter": 0.002,
+  "gustAmplitude": 0.12,
+  "gustPeriodSeconds": 7,
+  "gustPhaseRadians": 0,
+  "turbulenceIntensity": 0.08,
+  "turbulenceSeed": 1263551793,
+  "turbulenceLengthScale": 8,
+  "turbulenceTimeScale": 3
+}

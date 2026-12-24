@@ -1,0 +1,31 @@
+# Dependencies
+node_modules
+
+# Build
+dist
+
+# Environment
+.env
+.env.local
+
+# Editor
+.vscode
+.idea
+
+# OS
+.DS_Store
+
+# Skills
+.agents
+
+# Local XRift identity / upload state
+.xrift
+
+# Test and benchmark output
+coverage
+test-results
+*.log
+
+# Local tool caches
+.npm-cache
+.pnpm-store
