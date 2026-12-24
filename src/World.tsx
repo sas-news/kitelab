@@ -2,7 +2,6 @@ import {
   KiteSimulation,
   ProfileWind,
   resolveKiteConfig,
-  type ControlInput,
   type KiteConfigOverrides,
   type ProfileWindConfig,
   type SimulationSnapshot,
@@ -12,17 +11,15 @@ import { RigidBody } from '@react-three/rapier'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { SpawnPoint, useXRift } from '@xrift/world-components'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  FileLoader,
-  Group,
-  MathUtils,
-  Vector3,
-} from 'three'
+import { FileLoader, Group, Vector3 } from 'three'
 import { DebugVectorsView, type DebugVectorsHandle } from './components/DebugVectorsView'
 import { KiteView } from './components/KiteView'
 import { TetherView, type TetherViewHandle } from './components/TetherView'
-import { TelemetryPanel, type PanelCommand } from './components/TelemetryPanel'
+import { TelemetryPanel, type DeviceMode, type PanelCommand } from './components/TelemetryPanel'
+import { WindFieldView, type WindFieldViewHandle } from './components/WindFieldView'
+import { ControlMapper } from './platform/controls'
 import { PhysicsHaptics, type HapticGamepadLike } from './platform/haptics'
+import { runKiteLabSelfTests, type SelfTestReport } from './platform/selftest'
 import { sampleWebXRControllers } from './platform/webxr'
 import { COLORS, WORLD_CONFIG } from './constants'
 
@@ -31,10 +28,15 @@ export interface WorldProps {
   scale?: number
 }
 
-const ZERO_INPUT: ControlInput = { reelSpeed: 0, brake: 0, lineGuide: 0, trim: 0 }
 const CONTROL_KEYS = new Set([
-  'KeyR', 'KeyF', 'KeyB', 'KeyT', 'KeyP', 'KeyV', 'BracketLeft', 'BracketRight',
+  'ArrowUp', 'ArrowDown', 'KeyB', 'KeyT', 'KeyP', 'KeyV', 'KeyM', 'KeyC', 'KeyU', 'KeyF',
+  'BracketLeft', 'BracketRight',
 ])
+
+function detectDevice(): DeviceMode {
+  if (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) return 'mobile'
+  return 'desktop'
+}
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => {
   return (
@@ -84,7 +86,10 @@ function KiteLab() {
 
   const config = useMemo(() => resolveKiteConfig(kiteJson), [kiteJson])
   const wind = useMemo(() => new ProfileWind(windJson), [windJson])
+  const initialBaseSpeed = useRef(wind.config.baseSpeed)
   const simulation = useMemo(() => new KiteSimulation({ config, wind }), [config, wind])
+  const mapper = useMemo(() => new ControlMapper(), [])
+  const haptics = useMemo(() => new PhysicsHaptics(), [])
 
   const localGroup = useRef<Group>(null)
   const kite = useRef<Group>(null)
@@ -94,31 +99,43 @@ function KiteLab() {
   const rightController = useRef<Group>(null)
   const tether = useRef<TetherViewHandle>(null)
   const debugVectors = useRef<DebugVectorsHandle>(null)
-  const haptics = useMemo(() => new PhysicsHaptics(), [])
+  const windView = useRef<WindFieldViewHandle>(null)
 
-  const input = useRef<ControlInput>({ ...ZERO_INPUT })
   const keys = useRef<Set<string>>(new Set())
-  const commandReel = useRef(0)
   const brakeRef = useRef(false)
+  const reelFollowRef = useRef(false)
   const reelHeld = useRef(false)
   const telemetryClock = useRef(0)
+  const deviceRef = useRef<DeviceMode>(detectDevice())
+  const [device, setDevice] = useState<DeviceMode>(deviceRef.current)
   const [paused, setPaused] = useState(false)
   const [debug, setDebug] = useState(false)
+  const [windVisible, setWindVisible] = useState(true)
+  const [flowVisible, setFlowVisible] = useState(false)
   const [brake, setBrake] = useState(false)
+  const [reelFollow, setReelFollow] = useState(false)
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null)
   const [windSample, setWindSample] = useState<Vec3>({ x: 0, y: 0, z: 0 })
   const [hapticMode, setHapticMode] = useState('unavailable')
+  const [selfTest, setSelfTest] = useState<SelfTestReport | null>(null)
+  const [helpRequest, setHelpRequest] = useState(0)
+  const [testRequest, setTestRequest] = useState(0)
 
   const handleCommand = useCallback((command: PanelCommand) => {
     switch (command) {
       case 'reel-out':
-        commandReel.current = 2
+        mapper.triggerReelStep('out')
         break
       case 'reel-in':
-        commandReel.current = -2
+        mapper.triggerReelStep('in')
+        break
+      case 'tug':
+        mapper.triggerTug()
         break
       case 'reel-stop':
-        commandReel.current = 0
+        mapper.stop()
+        brakeRef.current = true
+        setBrake(true)
         break
       case 'brake': {
         const next = !brakeRef.current
@@ -132,6 +149,12 @@ function KiteLab() {
       case 'wind-up':
         wind.config.baseSpeed = Math.min(30, wind.config.baseSpeed + 0.5)
         break
+      case 'wind-view':
+        setWindVisible((value) => !value)
+        break
+      case 'flow-view':
+        setFlowVisible((value) => !value)
+        break
       case 'pause':
         setPaused((value) => !value)
         break
@@ -139,15 +162,33 @@ function KiteLab() {
         setDebug((value) => !value)
         break
       case 'reset':
-        commandReel.current = 0
+        mapper.stop()
+        wind.config.baseSpeed = initialBaseSpeed.current
+        setPaused(false)
+        setDebug(false)
+        setWindVisible(true)
         brakeRef.current = false
+        reelFollowRef.current = false
+        reelHeld.current = false
         setBrake(false)
-        input.current = { ...ZERO_INPUT }
+        setReelFollow(false)
+        setFlowVisible(false)
+        setSelfTest(null)
         simulation.reset()
         haptics.reset()
         break
+      case 'self-test':
+        setSelfTest(runKiteLabSelfTests())
+        break
+      case 'reel-mode':
+        if (deviceRef.current === 'vr') {
+          const next = !reelFollowRef.current
+          reelFollowRef.current = next
+          setReelFollow(next)
+        }
+        break
     }
-  }, [haptics, simulation, wind])
+  }, [haptics, mapper, simulation, wind])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -155,12 +196,22 @@ function KiteLab() {
       event.preventDefault()
       if (event.code === 'KeyP' && !event.repeat) handleCommand('pause')
       if (event.code === 'KeyV' && !event.repeat) handleCommand('debug')
+      if (event.code === 'KeyM' && !event.repeat) handleCommand('wind-view')
+      if (event.code === 'KeyF' && !event.repeat) handleCommand('flow-view')
+      if (event.code === 'KeyC' && !event.repeat) setHelpRequest((value) => value + 1)
+      if (event.code === 'KeyU' && !event.repeat) {
+        setTestRequest((value) => value + 1)
+        handleCommand('self-test')
+      }
       if (event.code === 'BracketLeft' && !event.repeat) handleCommand('wind-down')
       if (event.code === 'BracketRight' && !event.repeat) handleCommand('wind-up')
       keys.current.add(event.code)
     }
     const onKeyUp = (event: KeyboardEvent) => keys.current.delete(event.code)
-    const onBlur = () => keys.current.clear()
+    const onBlur = () => {
+      keys.current.clear()
+      mapper.stop()
+    }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
@@ -170,61 +221,55 @@ function KiteLab() {
       window.removeEventListener('blur', onBlur)
       haptics.reset()
     }
-  }, [handleCommand, haptics])
+  }, [handleCommand, haptics, mapper])
 
   useFrame(({ gl }, delta, frame) => {
-    let reelSpeed = commandReel.current
-    if (keys.current.has('KeyR')) reelSpeed -= 3
-    if (keys.current.has('KeyF')) reelSpeed += 3
-    if (keys.current.has('KeyT')) reelSpeed -= 4
-    let brakeInput = brakeRef.current || keys.current.has('KeyB') ? 1 : 0
+    let leftControl: { stickY: number; trigger: number } | undefined
+    let rightControl: { stickY: number; trigger: number } | undefined
+    let leftPoseAvailable = false
     let hapticGamepad: HapticGamepadLike | null = null
+    const isVR = Boolean(frame && gl.xr.isPresenting)
 
-    if (frame && gl.xr.isPresenting) {
+    if (frame && isVR) {
       const referenceSpace = gl.xr.getReferenceSpace()
       if (referenceSpace) {
         const controllers = sampleWebXRControllers(frame, referenceSpace)
         const left = controllers.find((controller) => controller.handedness === 'left')
         const right = controllers.find((controller) => controller.handedness === 'right')
         hapticGamepad = (left?.gamepad ?? right?.gamepad ?? null) as HapticGamepadLike | null
-
         if (left) {
-          reelSpeed += -3 * left.trigger - 2 * left.stickY
-          brakeInput = Math.max(brakeInput, left.stickPressed ? 1 : 0)
+          leftControl = { stickY: left.stickY, trigger: left.trigger }
+          leftPoseAvailable = Boolean(left.position)
           updateControllerPose(localGroup.current, leftController.current, left.position)
-          if (left.position && left.squeeze > 0.5) {
-            const anchor = toLocalPosition(localGroup.current, left.position)
-            simulation.setAnchor(anchor)
+          if (reelFollowRef.current && left.position) {
+            simulation.setAnchor(toLocalPosition(localGroup.current, left.position))
             reelHeld.current = true
-          } else if (reelHeld.current) {
-            simulation.setAnchor(config.anchor)
-            reelHeld.current = false
           }
         }
         if (right) {
-          // A short line tug and guide brake, never a direct attitude command.
-          reelSpeed -= 2 * right.trigger
-          brakeInput = Math.max(brakeInput, right.squeeze)
+          rightControl = { stickY: right.stickY, trigger: right.trigger }
           updateControllerPose(localGroup.current, rightController.current, right.position)
         }
       }
     } else {
       if (leftController.current) leftController.current.visible = false
       if (rightController.current) rightController.current.visible = false
-      if (reelHeld.current) {
-        simulation.setAnchor(config.anchor)
-        reelHeld.current = false
-      }
     }
 
-    input.current = {
-      reelSpeed: MathUtils.clamp(reelSpeed, -config.tether.maxReelSpeed, config.tether.maxReelSpeed),
-      brake: MathUtils.clamp(brakeInput, 0, 1),
-      // Bridle trim/line-guide geometry is not mapped to magical direct steering.
-      lineGuide: 0,
-      trim: 0,
+    if ((!isVR || !reelFollowRef.current || !leftPoseAvailable) && reelHeld.current) {
+      simulation.setAnchor(config.anchor)
+      reelHeld.current = false
     }
-    simulation.setInput(input.current)
+
+    const control = mapper.map({
+      delta: Math.min(delta, 0.1),
+      maxReelSpeed: config.tether.maxReelSpeed,
+      brakeToggle: brakeRef.current,
+      keys: keys.current,
+      left: leftControl,
+      right: rightControl,
+    })
+    simulation.setInput(control)
     if (!paused) simulation.advance(Math.min(delta, 0.1))
 
     const renderSnapshot = simulation.getInterpolatedSnapshot(simulation.accumulator / simulation.fixedDt)
@@ -242,7 +287,8 @@ function KiteLab() {
       )
     }
     tether.current?.update(renderSnapshot.nodes, renderSnapshot.tensions, debug)
-    if (debug) debugVectors.current?.update(renderSnapshot, wind)
+    if (debug) debugVectors.current?.update(renderSnapshot)
+    if (windVisible) windView.current?.update(renderSnapshot, wind)
 
     const anchor = renderSnapshot.nodes[0]?.position ?? config.anchor
     if (reel.current) reel.current.position.set(anchor.x, anchor.y, anchor.z)
@@ -266,6 +312,11 @@ function KiteLab() {
     telemetryClock.current += delta
     if (telemetryClock.current >= 0.1) {
       telemetryClock.current = 0
+      const nextDevice: DeviceMode = isVR ? 'vr' : detectDevice()
+      if (nextDevice !== deviceRef.current) {
+        deviceRef.current = nextDevice
+        setDevice(nextDevice)
+      }
       setSnapshot(renderSnapshot)
       setWindSample(currentWind)
       setHapticMode(haptics.result)
@@ -277,6 +328,12 @@ function KiteLab() {
       <KiteView ref={kite} />
       <TetherView ref={tether} showNodes={debug} />
       <DebugVectorsView ref={debugVectors} visible={debug} />
+      <WindFieldView
+        ref={windView}
+        visible={windVisible}
+        baseSpeed={wind.config.baseSpeed}
+        showTracers={flowVisible}
+      />
 
       <group ref={reel} position={[config.anchor.x, config.anchor.y, config.anchor.z]}>
         <group ref={spool}>
@@ -304,8 +361,15 @@ function KiteLab() {
         maxLineLength={config.tether.maxLength}
         paused={paused}
         debug={debug}
+        windVisible={windVisible}
+        flowVisible={flowVisible}
         brake={brake}
+        reelFollow={reelFollow}
+        device={device}
         hapticMode={hapticMode}
+        selfTest={selfTest}
+        helpRequest={helpRequest}
+        testRequest={testRequest}
         onCommand={handleCommand}
       />
     </group>

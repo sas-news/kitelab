@@ -8,8 +8,10 @@
 flowchart LR
   subgraph World["XRift World (src/)"]
     Input["Desktop / WebXR input adapter"]
+    Controls["ControlMapper / device help"]
     Render["R3F / Three.js rendering"]
-    UI["3D UI / Interactable"]
+    WindView["WIND VIEW / optional FLOW"]
+    UI["3D UI / Interactable / SELF TEST"]
     Haptic["WebXR haptics adapter"]
   end
 
@@ -23,8 +25,10 @@ flowchart LR
   end
 
   JSON["External kite / wind JSON"] --> Config
-  Input --> Sim
+  Input --> Controls
+  Controls --> Sim
   Sim --> Render
+  Sim --> WindView
   Sim --> UI
   Sim --> Haptic
   Wind --> Kite
@@ -44,23 +48,27 @@ kitelab/
 │   └── test/              # Node / Vitestによる方程式・安定性テスト
 ├── src/
 │   ├── World.tsx          # XRift worldのcomposition root
-│   ├── components/        # 凧・糸・風・3D UIの描画
-│   ├── platform/          # WebXR input / haptics（実験的adapter）
+│   ├── components/        # 凧・糸・WIND VIEW・3D UIの描画
+│   ├── platform/          # ControlMapper / WebXR / haptics / self-test
 │   ├── dev.tsx            # DevEnvironment（本番bundleに含めない）
 │   └── index.tsx          # XRift production export
 ├── public/config/         # 凧・風の外部JSON
-├── docs/                  # RESEARCH / PHYSICS / VALIDATION等
+├── public/fonts/          # Noto / KiteLab JP Sans + OFL
+├── scripts/               # 日本語font subset生成
+├── docs/                  # RESEARCH / PHYSICS / VALIDATION / TESTING等
+├── tests/                 # adapter / control / self-test / E2E
 └── xrift.json             # XRift world設定
 ```
 
 ## 実行サイクル
 
-1. DesktopまたはWebXR adapterが操作を `ControlInput` に変換する。
+1. DesktopまたはWebXR adapterが操作を読み、`ControlMapper` がclick pulse／春戻り連続入力を `ControlInput` に変換する。
 2. `KiteSimulation.advance(frameDt)` が固定刻みを0回以上実行する。
 3. 各固定刻みで風をsampleし、凧の空力・重力、糸の重量・空気抵抗を計算する。
 4. 糸の不等式距離制約を反復し、凧のブライドル点と双方向に結合する。
-5. 描画は物理刻みとは独立に、前回／現在スナップショットを補間してmeshを更新する。
+5. 描画は物理刻みとは独立に、前回／現在スナップショットを補間してmeshを更新する。WIND VIEWは同じ物理timeで風をsampleし、FLOWはオプションの30 Hz表示に分離する。
 6. 3D UIとハプティクスは同じスナップショットから読み取る。ハプティクスは力覚ではない。
+7. SELF TESTは現在の飛行状態を変えず、isolatedなKPE instanceで10項目の数値チェックを実行する。
 
 ## 座標と単位
 
@@ -72,7 +80,7 @@ kitelab/
 ## データ所有と同期
 
 - KPEが凧・糸・風の時刻と状態を所有する。React stateを毎物理刻みで更新しない。
-- React stateはpause、debug表示、 wind設定など低頻度UIに限定する。
+- React stateはpause、debug／wind mode、device help、self-test報告など低頻度UIに限定する。
 - 初版の物理権威はローカル単独プレイヤー。多人数の状態同期は未実装。
 - 将来の連凧・KAPでは、`KiteBody` とconnection interfaceを追加し、単一凧の描画を複製するだけの実装にしない。
 

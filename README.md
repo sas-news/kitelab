@@ -21,7 +21,10 @@ KiteLabは、見た目だけを動かす凧ゲームではなく、凧の6自由
 - 高度power law、風向veer、周期gust、seeded turbulence（垂直成分を含む）
 - 固定120 Hz物理、内部substep、描画補間、長時間frameの追いつき制限
 - 凧・風パラメータを外部JSONから読み込み
-- Desktop／mobile／VRで共通の3D telemetryと操作ボタン
+- Desktop／mobile／VRで共通の3D telemetryと操作ボタン、デバイス別の日本語HELP
+- クリック0.5 m単位のreel、春戻りのkeyboard／VR stick、明示的なSTOP / BRAKE / REEL MODE
+- 風向矢印・速度色・ウィンドソックのWIND VIEW、オプションFLOWの流跡
+- 機内SELF TEST（10項目）と期待値付きの [テスト手順](docs/TESTING.md)
 - 風・空力・重力・張力ベクトル、糸節点、張力分布のdebug表示
 - WebXR controller inputと物理状態駆動の振動adapter（実験的・実機未検証）
 
@@ -44,14 +47,7 @@ npm run dev
 
 ブラウザで <http://localhost:5173> を開きます。公式 `DevEnvironment` がCanvas、Rapier、desktop controls、VR emulatorを提供します。
 
-```bash
-# LAN内のmobileから確認
-npm run dev -- --host
-
-# 実機WebXR用HTTPS（自己署名証明書）
-npm run dev:vr
-# https://<PCのIP>:5173
-```
+dependency auditの解決まではlocalhost限定です。`--host` や `dev:vr` によるLAN公開は行わないでください。解決後に実機確認を再開します。
 
 localhostの「Enter VR」では、ヘッドセットがなくてもQuest 3相当のemulatorを試せます。これは実機検証の代替ではありません。
 
@@ -61,19 +57,22 @@ localhostの「Enter VR」では、ヘッドセットがなくてもQuest 3相�
 
 | 操作 | 3D panel | Desktop shortcut | VR（実験的mapping） |
 |---|---|---|---|
-| 糸を出す | OUT | F | 左stickを前へ |
-| 巻き取る | IN | R | 左trigger / 左stickを手前へ |
-| Reel速度を0 | STOP | OUT/IN後はSTOP | trigger／stickを離す |
-| Brake | BRAKE | B（押している間） | 右squeeze / 左stick押下 |
-| 短い線引き | — | T | 右trigger |
-| Reelを持って移動 | — | — | 左squeeze＋左controller |
-| 風を弱く／強く | W- / W+ | `[` / `]` | W- / W+ボタン |
-| 一時停止／再開 | PAUSE / RESUME | P | 同ボタン |
-| Debug表示 | DEBUG | V | 同ボタン |
+| 糸を出す | OUT +0.5m（1 click） | `↓`（押している間） | 左stickを前へ（離すと停止） |
+| 巻き取る | IN -0.5m（1 click） | `↑`（押している間） | 左stickを手前へ（離すと停止） |
+| Reel停止＋BRAKE ON | STOP | — | 同ボタン |
+| Brake ON / OFF | BRAKE | `B`（押している間） | 左trigger |
+| 短い線引き | TUG | `T` | 右trigger |
+| Reelを手に追従 | REEL: FIXED / HAND | — | 同ボタン（VRのみ） |
+| 風を弱く／強く | 風- / 風+ | `[` / `]` | 同ボタン |
+| WIND VIEW | WIND VIEW | `M` | 同ボタン |
+| 流跡（オプション） | FLOW | `F` | 同ボタン |
+| HELP | HELP | `C` | 同ボタン |
+| SELF TEST | SELF TEST | `U` | 同ボタン |
+| 一時停止／再開 | PAUSE / RESUME | `P` | 同ボタン |
+| 力ベクトル | FORCES | `V` | 同ボタン |
 | Reset | RESET | — | 同ボタン |
-| カメラ | — | 公式platformのmouse操作 | 公式platformのstick操作 |
 
-初版の単独糸では、右手で凧の姿勢を直接指定しません。右手は線引きとbrakeに限定しています。近距離でのlaunch／landing grab、地上でのbridle trimは今後実機検証しながら追加します。2本糸の左右差動、4本糸のhandle回転は別モデルです。
+クリック／タップは0.5 mの短いパルスで、押し続けなくても停止します。連続操作はkeyboard／VR stickの春戻り入力だけです。初版の単独糸では、右手で凧の姿勢を直接指定しません。近距離でのlaunch／landing grab、地上でのbridle trimは今後実機検証しながら追加します。2本糸の左右差動、4本糸のhandle回転は別モデルです。
 
 ## 物理パラメータ
 
@@ -86,7 +85,7 @@ localhostの「Enter VR」では、ヘッドセットがなくてもQuest 3相�
 
 ```bash
 npm run typecheck       # World + KPEのstrict TypeScript
-npm test                # KPE + WebXR/haptics adapter tests
+npm test                # KPE 37 + adapter 13 = 50 tests
 npm run benchmark       # KPEの固定ステップ計算時間
 npm run build           # XRift production bundle
 npm run validate        # typecheck + test + build
@@ -102,7 +101,7 @@ KITELAB_URL=http://127.0.0.1:7180/ \
 
 Mountされたpreviewでは `KITELAB_URL` とVite `--base` を実行時に同じbase pathへ設定します。環境固有のmount pathはrepositoryに書き込みません。
 
-物理と描画の周期は分離されています。90 Hz描画を90 Hz物理とみなさず、刻み変更時の差と1ステップあたりの計算時間を `docs/VALIDATION.md` に記録します。
+物理と描画の周期は分離されています。90 Hz描画を90 Hz物理とみなさず、刻み変更時の差と1ステップあたりの計算時間を `docs/VALIDATION.md` に記録します。操作ごとの期待値と実機チェックリストは [TESTING](docs/TESTING.md) を参照してください。
 
 XRiftのsecurity checkはローカルで実行できますが、uploadはしません。
 
@@ -120,13 +119,13 @@ src/World.tsx          # composition root、固定stepと描画の接続
 src/components/        # 凧・糸・力ベクトル・3D UI
 src/platform/          # 標準WebXR input / haptics adapter
 public/config/         # 外部物理JSON
-public/fonts/          # Noto Sans + SIL OFL
-docs/                  # RESEARCH / ARCHITECTURE / PHYSICS / VALIDATION等
+public/fonts/          # Noto Sans / KiteLab JP Sans + SIL OFL
+docs/                  # RESEARCH / PHYSICS / VALIDATION / TESTING等
 tests/world/           # adapter tests
 tests/e2e/             # Headless WebGL / console smoke test
 ```
 
-詳細は [ARCHITECTURE](docs/ARCHITECTURE.md)、[PHYSICS](docs/PHYSICS.md)、[DECISIONS](docs/DECISIONS.md)、[RESEARCH](docs/RESEARCH.md)、[TODO](docs/TODO.md) を参照してください。
+詳細は [ARCHITECTURE](docs/ARCHITECTURE.md)、[PHYSICS](docs/PHYSICS.md)、[DECISIONS](docs/DECISIONS.md)、[RESEARCH](docs/RESEARCH.md)、[TESTING](docs/TESTING.md)、[TODO](docs/TODO.md) を参照してください。
 
 ## 検証の限界と安全上の注意
 
@@ -144,5 +143,5 @@ tests/e2e/             # Headless WebGL / console smoke test
 GitHub: <https://github.com/sas-news/kitelab> （**private**）
 
 - XRift world template: MIT、Copyright WebXR-JP。noticeを保持。
-- Noto Sans: SIL Open Font License 1.1。`public/fonts/OFL.txt` を保持。
+- Noto Sans / Noto Sans CJK JP: SIL Open Font License 1.1。`public/fonts/OFL.txt` と `public/fonts/Noto-CJK-LICENSE.txt` を保持。日本語subsetは KiteLab JP Sans へ改名。
 - KITESIM / KiteModels.jl / MegAWES / ASKITEのコードは初版に流用していません。方程式と検証方法だけを参考にし、ライセンスと出典は [RESEARCH](docs/RESEARCH.md) に記録しています。

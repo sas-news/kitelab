@@ -7,7 +7,12 @@
 - [x] KPEの全テストを実行し、失敗を修正する（37 tests）。
 - [x] 時間刻み変更時の収束性と計算時間を記録する（60秒benchmark）。
 - [x] XRift DevEnvironmentでdesktop描画とWebGL起動を確認する（Headless Chromium、error 0）。
-- [ ] 3Dボタン・keyboard・reel操作を実browserで一つずつ操作確認する。
+- [x] keyboardのHELP / WIND / FLOW / SELF TESTをHeadless browserで確認する。
+- [ ] 3Dボタン・reel連続操作を実browser／実機で一つずつ操作確認する。
+- [x] Desktop・mobile・VRの操作mappingを統一し、日本語HELPとREEL MODEを追加する。
+- [x] WIND VIEW（instanced arrows＋windsock）とoptional FLOWを追加し、暖機後の性能を測定する。
+- [x] 機内SELF TEST（10項目）と `docs/TESTING.md` を追加する。
+- [x] mobile touch context（390×844）のcanvasと日本語HELPを確認する。実機touchは未実施。
 - [ ] localhostのVR emulatorで3D UIと標準WebXR input adapterを確認する。
 - [ ] 実ヘッドセット／browserでcontrollerとhapticsを確認する（未実施）。
 - [x] `npm run build` とXRiftのsecurity checkを実行する（18 files approve）。uploadはしていない。
@@ -47,4 +52,5 @@
 - 糸と凧の地面接触は高さ制限と粘性減衰の簡略モデル。
 - 布・フレームの変形、非定常空力、糸の曲げ剛性とねじれは未実装。
 - VRハプティクスは振動であり、張力そのものやforce feedbackではない。
-- 現時点で実機VRと実測凧による検証は未実施。
+- 現時点で実機VRと実測凧による検証は未実施。Headless SwiftShaderのFPSを実機性能とみなさない。
+- 3Dボタンの実クリック、mobile実機touch、VR emulator／実機の操作性は未確認。

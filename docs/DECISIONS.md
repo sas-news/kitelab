@@ -91,6 +91,27 @@ Leadの独立benchmarkで、有限でも凧が地面下へ進むことと、非�
 - 小型凧へ過大だった糸を0.0015 kg/m・1 mmへ変更し、初期slackと迎角約8°のlaunch条件を設定。
 - 30秒regressionと60秒benchmarkを追加。パラメータ調整は数値安定性のためであり、実測較正ではない。
 
+## D-013: 全デバイスの操作を「clickは離散、連続入力は春戻り」に統一する
+
+XRift `Interactable` は押下開始／終了を提供しないため、OUT / INを1 click＝0.5 mの短いpulseにした。連続操作はdesktop arrowsとVR stickだけに限定し、離すと停止する。以前の持続reel commandと隠れたsqueeze操作を基本操作から外した。
+
+- Desktop: ↑ / ↓でreel、BでBRAKE、TでTUG、MでWIND、FでFLOW、CでHELP、UでSELF TEST。
+- VR: 左stick上下でreel、左triggerでBRAKE、右triggerでTUG。REEL MODEはFIXED / HANDを画面に明示。
+- Mobile: 大きな3Dボタンによる離散操作だけを基本にする。
+- 全デバイス共通: STOPはreel停止＋BRAKE ON、HELPはdevice別の日本語説明、姿勢の直接指定はしない。
+
+日本語UIにはNoto Sans CJK JPのsubsetを **KiteLab JP Sans** へ改名して同梱し、copyrightとSIL OFLを保持する。外部font CDNには依存しない。
+
+## D-014: WIND VIEWとFLOWを分離し、描画負荷を測って最適化する
+
+全域の風表示を力ベクトルのdebugから分離した。既定は18本の風向矢印とウィンドソック、オプションのFLOWは18個の流跡とする。矢印のshaft／headはそれぞれInstancedMeshにして合計2 draw calls、素材はunlit・opaque、流跡は30 Hz更新にした。
+
+単発のFPSは暖機と実行順で大きく変動したため、全modeを暖機してdefault／FLOW／WIND OFFを交互に2回ずつ測定する方式に変更した。独立3回の中央値はdefault 19.5–24.3、FLOW 20.5–25.0、WIND OFF 22.1–24.7 FPSで、実行変動が大きく、モード間の優劣や実機性能は断定しない。全生データを `VALIDATION.md` に残す。これはSwiftShaderの結果であり、実機VRの性能保証ではない。
+
+## D-015: 機内SELF TESTと期待値付き手順を用意する
+
+重力、無風、slack、taut impulse、風shear、reel限界、determinism、max-frame、地面接触、既定構成5秒安定性の10項目をbrowserでも実行できる `runKiteLabSelfTests()` を追加した。3Dパネルに合格数と詳細を表示する。実測較正ではなく数値スモークテストであることをUIと `TESTING.md` に明示する。
+
 ## 変更時に更新すること
 
 物理モデル、座標系、操作、同期方式、依存版本を変更した場合、このファイルと `PHYSICS.md`／`ARCHITECTURE.md`／`VALIDATION.md` を同じコミットで更新します。

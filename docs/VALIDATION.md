@@ -9,7 +9,7 @@
 | 区分 | 今回確認できたこと | 確認できないこと |
 |---|---|---|
 | 数学的に実装されている | qS力、body／world変換、重力、quaternion、解析的な単segment impulse、`T≥0` をテスト | 係数が実機を表すこと |
-| 数値計算が安定している | 43 tests、30秒regression、60秒benchmark、刻み細分化、有限状態 | あらゆる入力・機体・刻みで安定であること |
+| 数値計算が安定している | 50 tests、30秒regression、60秒benchmark、刻み細分化、有限状態 | あらゆる入力・機体・刻みで安定であること |
 | モデルが物理的に妥当 | 仮定と近似を文書化し、文献の適用範囲と比較 | 準定常・剛体・集中尾・linear attachment近似の誤差を定量化したこと |
 | 実際の凧と一致する | **未検証** | 実測・風洞・飛行dataとの一致、較正済み係数 |
 | VRで快適に動作する | Headless ChromiumでWebGL起動、production build、XRift security check | 実ヘッドセット、90 Hz持続、controller／haptics、発熱、GPU性能 |
@@ -30,9 +30,9 @@ Nodeの結果をQuest等のVR実機性能へ外挿しない。
 
 - Strict typecheck: **pass**（World + KPE）
 - KPE: **4 files / 37 tests / all passed**
-- WebXR・haptics adapter: **2 files / 6 tests / all passed**
-- 合計: **43 tests passed**
-- Production build: **pass**（831 modules）
+- WebXR・haptics・controls・self-test adapter: **4 files / 13 tests / all passed**
+- 合計: **50 tests passed**
+- Production build: **pass**（834 modules）
 
 ### KPEの主な検証項目
 
@@ -66,6 +66,8 @@ Nodeの結果をQuest等のVR実機性能へ外挿しない。
 - 90 msの再呼び出し制限、slack遷移、pause、hardware不在
 - `xr-standard` button／axis／handedness／grip pose
 - stale XR spaceの例外を入力全体の停止にしないこと
+- click 0.5 m pulse、春戻りarrows、VR stick／trigger mapping、deadzone、STOP
+- 機内SELF TESTの10項目すべてがpassし、3D表示可能な詳細を返すこと
 
 ## 4. 長時間benchmark（成功、ただしNodeのみ）
 
@@ -103,6 +105,12 @@ KPE_BENCHMARK_STEPS=7200 npm run benchmark
 - Page errors: **0**
 - HTTP errors: **0**
 - Screenshot: [assets/kitelab-preview.png](assets/kitelab-preview.png)
+- Mobile touch context: **390×844 canvas、HTTP 200、errors 0**（実機touchではない）
+- Keyboard操作でWIND OFF / FLOW / HELP / SELF TESTのoverlayを確認、errors 0
+- Screenshots: [FLOW](assets/kitelab-flow.png)、[HELP](assets/kitelab-help.png)、[SELF TEST](assets/kitelab-selftest.png)、[mobile](assets/kitelab-mobile.png)、[mobile HELP](assets/kitelab-mobile-help.png)
+- 暖機後の交互測定は3回実施。中央値の範囲はdefault **19.5–24.3**、FLOW **20.5–25.0**、WIND OFF **22.1–24.7 FPS**
+- 1回目: default [23.2, 25.3]、FLOW [22.4, 27.3]、OFF [22.8, 26.6]。2回目: default [21.9, 24.9]、FLOW [23.1, 26.9]、OFF [22.2, 24.4]。3回目: default [16.3, 22.8]、FLOW [21.4, 19.7]、OFF [24.1, 20.1]
+- 実行変動が大きいため、現時点でモード間の優劣や実機FPSを断定しない。SwiftShaderの結果である
 
 このtestで `DevEnvironment` が `baseUrl='/'` を再提供することによる資産404を発見し、dev entryで既存のinteraction contextを保ったままVite baseを再提供するよう修正した。Favicon 404も修正した。Headless／SwiftShaderは実GPU・実VRの証明ではない。
 
@@ -115,7 +123,7 @@ KITELAB_URL=http://127.0.0.1:7180/ \
   npm run test:e2e
 ```
 
-Mountされたpreviewでは `KITELAB_URL` とVite `--base` を同じ実行時base pathに合わせる。
+Mountされたpreviewでは `KITELAB_URL` とVite `--base` を同じ実行時base pathに合わせる。FPSは全modeを暖機後、default／FLOW／WIND OFFを交互に測定した中央値で、単発の起動直後の値は比較に使っていない。
 
 ## 6. XRift build / security check（成功）
 
