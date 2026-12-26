@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { FlightSession, GustyWind, KITES, SIZE_RANGE, TAIL_RANGE, usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
 import { hintFor, reelLabel } from '../../src/hints'
-import { changeDesign, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign } from '../../src/kites'
+import { changeDesign, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign, warning } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
 import { encode, isPacket, Peer, sendRate } from '../../src/net'
 import { adoptSky, createRig, easeWeather, isSharedSky, neverSnaps, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
@@ -81,6 +81,15 @@ describe('the kite workshop', () => {
     }
     expect(d.tail).toBe(0)
     expect(sameDesign(changeDesign(d, 'usual'), usualDesign(d.shape))).toBe(true)
+  })
+
+  it('warns of kites that would fall, not of the usual ones', () => {
+    for (const shape of ['diamond', 'delta', 'rokkaku', 'yakko'] as const) {
+      expect(warning(usualDesign(shape))).toBeNull()
+      expect(warning({ ...usualDesign(shape), tail: 0 })).not.toBeNull()
+    }
+    expect(warning({ ...usualDesign('rokkaku'), size: 1.4 })).not.toBeNull()
+    expect(warning({ ...usualDesign('rokkaku'), size: 1.4, tail: 5 })).toBeNull()
   })
 
   it('another shape brings its own tail, but not over the player’s choice', () => {

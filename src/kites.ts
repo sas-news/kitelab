@@ -253,3 +253,15 @@ export function changeDesign(d: KiteDesign, id: string): KiteDesign {
   }
 }
 export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (keyof KiteDesign)[]).every((k) => a[k] === b[k])
+
+/** Why this kite would hardly fly, from trials of 30 s in winds of 5.5 and 8.5 m/s; null when it does. */
+export function warning({ shape, size, tail }: KiteDesign): string | null {
+  if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
+  if (tail === 0) return 'しっぽなしは暴れて落ちます'
+  if (shape === 'rokkaku' || shape === 'yakko') {
+    if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
+    if (size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'
+  }
+  if (shape === 'yakko' && tail > 6) return 'しっぽが重くて揚がりにくい'
+  return null
+}

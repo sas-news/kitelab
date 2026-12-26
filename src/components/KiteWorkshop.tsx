@@ -5,7 +5,7 @@ import { useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DoubleSide, type Group } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
-import { changeDesign, KITE_LOOKS, PAINTS, sameDesign, TAIL_LABELS } from '../kites'
+import { changeDesign, KITE_LOOKS, PAINTS, sameDesign, TAIL_LABELS, warning } from '../kites'
 import { Bows, TAIL_NODES, tieBows, tailGeometry, tailsOf, tailWidth, type TailPiece } from './Kite'
 import { KiteModel } from './KiteModel'
 import { BoardButton } from './SignBoard'
@@ -26,7 +26,7 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
     if (id === 'apply') onApply({ ...device.draft })
     else setDraft((d) => changeDesign(d, id))
   }, [device, onApply])
-  const look = KITE_LOOKS[draft.shape], current = sameDesign(draft, design)
+  const look = KITE_LOOKS[draft.shape], caution = warning(draft), current = sameDesign(draft, design)
   const pull = useMemo(() => buildKite(draft).lineStrength, [draft])
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number]) => (
     <BoardButton key={id} id={`kitelab-kite-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} />
@@ -58,7 +58,7 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
         <meshBasicMaterial color="#cfe6f3" />
       </mesh>
       <Preview key={JSON.stringify(draft)} design={draft} />
-      {text(look.note, 0.04, -0.43, 0.855)}
+      {text(caution ?? look.note, 0.045, -0.43, 0.85, caution ? COLORS.red : COLORS.ink)}
 
       {rows.map(([id, name, value], i) => {
         const y = 1.755 - i * 0.142
