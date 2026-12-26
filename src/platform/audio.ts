@@ -35,25 +35,30 @@ export class KiteAudio {
     this.clicks = clicks
   }
 
+  /** The line parting. */
+  snap(): void {
+    this.click(this.context.currentTime, 0.9, 900, 0.16)
+  }
+
   dispose(): void {
     for (const source of this.sources) { source.stop(); source.disconnect() }
     this.wind.disconnect()
     this.hum.disconnect()
   }
 
-  private click(now: number): void {
+  private click(now: number, level = 0.25, pitch = 2600, length = 0.03): void {
     const source = this.context.createBufferSource()
     source.buffer = this.noise
     const filter = this.context.createBiquadFilter()
     filter.type = 'bandpass'
-    filter.frequency.value = 2600
-    filter.Q.value = 3
+    filter.frequency.value = pitch
+    filter.Q.value = 2
     const gain = this.context.createGain()
-    gain.gain.setValueAtTime(0.25, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03)
+    gain.gain.setValueAtTime(level, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + length)
     source.connect(filter).connect(gain).connect(this.output)
     source.onended = () => gain.disconnect()
-    source.start(now, (now * 7) % 2, 0.04)
+    source.start(now, (now * 7) % 2, length + 0.01)
   }
 
   private voice(type: BiquadFilterType, frequency: number, q: number) {

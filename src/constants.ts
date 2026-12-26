@@ -5,9 +5,16 @@ export const FIELD_RADIUS = 110
 export const FONT_PATH = 'fonts/KiteLab-JP-Sans.ttf'
 
 export const WIND_LEVELS = [
-  { label: 'よわい', speed: 4 },
+  { label: 'よわい', speed: 3.8 },
   { label: 'ふつう', speed: 5.5 },
-  { label: 'つよい', speed: 8 },
+  { label: 'つよい', speed: 8.5 },
+] as const
+
+export const SKY_LEVELS = [
+  { id: 'calm', label: 'のんびり', note: 'ずっといい風。持つだけで揚がる' },
+  { id: 'normal', label: 'ふつう', note: '風が止んだり強まったり。巻いて出してしのぐ' },
+  { id: 'hard', label: 'きびしい', note: '上昇気流、下降気流、急な風向き。糸も切れる' },
+  { id: 'wild', label: '理不尽', note: '逆風、つむじ風、突然の凪。何でも起きる' },
 ] as const
 
 export const COLORS = {

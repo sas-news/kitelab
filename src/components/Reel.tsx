@@ -24,7 +24,7 @@ export function Reel({ rig }: { rig: Rig }) {
   const pole = useRef<Group>(null)
   const panel = useRef<Group>(null)
   const { session } = rig
-  const [waiting, setWaiting] = useState(true)
+  const [waiting, setWaiting] = useState(session.assist)
   const [loose, setLoose] = useState(true)
 
   const onMove = useCallback((next: { position: { x: number; z: number } }) => {
@@ -34,7 +34,8 @@ export function Reel({ rig }: { rig: Rig }) {
       position: { x: x * scale, y: REEL_POLE_HEIGHT, z: z * scale }, rotation: { x: 0, y: 0, z: 0 },
     })
   }, [])
-  const launch = useCallback(() => session.launch(), [session])
+  // `enabled` only hides the prompt in the preview, so the rule is repeated here.
+  const launch = useCallback(() => { if (session.assist && !rig.held) session.launch() }, [rig, session])
   const handlers = useMemo(() => ({
     onGrab: ({ isMine }: { isMine: boolean }) => {
       if (!isMine) return
@@ -51,7 +52,7 @@ export function Reel({ rig }: { rig: Rig }) {
   }), [rig, session])
 
   useFrame(() => {
-    const idle = session.phase === 'ready' && !rig.held
+    const idle = session.phase === 'ready' && !rig.held && session.assist
     if (idle !== waiting) setWaiting(idle)
     if (loose === rig.held) setLoose(!rig.held)
     if (body.current) body.current.visible = !rig.viewModel
@@ -97,13 +98,13 @@ function Label({ rig, waiting }: { rig: Rig; waiting: boolean }) {
   return (
     <group position={[0, -0.21, 0.05]}>
       <mesh>
-        <boxGeometry args={[0.4, 0.23, 0.015]} />
+        <boxGeometry args={[0.4, 0.17, 0.015]} />
         <meshBasicMaterial color={COLORS.paper} />
       </mesh>
       <Text
-        font={`${baseUrl}${FONT_PATH}`} fontSize={0.05} lineHeight={1.35} color={COLORS.ink}
+        font={`${baseUrl}${FONT_PATH}`} fontSize={0.044} lineHeight={1.35} color={COLORS.ink}
         textAlign="center" anchorY="middle" position={[0, 0, 0.012]}
-      >{`${CONTROL_WORDS[vr ? 'vr' : detectFlatDevice()].grab}\n${waiting ? 'で持つと\n凧が揚がります' : 'で\nリールを持つ'}`}</Text>
+      >{`${CONTROL_WORDS[vr ? 'vr' : detectFlatDevice()].grab}で\n${waiting ? '持つと凧が揚がる' : 'リールを持つ'}`}</Text>
     </group>
   )
 }

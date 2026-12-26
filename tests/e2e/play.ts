@@ -114,10 +114,26 @@ if (device === 'desktop') {
 await page.waitForFunction('window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)
 check('grab picks the reel up', (await state()).held)
 
-let s = await sim(4)
+check('the helper waits for the word', (await state()).phase === 'ready')
+// Fair weather for the rest, so that the outcome depends on the controls alone.
+await page.evaluate("window.kitelab.sky = 'calm'")
+const tap = async () => {
+  // Down and up in one go: at a few frames a second, two round trips would be a long press.
+  if (device === 'desktop') await page.mouse.click(400, 230)
+  else { await press(); await release() }
+}
+await sim(3)
+await tap()
+let s = await sim(1.5)
+check('a tap releases the kite', s.phase === 'flying', s.phase)
+await tap()
+await page.waitForFunction('window.kitelab.session.reel === "out"', undefined, { timeout: 5000 }).catch(() => undefined)
+check('a tap lets line out', (await state()).reel === 'out')
 await shot('2-launch')
-s = await sim(11)
-check('kite is up without further input', s.phase === 'flying' && s.height > 8, s)
+await page.waitForFunction('window.kitelab.session.sim.lineLength > 26', undefined, { timeout: 60_000 }).catch(() => undefined)
+await tap()
+s = await sim(3)
+check('another tap stops it, kite is up', s.phase === 'flying' && s.reel === 'hold' && s.height > 8, s)
 await shot('3-flying')
 
 await press()
@@ -159,6 +175,24 @@ if (device === 'vr') {
   await page.evaluate('window.headset.quaternion.set(0.38, 0, 0, 0.925)')
   await sim(0.5)
   await shot('5-look-up')
+}
+
+if (device === 'mobile') {
+  // Every kite on the rack can be picked (through the same handler a touch calls) and flies.
+  const flown = await page.evaluate(`(async () => {
+    let top = window.kitelab.root; while (top.parent) top = top.parent
+    const flown = []
+    for (const id of ['delta', 'rokkaku', 'yakko', 'box', 'diamond']) {
+      let hit; top.traverse((o) => { if (o.userData.id === 'kitelab-kite-' + id) hit = o })
+      hit.userData.onInteract(hit.userData.id)
+      await new Promise((r) => setTimeout(r, 400))
+      flown.push([id, window.kitelab.session.sim.kite.mass, window.kitelab.session.phase])
+    }
+    return flown
+  })()`) as [string, number, string][]
+  check('all five kites can be picked', new Set(flown.map((f) => f[1])).size === 5 && flown.every((f) => f[2] === 'ready'), flown)
+  await tap()
+  await sim(4)
 }
 
 await drop()

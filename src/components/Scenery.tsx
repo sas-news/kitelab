@@ -184,6 +184,7 @@ export function Scenery({ rig }: { rig: Rig }) {
       <group ref={clouds}><primitive object={objects.clouds} /></group>
       <WindStreaks rig={rig} />
       <Windsock rig={rig} />
+      <DustDevil rig={rig} />
     </>
   )
 }
@@ -214,8 +215,8 @@ function WindStreaks({ rig }: { rig: Rig }) {
       dir.set(air.x, air.y, air.z)
       const speed = dir.length()
       p.addScaledVector(dir, Math.min(delta, 0.1))
-      if (p.z < tip.z - 38 || Math.abs(p.x - tip.x) > 20 || p.z > tip.z + 14) {
-        p.set(tip.x + (next() - 0.5) * 36, 0.4 + next() * 14, tip.z + 8 + next() * 5)
+      if (Math.hypot(p.x - tip.x, p.z - tip.z + 10) > 27 || p.y < 0.1 || p.y > 22) {
+        p.set(tip.x + (next() - 0.5) * 38, 0.4 + next() * 14, tip.z - 10 + (next() - 0.5) * 38)
       }
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / Math.max(speed, 1e-6)))
       // One right in front of the eyes would look like a pole.
@@ -238,7 +239,10 @@ function Windsock({ rig }: { rig: Rig }) {
     rig.wind.sample(4, 4, -4, time, air)
     const speed = Math.hypot(air.x, air.z)
     const ease = 1 - Math.exp(-delta * 4)
-    if (yaw.current) yaw.current.rotation.y += (Math.atan2(-air.x, -air.z) - yaw.current.rotation.y) * ease
+    if (yaw.current && speed > 0.3) {
+      const off = Math.atan2(-air.x, -air.z) - yaw.current.rotation.y
+      yaw.current.rotation.y += Math.atan2(Math.sin(off), Math.cos(off)) * ease
+    }
     // Hangs in still air, straight out by about 8 m/s.
     const droop = Math.max(0, 1 - speed / 8)
     joints.current.forEach((joint, i) => {
@@ -265,4 +269,36 @@ function Windsock({ rig }: { rig: Rig }) {
       <group ref={yaw} position={[0, 3.95, 0]}>{part(0)}</group>
     </group>
   )
+}
+
+const LEAVES = 70
+
+/** Leaves and dust picked up by a passing whirl, so that it can be seen coming. */
+function DustDevil({ rig }: { rig: Rig }) {
+  const state = useMemo(() => {
+    const mesh = new InstancedMesh(
+      new IcosahedronGeometry(0.06, 0), new MeshLambertMaterial({ color: '#a9793f', flatShading: true }), LEAVES)
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    mesh.frustumCulled = false
+    mesh.visible = false
+    return { mesh, at: new Vector3(), p: new Vector3(), s: new Vector3(), q: new Quaternion(), m: new Matrix4() }
+  }, [])
+  useEffect(() => () => { state.mesh.geometry.dispose(); (state.mesh.material as Material).dispose(); state.mesh.dispose() }, [state])
+  useFrame(() => {
+    const { mesh, at, p, s, q, m } = state
+    const { time } = rig.session.sim
+    mesh.visible = rig.wind.config.whirl > 1 && rig.wind.whirlAt(time, at)
+    if (!mesh.visible) return
+    for (let i = 0; i < LEAVES; i += 1) {
+      const rise = (i / LEAVES + time * 0.13) % 1
+      const radius = 0.5 + rise * 2.6 + (i % 5) * 0.18
+      const angle = i * 2.4 - time * 5 / (0.6 + radius * 0.4)
+      p.set(at.x + Math.cos(angle) * radius, rise * 11, at.z + Math.sin(angle) * radius)
+      q.setFromAxisAngle(UP, angle * 3)
+      const size = at.y * Math.min(1, rise * 6, (1 - rise) * 3) * (1 + (i % 3) * 0.5)
+      mesh.setMatrixAt(i, m.compose(p, q, s.set(size, size * 0.3, size)))
+    }
+    mesh.instanceMatrix.needsUpdate = true
+  })
+  return <primitive object={state.mesh} />
 }

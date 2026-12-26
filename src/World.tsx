@@ -1,14 +1,16 @@
 import { SpawnPoint } from '@xrift/world-components'
-import { Suspense, useEffect, useMemo } from 'react'
+import type { KiteId } from '@kitelab/kpe'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { FlatHud } from './components/FlatHud'
 import { Kite } from './components/Kite'
+import { KiteRack } from './components/KiteRack'
 import { KiteLine } from './components/KiteLine'
 import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
 import { SignBoard } from './components/SignBoard'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
-import { createRig, type Rig } from './rig'
+import { createRig, DEFAULT_WIND, setKite, type Rig } from './rig'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -18,7 +20,9 @@ export interface WorldProps {
 }
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
-  const rig = useMemo(createRig, [])
+  const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
+  const [kite, setKiteId] = useState<KiteId>('diamond')
+  const pick = useCallback((id: KiteId) => { setKite(rig, id); setKiteId(id) }, [rig])
   useEffect(() => onRig?.(rig), [onRig, rig])
   return (
     <group ref={(node) => { rig.root = node }} position={position} scale={scale}>
@@ -28,9 +32,10 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Simulate rig={rig} />
       <Scenery rig={rig} />
       <Reel rig={rig} />
-      <Kite rig={rig} />
+      <Kite rig={rig} id={kite} />
       <KiteLine rig={rig} />
       <Suspense fallback={null}><SignBoard rig={rig} /></Suspense>
+      <Suspense fallback={null}><KiteRack kite={kite} onPick={pick} /></Suspense>
     </group>
   )
 }

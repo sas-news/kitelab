@@ -1,0 +1,165 @@
+import { KITES, type KiteId } from '@kitelab/kpe'
+import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
+
+type Point = [number, number, number]
+export interface KiteLook {
+  label: string
+  note: string
+  /** Colour of the cloth at a point of the face, in body metres. */
+  paint: (x: number, y: number) => number
+  tails: { at: Point; length: number; width: number; colors: [string, string] }[]
+  sticks: [Point, Point][]
+  /** Where the bridle strings are tied to the frame. */
+  ties: Point[]
+}
+
+export const KITE_ORDER: readonly KiteId[] = ['diamond', 'delta', 'rokkaku', 'yakko', 'box']
+
+const RED = 0xe0432f, YELLOW = 0xf7b733, NAVY = 0x24457a, PAPER = 0xfdf8ec, INK = 0x1d2226, TEAL = 0x1f9e95, SKIN = 0xf6d7b0
+const inside = (x: number, y: number, cx: number, cy: number, rx: number, ry = rx) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1
+const mirror = (points: Point[]): Point[] => points.flatMap(([x, y, z]) => (x === 0 ? [[x, y, z]] : [[x, y, z], [-x, y, z]]) as Point[])
+const S = 0.27
+
+export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
+  diamond: {
+    label: 'ひし形', note: 'くせがなく扱いやすい',
+    paint: (x, y) => {
+      if (y > 0.17) return x > 0 ? RED : YELLOW
+      if (y < -0.28) return RED
+      return x > 0 ? PAPER : NAVY
+    },
+    tails: [{ at: [0, -0.83, 0], length: 3.9, width: 0.09, colors: ['#e0432f', '#f7b733'] }],
+    sticks: [[[0, 0.67, 0], [0, -0.83, 0]], [[0, 0.17, 0], [0.678, 0.17, -0.173]], [[0, 0.17, 0], [-0.678, 0.17, -0.173]]],
+    ties: [[0, 0.5, 0], [0, -0.4, 0]],
+  },
+  delta: {
+    label: 'デルタ', note: '弱い風でも揚がる。突風が苦手',
+    paint: (x, y) => {
+      const band = y + Math.abs(x) * 0.86
+      if (band > 0.46) return PAPER
+      if (band > 0.3) return YELLOW
+      return band > 0.12 ? TEAL : 0x14606e
+    },
+    tails: [{ at: [0, -0.4, 0], length: 1.8, width: 0.06, colors: ['#1f9e95', '#fdf8ec'] }],
+    sticks: [
+      [[0, 0.55, 0], [0, -0.4, 0]], [[0, 0.55, 0], [0.976, -0.3, -0.218]], [[0, 0.55, 0], [-0.976, -0.3, -0.218]],
+      [[-0.6, 0.02, -0.14], [0.6, 0.02, -0.14]],
+    ],
+    ties: [[0, 0.3, 0], [0, -0.3, 0]],
+  },
+  rokkaku: {
+    label: '六角凧', note: '大きくて引きが強い。力くらべ',
+    paint: (x, y) => {
+      const edge = Math.abs(x) > 0.52 || Math.abs(y + 0.08) + Math.abs(x) * 0.63 > 0.69
+      if (edge) return INK
+      if (inside(x, y, 0, 0.05, 0.3)) return RED
+      // Stylised waves along the bottom.
+      const wave = -0.42 + 0.05 * Math.sin(x * 21)
+      if (y < wave - 0.13) return NAVY
+      return y < wave && y > wave - 0.05 ? NAVY : PAPER
+    },
+    tails: [
+      { at: [0, -0.83, 0], length: 2.6, width: 0.07, colors: ['#1d2226', '#e0432f'] },
+    ],
+    sticks: [
+      [[0, 0.67, 0], [0, -0.83, 0]], [[0, 0.3, 0], [0.583, 0.3, -0.143]], [[0, 0.3, 0], [-0.583, 0.3, -0.143]],
+      [[0, -0.46, 0], [0.583, -0.46, -0.143]], [[0, -0.46, 0], [-0.583, -0.46, -0.143]],
+    ],
+    ties: mirror([[0.25, 0.3, -0.06], [0.25, -0.46, -0.06]]),
+  },
+  yakko: {
+    label: 'やっこ凧', note: '強い風が好き。よく首をふる',
+    paint: (x, y) => {
+      const a = Math.abs(x)
+      if (a > 0.27) {
+        if (a > 0.56) return SKIN
+        return inside(a, y, 0.42, 0.1, 0.085) ? PAPER : NAVY
+      }
+      if (y > 0.2) {
+        // Face: topknot, brows, eyes, whiskers, mouth.
+        if (y > 0.5 || (y > 0.38 && a > 0.2)) return INK
+        if (inside(a, y, 0.1, 0.4 + (a - 0.1) * 0.5, 0.07, 0.016)) return INK
+        if (inside(a, y, 0.1, 0.35, 0.045, 0.022)) return inside(a, y, 0.095, 0.35, 0.018) ? INK : PAPER
+        if (a > 0.05 && a < 0.2 && Math.abs(y - 0.262 - a * 0.14) < 0.009) return INK
+        if (inside(x, y, 0, 0.25, 0.055, 0.018)) return RED
+        return inside(a, y, 0.17, 0.3, 0.035) ? 0xf0a58c : SKIN
+      }
+      const lapel = a * 1.5 + y
+      if (lapel < 0.2 && lapel > 0.12 && y > -0.2) return PAPER
+      if (y > -0.2) return RED
+      if (y > -0.26) return YELLOW
+      return Math.floor((x + 1) / 0.09) % 2 ? NAVY : 0x31599a
+    },
+    tails: [
+      { at: [0.16, -0.55, -0.03], length: 3, width: 0.07, colors: ['#fdf8ec', '#fdf8ec'] },
+      { at: [-0.16, -0.55, -0.03], length: 3, width: 0.07, colors: ['#fdf8ec', '#fdf8ec'] },
+    ],
+    sticks: [
+      [[0, 0.6, 0], [0, -0.55, 0]], [[0, 0.28, 0], [0.62, 0.28, -0.15]], [[0, 0.28, 0], [-0.62, 0.28, -0.15]],
+      [[-0.27, -0.5, -0.05], [0.27, -0.5, -0.05]],
+    ],
+    ties: [...mirror([[0.2, 0.28, -0.04]]), [0, -0.35, 0]],
+  },
+  box: {
+    label: '箱凧', note: '重いが安定。強い風むき',
+    paint: (_, y) => {
+      const v = Math.abs(y)
+      return v > 0.53 || v < 0.25 ? PAPER : y > 0 ? 0xe8662a : NAVY
+    },
+    tails: [],
+    sticks: ([[0, S], [S, 0], [0, -S], [-S, 0]] as [number, number][]).map(([x, z]) => [[x, 0.62, z], [x, -0.62, z]]),
+    ties: [[0, 0.55, S], [0, -0.3, S]],
+  },
+}
+
+/** The cloth: exactly the surfaces the physics uses, with the painting laid over them. */
+export function createSail(id: KiteId): BufferGeometry {
+  const { wings, noseY, tailY } = KITES[id]
+  const half = Math.max(...wings.map((w) => w.x[1]))
+  const position: number[] = [], uv: number[] = [], color: number[] = []
+  for (const w of wings) {
+    for (const side of [1, -1]) {
+      const corner = (e: 0 | 1, y: number) => [side * w.x[e], y, w.z[e]]
+      const a = corner(0, w.top[0]), b = corner(0, w.bottom[0]), c = corner(1, w.top[1]), d = corner(1, w.bottom[1])
+      // A little fixed shade per panel keeps the folds readable without lighting.
+      const shade = (side > 0 ? 0.93 : 1) * (w.z[0] < -0.1 ? 0.78 : 1)
+      for (const p of [a, b, c, c, b, d]) {
+        position.push(...p)
+        uv.push((p[0]! + half) / (2 * half), (p[1]! - tailY) / (noseY - tailY))
+        color.push(shade, shade, shade)
+      }
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('color', new Float32BufferAttribute(color, 3))
+  return geometry
+}
+
+/** Paints the face into a texture, 3×3 samples per texel. */
+export function createPainting(id: KiteId, size = 256): DataTexture {
+  const { wings, noseY, tailY } = KITES[id]
+  const { paint } = KITE_LOOKS[id]
+  const half = Math.max(...wings.map((w) => w.x[1]))
+  const data = new Uint8Array(size * size * 4)
+  for (let j = 0; j < size; j += 1) {
+    for (let i = 0; i < size; i += 1) {
+      let r = 0, g = 0, b = 0
+      for (let s = 0; s < 9; s += 1) {
+        const u = (i + (s % 3 + 0.5) / 3) / size, v = (j + (Math.floor(s / 3) + 0.5) / 3) / size
+        const c = paint((u * 2 - 1) * half, tailY + v * (noseY - tailY))
+        r += c >> 16; g += (c >> 8) & 255; b += c & 255
+      }
+      data.set([r / 9, g / 9, b / 9, 255], (j * size + i) * 4)
+    }
+  }
+  const texture = new DataTexture(data, size, size)
+  texture.colorSpace = SRGBColorSpace
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
+}

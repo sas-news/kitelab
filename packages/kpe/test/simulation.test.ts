@@ -21,7 +21,7 @@ describe('KiteSimulation', () => {
     sim.place({ x: 0, y: 20.2, z: 0 }, 0, 0);
     sim.held = false;
     for (let i = 0; i < 60 * 40; i += 1) sim.advance(1 / 60);
-    const line = sim.line.density * 10 * 13 / 14;
+    const line = sim.line.density * 10 * 23 / 24;
     const weight = (sim.kite.mass + sim.kite.tailMass + line) * 9.81;
     expect(sim.tension / weight).toBeGreaterThan(0.97);
     expect(sim.tension / weight).toBeLessThan(1.03);

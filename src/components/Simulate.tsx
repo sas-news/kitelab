@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Vector3 } from 'three'
 import { KiteAudio } from '../platform/audio'
 import { LineHaptics, type HapticGamepad } from '../platform/haptics'
-import { REEL_TIP, type Rig } from '../rig'
+import { easeWeather, REEL_TIP, type Rig } from '../rig'
 
 /**
  * Runs the flight once per frame. Mounted before everything that draws, so the
@@ -28,9 +28,11 @@ export function Simulate({ rig }: { rig: Rig }) {
       rig.reel.updateWorldMatrix(true, false)
       rig.tip.copy(rig.root.worldToLocal(rig.reel.localToWorld(temp.tip.copy(REEL_TIP))))
     }
-    wind.config.speed += (rig.windTarget - wind.config.speed) * (1 - Math.exp(-delta / 1.5))
+    easeWeather(rig, delta)
     session.moveHand(rig.tip)
+    const wasLost = session.phase === 'lost'
     session.update(delta)
+    if (session.phase === 'lost' && !wasLost) audio.current?.snap()
     rig.render = session.sim.getRenderState()
 
     const { sim } = session

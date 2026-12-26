@@ -6,7 +6,7 @@ import {
   type Group, MathUtils, Matrix4, type Mesh, PerspectiveCamera, Quaternion, Vector3,
 } from 'three'
 import { FONT_PATH } from '../constants'
-import { hintFor } from '../hints'
+import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import { REEL_TIP, type Rig } from '../rig'
 import { ReelModel } from './ReelModel'
@@ -38,7 +38,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
   const t = useMemo(() => ({
     lens: new PerspectiveCamera(10, 1, 1, 1500),
     inverse: new Matrix4(), eye: new Vector3(), kite: new Vector3(), view: new Vector3(), ndc: new Vector3(),
-    dir: new Vector3(), aim: new Quaternion(), frame: 0, open: 0, wanted: false, pulled: 0,
+    dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), open: 0, wanted: false, pulled: 0,
   }), [])
 
   useFrame((state, delta) => {
@@ -71,14 +71,17 @@ export function FlatHud({ rig }: { rig: Rig }) {
       const n = rig.render.nodes
       t.dir.set(n[3]!, n[4]!, n[5]!)
       rig.root.localToWorld(t.dir).applyMatrix4(camera.matrixWorldInverse).sub(reel.current.position)
-      // Point down the line, but never back into the player's face.
-      t.dir.z = Math.min(t.dir.z, -0.6 * Math.hypot(t.dir.x, t.dir.y) - 0.01)
+      // Lean toward the line, as a wrist would; the last bend happens at the eye.
+      t.dir.z = -Math.max(Math.hypot(t.dir.x, t.dir.y, t.dir.z), 0.01)
+      t.dir.x = MathUtils.clamp(t.dir.x / -t.dir.z, -0.5, 0.35) - 0.12
+      t.dir.y = MathUtils.clamp(t.dir.y / -t.dir.z, -0.2, 0.3)
+      t.dir.z = -1
       t.aim.setFromUnitVectors(FORWARD, t.dir.normalize())
       reel.current.quaternion.slerp(t.aim, 1 - Math.exp(-delta * 10))
       t.pulled += ((rig.session.reel === 'in' ? 1 : 0) - t.pulled) * (1 - Math.exp(-delta * 9))
-      const size = MathUtils.clamp(halfW / 0.8, 0.45, 0.8)
+      const size = MathUtils.clamp(halfW / 0.55, 0.75, 1.25)
       reel.current.scale.setScalar(size)
-      reel.current.position.set(halfW * 0.34, -halfH * 0.46 - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
+      reel.current.position.set(halfW * 0.34, -halfH * 0.42 - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
       t.dir.copy(REEL_TIP).multiplyScalar(size).applyQuaternion(reel.current.quaternion).add(reel.current.position)
       rig.tip.copy(t.dir.applyMatrix4(group.matrix))
     }
@@ -101,10 +104,11 @@ export function FlatHud({ rig }: { rig: Rig }) {
       arrow.current.position.set(Math.cos(angle) * 1.2, Math.sin(angle) * 1.2, 0)
       arrow.current.rotation.z = angle - Math.PI / 2
     }
-    const statusSize = wide ? radius * 2 : unit * 0.72
+    const statusSize = wide ? radius * 2.3 : unit * 0.72
     status.current?.position.set(scopeX, scopeY - radius - (wide ? statusSize * 0.24 : unit * 0.2), -1)
     status.current?.scale.setScalar(statusSize)
-    const next = hintFor(rig.session, CONTROL_WORDS[detectFlatDevice()])
+    const next = t.holder.next(
+      hintFor(rig.session, CONTROL_WORDS[detectFlatDevice()], rig.sky === 'calm' || rig.sky === 'normal'), rig.session.sim.time)
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : scopeY - radius - unit * 0.4, -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))

@@ -4,7 +4,7 @@ import { useXRift } from '@xrift/world-components'
 import { useMemo, useRef, useState } from 'react'
 import { Color, type Mesh, type MeshBasicMaterial } from 'three'
 import { FONT_PATH } from '../constants'
-import { hintFor, reelLabel } from '../hints'
+import { HintHolder, hintFor, reelLabel } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Rig } from '../rig'
 
@@ -22,11 +22,11 @@ export function StatusPanel({ rig, withHints = false, overlay = false }: {
   const [text, setText] = useState({ main: '', reel: '', hint: '' })
   const bar = useRef<Mesh>(null)
   const clock = useRef(0)
-  const words = useMemo(() => CONTROL_WORDS, [])
+  const temp = useMemo(() => ({ holder: new HintHolder(), air: { x: 0, y: 0, z: 0 } }), [])
 
   useFrame((_, delta) => {
     const { session } = rig
-    const pull = session.phase === 'flying' ? Math.min(1, session.sim.tension / 45) : 0
+    const pull = session.phase === 'flying' ? Math.min(1, session.strain) : 0
     if (bar.current) {
       bar.current.scale.x = Math.max(0.001, pull)
       bar.current.position.x = -BAR / 2 * (1 - pull)
@@ -35,10 +35,13 @@ export function StatusPanel({ rig, withHints = false, overlay = false }: {
     clock.current += delta
     if (clock.current < 0.2) return
     clock.current = 0
+    const { x, y, z } = rig.tip
+    rig.wind.sample(x, y + 1, z, session.sim.time, temp.air)
+    const device = rig.inVR ? 'vr' : detectFlatDevice()
     const next = {
-      main: `高さ ${session.height.toFixed(0)}m　糸 ${session.sim.lineLength.toFixed(0)}m`,
+      main: `高さ ${session.height.toFixed(0)}m　糸 ${session.sim.lineLength.toFixed(0)}m　風 ${Math.hypot(temp.air.x, temp.air.z).toFixed(0)}m/s`,
       reel: reelLabel(session),
-      hint: withHints ? hintFor(session, words[rig.inVR ? 'vr' : detectFlatDevice()]) : '',
+      hint: withHints ? temp.holder.next(hintFor(session, CONTROL_WORDS[device], rig.sky === 'calm' || rig.sky === 'normal'), session.sim.time) : '',
     }
     setText((old) => (old.main === next.main && old.reel === next.reel && old.hint === next.hint ? old : next))
   })
@@ -50,7 +53,7 @@ export function StatusPanel({ rig, withHints = false, overlay = false }: {
   }
   return (
     <group>
-      <Text {...style} fontSize={0.115} position={[0, 0.07, 0]}>{text.main}</Text>
+      <Text {...style} fontSize={0.09} position={[0, 0.07, 0]}>{text.main}</Text>
       <mesh position={[0, -0.03, 0]} renderOrder={1000}>
         <planeGeometry args={[BAR + 0.02, 0.045]} />
         <meshBasicMaterial color={COLOR_INK} transparent opacity={0.6} depthTest={!overlay} depthWrite={false} fog={false} toneMapped={false} />
@@ -59,7 +62,7 @@ export function StatusPanel({ rig, withHints = false, overlay = false }: {
         <planeGeometry args={[BAR, 0.028]} />
         <meshBasicMaterial transparent depthTest={!overlay} depthWrite={false} fog={false} toneMapped={false} />
       </mesh>
-      <Text {...style} fontSize={0.075} position={[0, -0.11, 0]}>{text.reel}</Text>
+      <Text {...style} fontSize={0.07} position={[0, -0.11, 0]}>{text.reel}</Text>
       {withHints && <Text {...style} color="#ffe49a" fontSize={0.08} position={[0, 0.2, 0]}>{text.hint}</Text>}
     </group>
   )

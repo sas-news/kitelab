@@ -7,44 +7,69 @@ import type { Rig } from '../rig'
 
 const UP = new Vector3(0, 1, 0)
 const SLACK = new Color('#ffffff')
-const TIGHT = new Color('#ff8a3d')
+const TIGHT = new Color('#ff6a2d')
+const PIECES = 80
 
-/** The line. Drawn thicker with distance so that it never thins out below a pixel. */
+/**
+ * The line: a smooth curve through the simulated nodes, cut finely near the
+ * hand where it is seen up close, and shivering in the wind. The shiver is
+ * drawn only; sag and bow come from the simulation.
+ */
 export function KiteLine({ rig }: { rig: Rig }) {
-  const segments = rig.session.sim.line.segments
   const mesh = useMemo(() => {
-    const m = new InstancedMesh(new CylinderGeometry(1, 1, 1, 5, 1, true), new MeshBasicMaterial(), segments)
+    const m = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), new MeshBasicMaterial(), PIECES)
     m.instanceMatrix.setUsage(DynamicDrawUsage)
     m.frustumCulled = false
     return m
-  }, [segments])
+  }, [])
   const temp = useMemo(() => ({
     a: new Vector3(), b: new Vector3(), dir: new Vector3(), mid: new Vector3(), scale: new Vector3(),
-    eye: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
+    eye: new Vector3(), side: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
+    air: { x: 0, y: 0, z: 0 },
   }), [])
   useEffect(() => () => { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); mesh.dispose() }, [mesh])
 
   useFrame(({ camera }) => {
-    const { a, b, dir, mid, scale, eye, q, m, color } = temp
+    const { a, b, dir, mid, scale, eye, side, q, m, color, air } = temp
+    const { sim } = rig.session
     camera.getWorldPosition(eye)
     rig.root?.worldToLocal(eye)
-    const n = rig.render.nodes
-    // The hand end is drawn at the reel tip itself, even while the simulated hand catches up.
-    a.copy(rig.tip)
-    for (let i = 0; i < segments; i += 1) {
-      const j = (i + 1) * 3
-      b.set(n[j]!, n[j + 1]!, n[j + 2]!)
+    const n = rig.render.nodes, last = n.length / 3 - 1
+    // The hand end is drawn at the reel itself, even while the simulated hand catches up.
+    const at = (i: number, k: number) => (i <= 0 && !sim.cut
+      ? rig.tip.getComponent(k) : n[Math.min(last, Math.max(0, i)) * 3 + k]!)
+    rig.wind.sample(rig.tip.x, rig.tip.y + 2, rig.tip.z, sim.time, air)
+    const shiver = 0.018 * Math.min(1.5, Math.hypot(air.x, air.z) / 5) / (1 + sim.tension / 25)
+    side.set(n[last * 3 + 2]! - rig.tip.z, 0, rig.tip.x - n[last * 3]!).normalize()
+
+    a.set(at(0, 0), at(0, 1), at(0, 2))
+    for (let i = 0; i < PIECES; i += 1) {
+      // Quadratic spacing: centimetres at the hand, metres near the kite.
+      const u = ((i + 1) / PIECES) ** 2 * last
+      const j = Math.min(last - 1, Math.floor(u)), t = u - j
+      for (let k = 0; k < 3; k += 1) {
+        const p1 = at(j, k), p2 = at(j + 1, k)
+        const p0 = j > 0 ? at(j - 1, k) : 2 * p1 - p2, p3 = j < last - 1 ? at(j + 2, k) : 2 * p2 - p1
+        b.setComponent(k, p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))))
+      }
+      const s = u * sim.lineLength / last
+      // Pieces longer than the ripple cannot show it; it would turn into a zigzag.
+      const piece = (2 * i + 1) / PIECES ** 2 * sim.lineLength
+      const swing = shiver / (1 + (piece / 0.35) ** 4) * Math.min(1, s * 0.8, (sim.lineLength - s) * 0.8)
+      b.addScaledVector(side, swing * (Math.sin(s * 2.3 - sim.time * 23) + Math.sin(s * 0.9 + sim.time * 15)))
+      b.y = Math.max(0.01, b.y + swing * Math.sin(s * 1.7 + sim.time * 19))
       dir.subVectors(b, a)
       const length = Math.max(1e-6, dir.length())
       mid.addVectors(a, b).multiplyScalar(0.5)
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
-      const radius = Math.max(0.0012, mid.distanceTo(eye) * 0.0007)
+      // About a pixel wide at any distance.
+      const radius = Math.max(0.0004, mid.distanceTo(eye) * 0.0007)
       m.compose(mid, q, scale.set(radius, length, radius))
       mesh.setMatrixAt(i, m)
       a.copy(b)
     }
     mesh.instanceMatrix.needsUpdate = true
-    color.lerpColors(SLACK, TIGHT, Math.min(1, Math.max(0, (rig.session.sim.tension - 12) / 35)))
+    color.lerpColors(SLACK, TIGHT, Math.min(1, Math.max(0, (rig.session.strain - 0.35) / 0.5)))
     ;(mesh.material as MeshBasicMaterial).color.copy(color)
   })
 

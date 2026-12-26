@@ -1,5 +1,6 @@
+import { KITES } from './kites.js';
 import {
-  DEFAULT_KITE, DEFAULT_LINE,
+  DEFAULT_LINE,
   type KiteConfig, type LineConfig, type Quat, type Vec3, type WindField,
 } from './types.js';
 
@@ -46,7 +47,7 @@ export interface RenderState {
  *   one. Segments can only pull; slack ones are settled iteratively.
  */
 export class KiteSimulation {
-  readonly kite: KiteConfig;
+  kite!: KiteConfig;
   readonly line: LineConfig;
   readonly wind: WindField;
 
@@ -70,9 +71,15 @@ export class KiteSimulation {
   /** When true the kite is carried by hand: its pose is fixed and it feels no forces. */
   held = true;
 
-  readonly sailArea: number;
-  private readonly strips: SailStrip[];
-  private readonly corners: Vec3[];
+  /** The line has snapped at the reel; the kite drifts off with it. */
+  cut = false;
+
+  sailArea = 0;
+  private strips: SailStrip[] = [];
+  private corners: Vec3[] = [];
+  private reach = 1;
+  /** Air at every line node, refreshed once per fixed step. */
+  private readonly nodeAir: Float64Array;
   private readonly n: number;
   private readonly p: Float64Array;
   private readonly v: Float64Array;
@@ -100,25 +107,17 @@ export class KiteSimulation {
   private readonly torque: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(options: SimulationOptions) {
-    this.kite = { ...DEFAULT_KITE, ...options.kite };
     this.line = { ...DEFAULT_LINE, ...options.line };
     this.wind = options.wind;
-    if (!(this.kite.mass > 0) || !Number.isInteger(this.line.segments) || this.line.segments < 2) {
-      throw new RangeError('Kite mass must be positive and the line needs at least 2 segments');
+    if (!Number.isInteger(this.line.segments) || this.line.segments < 2) {
+      throw new RangeError('The line needs at least 2 segments');
     }
-    this.strips = buildStrips(this.kite);
-    this.sailArea = this.strips.reduce((sum, s) => sum + s.area, 0);
-    const k = this.kite;
-    const tipZ = -Math.sin(k.dihedral) * k.halfSpan;
-    const tipX = Math.cos(k.dihedral) * k.halfSpan;
-    this.corners = [
-      { x: 0, y: k.noseY, z: 0 }, { x: 0, y: k.tailY, z: 0 },
-      { x: tipX, y: k.sparY, z: tipZ }, { x: -tipX, y: k.sparY, z: tipZ },
-    ];
+    this.setKite({ ...KITES.diamond, ...options.kite });
     this.n = this.line.segments;
     const size = (this.n + 1) * 3;
     this.p = new Float64Array(size);
     this.q = new Float64Array(size);
+    this.nodeAir = new Float64Array(size);
     this.v = new Float64Array(size);
     this.prevNodes = new Float64Array(size);
     this.dir = new Float64Array(this.n * 3);
@@ -136,6 +135,17 @@ export class KiteSimulation {
     this.place({ x: 0, y: 2, z: -11 }, 0);
   }
 
+  /** Swap the kite on the end of the line. Call `place` or `carry` afterwards. */
+  setKite(kite: KiteConfig): void {
+    if (!(kite.mass > 0)) throw new RangeError('Kite mass must be positive');
+    this.kite = kite;
+    this.strips = buildStrips(kite);
+    this.sailArea = this.strips.reduce((sum, s) => sum + s.area, 0);
+    this.corners = kite.wings.flatMap((w) => [0, 1].flatMap((e) => [w.top[e]!, w.bottom[e]!].flatMap((y) =>
+      (w.x[e] === 0 ? [1] : [1, -1]).map((side) => ({ x: side * w.x[e]!, y, z: w.z[e]! })))));
+    this.reach = Math.max(...this.corners.map((c) => Math.hypot(c.x, c.y, c.z))) + 0.05;
+  }
+
   /** Put the kite somewhere, at rest, leaning `lean` radians into the wind about its spar. */
   place(position: Vec3, yaw = 0, lean = 0.5): void {
     copy(this.position, position);
@@ -143,6 +153,7 @@ export class KiteSimulation {
     zero(this.velocity);
     zero(this.omega);
     this.tension = 0;
+    this.cut = false;
     this.layLine();
     this.savePrevious();
   }
@@ -151,6 +162,7 @@ export class KiteSimulation {
   carry(position: Vec3, yaw = 0, lean = 0.5): void {
     this.held = true;
     this.grounded = false;
+    if (this.cut) { this.cut = false; this.layLine(); }
     copy(this.position, position);
     this.setAttitude(yaw, lean);
     zero(this.velocity);
@@ -225,6 +237,10 @@ export class KiteSimulation {
     const l = this.line;
     this.lineLength = clamp(this.lineLength + this.reelSpeed * FIXED_DT, l.minLength, l.maxLength);
     const h = FIXED_DT / SUBSTEPS;
+    for (let i = 0; i < this.n; i += 1) {
+      const j = i * 3, air = this.wind.sample(this.p[j]!, this.p[j + 1]!, this.p[j + 2]!, this.time, this.w);
+      this.nodeAir[j] = air.x; this.nodeAir[j + 1] = air.y; this.nodeAir[j + 2] = air.z;
+    }
     const sx = this.anchor.x, sy = this.anchor.y, sz = this.anchor.z;
     let pull = 0;
     for (let i = 1; i <= SUBSTEPS; i += 1) {
@@ -237,6 +253,7 @@ export class KiteSimulation {
     }
     // ~60 ms smoothing: what a hand (or a reel clutch) would respond to.
     this.tension += (pull / SUBSTEPS - this.tension) * (1 - Math.exp(-FIXED_DT / 0.06));
+    if (this.tension > l.strength && !this.held) this.cut = true;
     this.time += FIXED_DT;
     const check = this.position.x + this.position.y + this.position.z + this.quaternion.w + this.omega.x;
     if (!Number.isFinite(check)) throw new Error('Kite simulation diverged');
@@ -308,7 +325,7 @@ export class KiteSimulation {
         if (speed < 1e-6) continue;
         const sin = (ux * normal.x + uy * normal.y + uz * normal.z) / speed;
         // The sail only holds its shape with air on its face; from behind it luffs.
-        const fill = sin < 0 ? 1 : 0.55;
+        const fill = sin < 0 || k.stiff ? 1 : 0.55;
         const cn = fill * k.normalMax * Math.tanh(k.normalSlope / k.normalMax * sin);
         const load = 0.5 * AIR_DENSITY * speed * speed * s.area * share;
         const drag = load * k.skinDrag / speed;
@@ -317,15 +334,15 @@ export class KiteSimulation {
           load * cn * normal.y + drag * uy,
           load * cn * normal.z + drag * uz);
         speedSum += speed * s.area / 3;
-        alphaSum += Math.asin(clamp(-sin, -1, 1)) * s.area / 3;
       }
+      alphaSum += Math.acos(clamp(along, -1, 1)) * s.area;
       // Air carried round a pitching plate resists the rotation (thin-aerofoil
       // apparent-mass couple). Without it a tethered sail porpoises endlessly.
       const couple = -k.pitchDamping * Math.PI / 16 * AIR_DENSITY * s.chord * s.chord * s.area * flow * pitchRate;
       t.x += couple * span.x; t.y += couple * span.y; t.z += couple * span.z;
     }
     this.airSpeed = speedSum / this.sailArea;
-    this.angleOfAttack = alphaSum / this.sailArea;
+    this.angleOfAttack = Math.PI - alphaSum / this.sailArea;
 
     r.x = 0; r.y = k.tailY; r.z = 0;
     rotate(q, r, r);
@@ -338,18 +355,18 @@ export class KiteSimulation {
   }
 
   private integrateNodes(h: number): void {
-    const { p, q, v, n, line } = this;
+    const { p, q, v, n, line, nodeAir } = this;
+    const first = this.cut ? 0 : 1;
     const seg = this.lineLength / n;
     const mass = line.density * seg;
     const dragScale = 0.5 * AIR_DENSITY * line.dragCoefficient * line.diameter * seg / mass;
     q.set(p);
-    for (let i = 1; i < n; i += 1) {
-      const j = i * 3;
-      const air = this.wind.sample(p[j]!, p[j + 1]!, p[j + 2]!, this.time, this.w);
-      let tx = p[j + 3]! - p[j - 3]!, ty = p[j + 4]! - p[j - 2]!, tz = p[j + 5]! - p[j - 1]!;
+    for (let i = first; i < n; i += 1) {
+      const j = i * 3, b = i === 0 ? 0 : j - 3;
+      let tx = p[j + 3]! - p[b]!, ty = p[j + 4]! - p[b + 1]!, tz = p[j + 5]! - p[b + 2]!;
       const tl = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
       tx /= tl; ty /= tl; tz /= tl;
-      let ux = air.x - v[j]!, uy = air.y - v[j + 1]!, uz = air.z - v[j + 2]!;
+      let ux = nodeAir[j]! - v[j]!, uy = nodeAir[j + 1]! - v[j + 1]!, uz = nodeAir[j + 2]! - v[j + 2]!;
       const along = 0.97 * (ux * tx + uy * ty + uz * tz);
       ux -= along * tx; uy -= along * ty; uz -= along * tz;
       const rate = dragScale * Math.sqrt(ux * ux + uy * uy + uz * uz);
@@ -362,7 +379,7 @@ export class KiteSimulation {
       p[j + 1] = p[j + 1]! + v[j + 1]! * h;
       p[j + 2] = p[j + 2]! + v[j + 2]! * h;
     }
-    p[0] = this.anchor.x; p[1] = this.anchor.y; p[2] = this.anchor.z;
+    if (!this.cut) { p[0] = this.anchor.x; p[1] = this.anchor.y; p[2] = this.anchor.z; }
   }
 
   /**
@@ -374,6 +391,7 @@ export class KiteSimulation {
     const { p, q, v, n, dir, lambda, diag, off, rhs, gap, pivot, kite: k, position: x, quaternion: quat } = this;
     const rest = this.lineLength / n;
     const nodeW = 1 / (this.line.density * rest);
+    const handW = this.cut ? nodeW : 0;
     const compliance = rest / this.line.stiffness / (h * h);
     const kiteW = this.held ? 0 : 1 / (k.mass + k.addedMass);
     const end = n * 3;
@@ -400,7 +418,7 @@ export class KiteSimulation {
 
     for (let i = 0; i < n; i += 1) {
       const j = i * 3;
-      const wa = i === 0 ? 0 : nodeW;
+      const wa = i === 0 ? handW : nodeW;
       const wb = i === n - 1 ? kiteW + spinW : nodeW;
       diag[i] = wa + wb + compliance;
       off[i] = i < n - 1
@@ -439,7 +457,7 @@ export class KiteSimulation {
     for (let i = 0; i < n; i += 1) {
       const j = i * 3;
       const l = lambda[i]!;
-      if (i > 0) {
+      if (i > 0 || this.cut) {
         p[j] = p[j]! + nodeW * l * dir[j]!;
         p[j + 1] = p[j + 1]! + nodeW * l * dir[j + 1]!;
         p[j + 2] = p[j + 2]! + nodeW * l * dir[j + 2]!;
@@ -451,7 +469,7 @@ export class KiteSimulation {
       }
     }
     const friction = Math.exp(-6 * h);
-    for (let i = 1; i < n; i += 1) {
+    for (let i = this.cut ? 0 : 1; i < n; i += 1) {
       const j = i * 3;
       if (p[j + 1]! < 0.02) p[j + 1] = 0.02;
       const keep = p[j + 1]! <= 0.021 ? friction : 1;
@@ -479,7 +497,7 @@ export class KiteSimulation {
   private collideKite(h: number): void {
     const { position: x, velocity: v, omega, quaternion: q, kite: k } = this;
     this.grounded = false;
-    if (x.y > 1.2) return;
+    if (x.y > this.reach) return;
     const w = 1 / (k.mass + k.addedMass);
     for (const c of this.corners) {
       const r = rotate(q, c, this.a);
@@ -541,22 +559,21 @@ export class KiteSimulation {
   }
 }
 
-/** Two strips per wing half: a wide one by the spine and a narrow one by the tip. */
+/** Two strips per wing, mirrored: the inner one feels the spine's air, the outer one the tip's. */
 function buildStrips(k: KiteConfig): SailStrip[] {
   const strips: SailStrip[] = [];
-  const c = Math.cos(k.dihedral), s = Math.sin(k.dihedral);
-  for (const side of [1, -1]) {
-    for (const [from, to] of [[0, 0.5], [0.5, 1]] as const) {
-      const mid = (from + to) / 2;
-      const top = k.sparY + (k.noseY - k.sparY) * (1 - mid);
-      const bottom = k.sparY + (k.tailY - k.sparY) * (1 - mid);
-      const span = mid * k.halfSpan;
-      strips.push({
-        x: side * span * c, y: (top + bottom) / 2, z: -span * s,
-        nx: side * s, nz: c,
-        chord: top - bottom,
-        area: (top - bottom) * (to - from) * k.halfSpan,
-      });
+  for (const w of k.wings) {
+    const dx = w.x[1] - w.x[0], dz = w.z[1] - w.z[0], width = Math.hypot(dx, dz);
+    for (const t of [0.25, 0.75]) {
+      const at = (v: readonly [number, number]) => v[0] + (v[1] - v[0]) * t;
+      const top = at(w.top), bottom = at(w.bottom);
+      for (const side of [1, -1]) {
+        strips.push({
+          x: side * at(w.x), y: (top + bottom) / 2, z: at(w.z),
+          nx: -side * dz / width, nz: dx / width,
+          chord: top - bottom, area: (top - bottom) * width / 2,
+        });
+      }
     }
   }
   return strips;
