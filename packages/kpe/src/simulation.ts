@@ -1,4 +1,5 @@
 import { KITES } from './kites.js';
+import { loadForce, loadOut } from './train.js';
 import {
   DEFAULT_LINE,
   type KiteConfig, type LineConfig, type Quat, type Vec3, type WindField,
@@ -92,6 +93,11 @@ export class KiteSimulation {
   private readonly rhs: Float64Array;
   private readonly gap: Float64Array;
   private readonly pivot: Float64Array;
+  /** What is tied into the line, shared out to its nodes: weight, carried air, sail, drag. */
+  private readonly hung: Float64Array;
+  /** Inverse inertia of every node. */
+  private readonly light: Float64Array;
+  private hungMass = 0;
   private readonly taut: Uint8Array;
   private readonly flip: Uint8Array;
   private readonly anchor: Vec3 = { x: 0, y: 1, z: 0 };
@@ -131,6 +137,8 @@ export class KiteSimulation {
     this.rhs = new Float64Array(this.n);
     this.gap = new Float64Array(this.n);
     this.pivot = new Float64Array(this.n);
+    this.hung = new Float64Array((this.n + 1) * 4);
+    this.light = new Float64Array(this.n + 1);
     this.taut = new Uint8Array(this.n);
     this.flip = new Uint8Array(this.n);
     this.render = {
@@ -145,6 +153,7 @@ export class KiteSimulation {
   setKite(kite: KiteConfig): void {
     if (!(kite.mass > 0)) throw new RangeError('Kite mass must be positive');
     this.kite = kite;
+    this.hungMass = (kite.loads ?? []).reduce((sum, l) => sum + l.mass, 0);
     this.strips = buildStrips(kite);
     this.sailArea = this.strips.reduce((sum, s) => sum + s.area, 0);
     this.corners = kite.wings.flatMap((w) => [0, 1].flatMap((e) => [w.top[e]!, w.bottom[e]!].flatMap((y) =>
@@ -410,17 +419,40 @@ export class KiteSimulation {
    */
   private nodeMass(h: number): number {
     const rest = this.lineLength / this.n;
-    const floor = Math.min(3 * this.peak * h * h / rest, 0.3 * this.kite.mass / this.n);
+    const floor = Math.min(3 * this.peak * h * h / rest, 0.3 * (this.kite.mass + this.hungMass) / this.n);
     return Math.max(this.line.density * rest, floor);
+  }
+
+  /** Share the loads out to the nodes on either side of where they are tied. */
+  private hangLoads(): void {
+    const { hung, n, kite: { loads }, lineLength } = this;
+    if (!loads || loads.length === 0) { if (this.hungMass === 0) hung.fill(0); return; }
+    hung.fill(0);
+    for (const load of loads) {
+      const out = loadOut(load, lineLength);
+      if (out <= 0) continue;
+      const f = (lineLength - load.at) / lineLength * n, i = Math.min(n - 1, Math.floor(f)), t = f - i;
+      // Neither the hand nor the kite itself takes a share.
+      const upper = i + 1 >= n ? 0 : i === 0 ? 1 : t;
+      for (const [node, part] of [[i, 1 - upper], [i + 1, upper]] as const) {
+        const j = node * 4, share = part * out;
+        hung[j] = hung[j]! + share * load.mass;
+        hung[j + 1] = hung[j + 1]! + share * load.addedMass;
+        hung[j + 2] = hung[j + 2]! + share * load.area;
+        hung[j + 3] = hung[j + 3]! + share * load.drag;
+      }
+    }
   }
 
   private integrateNodes(h: number): void {
     const { p, q, v, n, line, nodeAir } = this;
     const first = this.cut ? 0 : 1;
     const seg = this.lineLength / n;
-    const mass = this.nodeMass(h);
-    const fall = GRAVITY * h * line.density * seg / mass;
-    const dragScale = 0.5 * AIR_DENSITY * line.dragCoefficient * line.diameter * seg / mass;
+    const bare = this.nodeMass(h), { hung, light, force: pull } = this;
+    this.hangLoads();
+    for (let i = 0; i <= n; i += 1) light[i] = 1 / (bare + hung[i * 4]! + hung[i * 4 + 1]!);
+    const weight = line.density * seg;
+    const drag = 0.5 * AIR_DENSITY * line.dragCoefficient * line.diameter * seg;
     q.set(p);
     for (let i = first; i < n; i += 1) {
       const j = i * 3, b = i === 0 ? 0 : j - 3;
@@ -430,7 +462,12 @@ export class KiteSimulation {
       let ux = nodeAir[j]! - v[j]!, uy = nodeAir[j + 1]! - v[j + 1]!, uz = nodeAir[j + 2]! - v[j + 2]!;
       const along = 0.97 * (ux * tx + uy * ty + uz * tz);
       ux -= along * tx; uy -= along * ty; uz -= along * tz;
-      const rate = dragScale * Math.sqrt(ux * ux + uy * uy + uz * uz);
+      const w = light[i]!, k = i * 4, fall = GRAVITY * h * (weight + hung[k]!) * w;
+      if (hung[k + 2]! + hung[k + 3]! > 0) {
+        loadForce(hung[k + 2]!, hung[k + 3]!, nodeAir[j]! - v[j]!, nodeAir[j + 1]! - v[j + 1]!, nodeAir[j + 2]! - v[j + 2]!, pull);
+        v[j] = v[j]! + h * w * pull.x; v[j + 1] = v[j + 1]! + h * w * pull.y; v[j + 2] = v[j + 2]! + h * w * pull.z;
+      }
+      const rate = drag * w * Math.sqrt(ux * ux + uy * uy + uz * uz);
       // Implicit in the drag rate so a very light line stays stable in strong wind.
       const g = h * rate / (1 + h * rate);
       v[j] = v[j]! + g * ux;
@@ -449,10 +486,9 @@ export class KiteSimulation {
    * active-set loop settles which segments those are.
    */
   private solveLine(h: number): void {
-    const { p, q, v, n, dir, lambda, diag, off, rhs, gap, pivot, kite: k, position: x, quaternion: quat } = this;
+    const { p, q, v, n, dir, lambda, diag, off, rhs, gap, pivot, light, kite: k, position: x, quaternion: quat } = this;
     const rest = this.lineLength / n;
-    const nodeW = 1 / this.nodeMass(h);
-    const handW = this.cut ? nodeW : 0;
+    const handW = this.cut ? light[0]! : 0;
     const compliance = rest / this.line.stiffness / (h * h);
     const kiteW = this.held ? 0 : 1 / (k.mass + k.addedMass);
     const end = n * 3;
@@ -479,11 +515,11 @@ export class KiteSimulation {
 
     for (let i = 0; i < n; i += 1) {
       const j = i * 3;
-      const wa = i === 0 ? handW : nodeW;
-      const wb = i === n - 1 ? kiteW + spinW : nodeW;
+      const wa = i === 0 ? handW : light[i]!;
+      const wb = i === n - 1 ? kiteW + spinW : light[i + 1]!;
       diag[i] = wa + wb + compliance;
       off[i] = i < n - 1
-        ? -nodeW * (dir[j]! * dir[j + 3]! + dir[j + 1]! * dir[j + 4]! + dir[j + 2]! * dir[j + 5]!)
+        ? -light[i + 1]! * (dir[j]! * dir[j + 3]! + dir[j + 1]! * dir[j + 4]! + dir[j + 2]! * dir[j + 5]!)
         : 0;
     }
     // Which segments pull is part of the answer: solve for a guess, drop those that would
@@ -538,14 +574,14 @@ export class KiteSimulation {
       const j = i * 3;
       const l = lambda[i]!;
       if (i > 0 || this.cut) {
-        p[j] = p[j]! + nodeW * l * dir[j]!;
-        p[j + 1] = p[j + 1]! + nodeW * l * dir[j + 1]!;
-        p[j + 2] = p[j + 2]! + nodeW * l * dir[j + 2]!;
+        p[j] = p[j]! + light[i]! * l * dir[j]!;
+        p[j + 1] = p[j + 1]! + light[i]! * l * dir[j + 1]!;
+        p[j + 2] = p[j + 2]! + light[i]! * l * dir[j + 2]!;
       }
       if (i < n - 1) {
-        p[j + 3] = p[j + 3]! - nodeW * l * dir[j]!;
-        p[j + 4] = p[j + 4]! - nodeW * l * dir[j + 1]!;
-        p[j + 5] = p[j + 5]! - nodeW * l * dir[j + 2]!;
+        p[j + 3] = p[j + 3]! - light[i + 1]! * l * dir[j]!;
+        p[j + 4] = p[j + 4]! - light[i + 1]! * l * dir[j + 1]!;
+        p[j + 5] = p[j + 5]! - light[i + 1]! * l * dir[j + 2]!;
       }
     }
     const friction = Math.exp(-6 * h);

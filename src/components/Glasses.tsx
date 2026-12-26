@@ -1,0 +1,105 @@
+import { useFBO } from '@react-three/drei'
+import { useFrame } from '@react-three/fiber'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import {
+  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type PerspectiveCamera as Eye, PerspectiveCamera, Quaternion, ShaderMaterial, Vector3,
+} from 'three'
+import { forEyesOnly, renderView } from '../platform/view'
+import type { Rig } from '../rig'
+import { Surface } from './Surface'
+import { Tool } from './Tool'
+
+const POWERS = [4, 8, 16]
+/** How near the eyes they work, in VR. */
+const NEAR_EYES = 0.3
+/** The picture is this wide for its height, enough for two circles side by side. */
+const WIDE = 1.6
+const HOME = { position: { x: -2.02, y: 0.81, z: 0.42 }, rotation: { x: 0, y: Math.PI / 2 - 0.3, z: 0 } }
+
+/** Binoculars: held to the eyes they fill the view, 4 to 16 times nearer. The use button changes the power. */
+export function Glasses({ rig }: { rig: Rig }) {
+  const hud = useRef<Group>(null), quad = useRef<Mesh>(null), body = useRef<Group>(null), barrels = useRef<Group>(null)
+  const target = useFBO(1024, 640, { samples: 4, depthBuffer: true, type: HalfFloatType })
+  const state = useMemo(() => ({
+    power: 1, zoom: POWERS[1]!, on: false, lens: new PerspectiveCamera(5, WIDE, 0.3, 1500), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), at: new Vector3(),
+    material: new ShaderMaterial({
+      transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { uView: { value: null }, uHalf: { value: 1 }, uSize: { value: new Vector3() }, uDark: { value: 1 } },
+      vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */`
+        varying vec2 vAt; uniform sampler2D uView; uniform vec3 uSize; uniform float uDark;
+        void main() {
+          // uSize: half width, half height, and how far each eye's circle stands off the middle, in radii.
+          vec2 p = vAt * uSize.xy;
+          float r = min(distance(p, vec2(uSize.z, 0.0)), distance(p, vec2(-uSize.z, 0.0)));
+          float inside = 1.0 - smoothstep(0.985, 1.0, r);
+          vec3 view = texture2D(uView, vec2(p.x / ${WIDE.toFixed(2)}, p.y) * 0.5 + 0.5).rgb * (1.0 - 0.55 * smoothstep(0.75, 1.0, r));
+          gl_FragColor = vec4(mix(vec3(0.004), view, inside), max(inside, uDark));
+          #include <colorspace_fragment>
+        }`,
+    }),
+  }), [])
+  useEffect(() => () => state.material.dispose(), [state])
+  useEffect(() => forEyesOnly(hud.current), [])
+  const next = useCallback(() => { state.power = (state.power + 1) % POWERS.length }, [state])
+
+  useFrame(({ camera, gl, scene }, delta) => {
+    const group = hud.current, screen = quad.current
+    if (!group || !screen || !rig.root) return
+    const eye = camera as Eye, { lens, m, p, q, s, at, material } = state
+    eye.updateWorldMatrix(true, false)
+    eye.matrixWorld.decompose(p, q, s)
+    let on = rig.tool === 'glasses'
+    if (on && rig.inVR && body.current) on = body.current.getWorldPosition(at).distanceTo(p) < NEAR_EYES
+    group.visible = on
+    // Right before the eyes the barrels would only be in the way.
+    if (barrels.current) barrels.current.visible = !(on && rig.inVR)
+    if (!on) { state.on = false; return }
+    group.matrix.copy(m.copy(rig.root.matrixWorld).invert()).multiply(eye.matrixWorld)
+    group.matrixWorldNeedsUpdate = true
+
+    const halfH = rig.inVR ? 0.62 : Math.tan(MathUtils.degToRad(eye.fov / 2)), halfW = rig.inVR ? 0.62 * WIDE : halfH * eye.aspect
+    // Two overlapping circles where there is room, one on a phone held upright.
+    const apart = rig.inVR || eye.aspect > 1.2 ? 0.5 : 0
+    const radius = rig.inVR ? 0.4 : Math.min(halfH * 0.88, halfW * 0.96 / (1 + apart))
+    screen.scale.set(halfW * 2, halfH * 2, 1)
+    ;(material.uniforms.uSize!.value as Vector3).set(halfW / radius, halfH / radius, apart)
+    material.uniforms.uView!.value = target.texture
+    // Darkness all round is only for a flat screen: in a headset it would feel like a blindfold.
+    material.uniforms.uDark!.value = rig.inVR ? 0 : 1
+
+    state.zoom += (POWERS[state.power]! - state.zoom) * (1 - Math.exp(-8 * delta))
+    lens.position.copy(p)
+    // Steadies the hands a little, the more the higher the power.
+    if (state.on) lens.quaternion.slerp(q, 1 - Math.exp(-delta * 110 / state.zoom))
+    else lens.quaternion.copy(q)
+    state.on = true
+    lens.fov = MathUtils.radToDeg(2 * Math.atan(radius / state.zoom))
+    lens.updateProjectionMatrix()
+    lens.updateMatrixWorld()
+    renderView(gl, scene, lens, target)
+  })
+
+  return (
+    <>
+      <group ref={hud} matrixAutoUpdate={false} visible={false}>
+        <mesh ref={quad} position={[0, 0, -1]} material={state.material} renderOrder={990} frustumCulled={false}><planeGeometry args={[1, 1]} /></mesh>
+      </group>
+      <Tool rig={rig} tool="glasses" home={HOME} onTap={next}>
+        <group ref={body}>
+          <group ref={barrels}>
+          {[-0.036, 0.036].map((x) => (
+            <group key={x} position={[x, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <mesh position={[0, -0.035, 0]}><cylinderGeometry args={[0.024, 0.032, 0.09, 18]} /><Surface color="#22313a" glow={0.15} /></mesh>
+              <mesh position={[0, 0.035, 0]}><cylinderGeometry args={[0.018, 0.022, 0.05, 18]} /><Surface color="#39464f" glow={0.15} /></mesh>
+              <mesh position={[0, -0.081, 0]}><cylinderGeometry args={[0.027, 0.027, 0.002, 18]} /><Surface color="#6fb7d8" glow={0.4} /></mesh>
+            </group>
+          ))}
+          <mesh position={[0, 0.004, -0.005]}><boxGeometry args={[0.04, 0.018, 0.05]} /><Surface color="#c8642a" glow={0.2} /></mesh>
+          </group>
+          <mesh><boxGeometry args={[0.26, 0.2, 0.26]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+        </group>
+      </Tool>
+    </>
+  )
+}

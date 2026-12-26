@@ -1,4 +1,4 @@
-import { KITES, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, usualDesign, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
+import { KITES, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
 import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 
 type Point = [number, number, number]
@@ -113,6 +113,7 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
   },
 }
 
+export const MOUNT_LABELS: Readonly<Record<CameraMount, string>> = { none: 'なし', picavet: 'ピカベット', rod: 'じか吊り' }
 export const TAIL_LABELS: Readonly<Record<TailStyle, string>> = { ribbon: 'リボン', bows: '蝶むすび', streamers: '吹き流し' }
 
 /** Colour schemes: the painting's own colours turned round the colour wheel. */
@@ -199,6 +200,15 @@ export function createSail(id: KiteId, cuts = 1): BufferGeometry {
   return smooth
 }
 
+const paintings = new Map<string, DataTexture>()
+/** One texture for every kite that looks the same; there are only thirty, so they are kept. */
+export function paintingOf(id: KiteId, scheme: number): DataTexture {
+  const key = `${id}${scheme}`
+  let texture = paintings.get(key)
+  if (!texture) { texture = createPainting(id, 256, scheme); paintings.set(key, texture) }
+  return texture
+}
+
 /** Paints the face into a texture, 3×3 samples per texel. */
 export function createPainting(id: KiteId, size = 256, scheme = 0): DataTexture {
   const { wings, noseY, tailY } = KITES[id]
@@ -248,14 +258,15 @@ export function changeDesign(d: KiteDesign, id: string): KiteDesign {
     case 'color': return { ...d, color: (d.color + by + PAINTS.length) % PAINTS.length }
     case 'hummer': return { ...d, hummer: !d.hummer }
     case 'lights': return { ...d, lights: !d.lights }
-    case 'usual': return usualDesign(d.shape)
+    case 'train': return { ...d, train: within(d.train + by, TRAIN_RANGE) }
+    case 'usual': return { ...usualDesign(d.shape), camera: d.camera }
     default: return d
   }
 }
 export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (keyof KiteDesign)[]).every((k) => a[k] === b[k])
 
 /** Why this kite would hardly fly, from trials of 30 s in winds of 5.5 and 8.5 m/s; null when it does. */
-export function warning({ shape, size, tail }: KiteDesign): string | null {
+export function warning({ shape, size, tail, train }: KiteDesign): string | null {
   if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
   if (shape === 'rokkaku' || shape === 'yakko') {
@@ -263,5 +274,6 @@ export function warning({ shape, size, tail }: KiteDesign): string | null {
     if (size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'
   }
   if (shape === 'yakko' && tail > 6) return 'しっぽが重くて揚がりにくい'
+  if (train >= 4) return '5連から先は強い風（8m/s〜）で'
   return null
 }

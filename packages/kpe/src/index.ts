@@ -7,3 +7,4 @@ export * from './kites.js';
 export * from './skies.js';
 export * from './rope.js';
 export * from './design.js';
+export * from './train.js';

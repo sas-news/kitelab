@@ -6,6 +6,7 @@ import { type Group, Vector3 } from 'three'
 import { encode, isPacket, Peer, sendRate } from '../net'
 import { eyeOf, type Rig } from '../rig'
 import { Kite } from './Kite'
+import { KapRig } from './KapRig'
 import { KiteLine } from './KiteLine'
 import { ReelModel } from './ReelModel'
 
@@ -16,7 +17,7 @@ const seconds = () => performance.now() / 1000
  * it is, so one slow device or a bad connection never disturbs anybody's flying.
  */
 export function Others({ rig }: { rig: Rig }) {
-  const peers = useMemo(() => new Map<string, Peer>(), [])
+  const { peers } = rig
   const [shown, setShown] = useState<string[]>([])
   const refresh = () => setShown([...peers.keys()])
   const state = useRef({ since: 0, sending: false, checked: 0 })
@@ -87,6 +88,7 @@ const Other = memo(function Other({ rig, peer, design }: { rig: Rig; peer: Peer;
       </group>
       <Kite view={peer} design={design} />
       <KiteLine view={peer} />
+      <KapRig view={peer} design={design} />
     </group>
   )
 })

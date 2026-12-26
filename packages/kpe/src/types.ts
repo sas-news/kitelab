@@ -16,6 +16,18 @@ export interface Wing {
   bottom: readonly [number, number];
 }
 
+/** Something tied into the line, `at` metres below the kite. */
+export interface LineLoad {
+  at: number;
+  mass: number;
+  /** Air carried along: inertia without weight. */
+  addedMass: number;
+  /** Sail area, 0 for anything but a kite. */
+  area: number;
+  /** Plain drag area (Cd·A). */
+  drag: number;
+}
+
 /**
  * Body axes (origin = centre of mass): +x to the right as the flyer sees it, +y toward the nose, +z out of the face, toward the flyer.
  */
@@ -43,6 +55,8 @@ export interface KiteConfig {
   tailMass: number;
   /** Framed on every edge, so the cloth holds its shape with air from behind too. */
   stiff: boolean;
+  /** Further kites and whatever else is tied into the line below it. */
+  loads?: readonly LineLoad[];
   /** Breaking strength of the line one would tie to this kite, newtons. */
   lineStrength: number;
 }

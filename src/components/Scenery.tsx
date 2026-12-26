@@ -150,7 +150,7 @@ function createClouds(): InstancedMesh {
 
 interface Sway { uTime: { value: number }; uWind: { value: Vector2 } }
 
-/** Lean and toss with the wind, more the higher up; each tree in its own time. */
+/** The whole tree leans a little and swings slowly back, each in its own time; nothing about its shape changes. */
 function swaying(material: MeshLambertMaterial, sway: Sway): MeshLambertMaterial {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sway)
@@ -159,12 +159,10 @@ function swaying(material: MeshLambertMaterial, sway: Sway): MeshLambertMaterial
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
         float own = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 1.3;
         float high = transformed.y * transformed.y, force = min(1.6, length(uWind) / 6.0);
-        float toss = 0.55 + 0.35 * sin(uTime * 1.1 + own) + 0.2 * sin(uTime * 2.7 + own * 2.0);
         vec2 way = uWind / max(0.01, length(uWind));
         // The crowns are turned about the trunk; lean along the wind all the same.
         mat2 turnBack = mat2(normalize(instanceMatrix[0].xz), normalize(instanceMatrix[2].xz));
-        transformed.xz += (way * toss * force * 0.16 * high) * turnBack;
-        transformed += normal * 0.02 * force * sin(uTime * 5.0 + own + position.x * 9.0 + position.y * 7.0) * step(0.3, transformed.y);`)
+        transformed.xz += (way * force * (0.02 + 0.014 * sin(uTime * 0.8 + own)) * high) * turnBack;`)
   }
   return material
 }

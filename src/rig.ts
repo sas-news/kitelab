@@ -1,6 +1,8 @@
+import { Kap } from './kap'
+import type { Peer } from './net'
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
-import { buildKite, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
+import { buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
 import { Object3D, Vector3, type Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
@@ -47,6 +49,8 @@ export interface FlightView {
   readonly lean: number
   /** Spool angle at zero line out. */
   readonly spool: number
+  /** The camera on the line, if the design has one. */
+  readonly kap: Kap
 }
 
 /** The part of the weather all players share. */
@@ -84,6 +88,18 @@ export interface Rig extends FlightView {
   /** Where the reel was last drawn on a flat screen, so that it stays there when let go. */
   hudPose: { position: Vector3; quaternion: Quaternion } | null
   sky: SkyId
+  /** What is in the hand instead of the reel. */
+  tool: 'camera' | 'glasses' | null
+  /** In VR, the hand that has the tool. */
+  toolHand: Side
+  /** Asks for things to be put back: all of them to where they were, or just the reel to a place. */
+  recall: { count: number; reel: Vector3 | null }
+  /** Photographs taken, for the sound of it. */
+  shots: number
+  /** Names this player's camera to the others. */
+  readonly tag: number
+  /** The other players' flights. */
+  readonly peers: Map<string, Peer>
   /** Other players flying right now. */
   others: number
   /** Tells the other players about a change of sky. */
@@ -112,6 +128,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, session, root: null, reel: null, held: false, viewModel: false, inVR: false,
     tip, start: tip.clone(), render: session.sim.getRenderState(), sky, aimed: null,
     hand: 'right', lean: 0, spool: 0, hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, carrying: false, design: usualDesign('diamond'), hudPose: null,
+    tool: null, toolHand: 'right', recall: { count: 0, reel: null }, shots: 0, tag: Math.floor(Math.random() * 1e6), peers: new Map(), kap: new Kap(),
     get kite() { return this.design.shape },
     get slackLines() { return session.slackLines },
     others: 0, publish: null, revision: 0,
@@ -191,6 +208,17 @@ export function setKite(rig: Rig, design: KiteDesign): void {
   rig.design = design
   rig.session.changeKite(buildKite(design))
   rig.render = rig.session.sim.getRenderState()
+}
+
+/** Hang the camera on the line or take it off, with the kite staying up. */
+export function setCamera(rig: Rig, camera: CameraMount): void {
+  rig.design = { ...rig.design, camera }
+  rig.session.refit(buildKite(rig.design))
+}
+
+/** Put the reel and the tools back where they were, or bring the reel to `to`. */
+export function recall(rig: Rig, to: Vector3 | null = null): void {
+  rig.recall = { count: rig.recall.count + 1, reel: to }
 }
 
 /** Ease the weather toward the chosen sky and strength, so nothing snaps in flight. */

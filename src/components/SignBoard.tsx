@@ -5,8 +5,9 @@ import { useCallback, useRef, useState } from 'react'
 import { COLORS, FONT_PATH, SKY_LEVELS, WIND_LEVELS } from '../constants'
 import { HOUR_ORDER, HOURS, type Look } from '../graphics'
 import { CONTROL_WORDS, detectFlatDevice, type Device } from '../platform/device'
-import { neverSnaps, setGoal, setSky, type Rig } from '../rig'
+import { neverSnaps, recall, setGoal, setSky, type Rig } from '../rig'
 import { resetSettings, SETTINGS } from '../settings'
+import { useGoHome } from './ReturnPost'
 import { Surface } from './Surface'
 
 const PURPLE = '#8a3b7a', GREEN = '#4d7f52', GREY = '#59656d'
@@ -61,6 +62,8 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     if (rig.revision !== revision.current) { revision.current = rig.revision; setPresses((n) => n + 1) }
   })
 
+  const goHome = useGoHome(rig)
+
   const press = useCallback((name: string) => {
     const id = name.replace('kitelab-', '')
     const next = <T,>(list: readonly T[], i: number) => list[(i + 1) % list.length]!
@@ -73,13 +76,15 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     else if (id === 'graphics') onLook({ ...look, graphics: look.graphics === 'real' ? 'normal' : 'real' })
     else if (id === 'hour') onLook({ ...look, graphics: 'real', hour: next(HOUR_ORDER, HOUR_ORDER.indexOf(look.hour)) })
     else if (id === 'page') setPage((p) => (p === 'main' ? 'settings' : 'main'))
+    else if (id === 'recall') recall(rig)
+    else if (id === 'home') goHome()
     else if (id === 'reset') resetSettings(rig)
     else {
       const [setting, direction] = id.split('.')
       SETTINGS.find((s) => s.id === setting)?.step(rig, direction === 'up' ? 1 : -1)
     }
     setPresses((n) => n + 1)
-  }, [look, onLook, rig, session])
+  }, [goHome, look, onLook, rig, session])
 
   const sky = SKY_LEVELS.find((s) => s.id === rig.sky)!
   const wind = WIND_LEVELS.find((w) => w.speed === rig.goal.speed)?.label ?? `${rig.goal.speed.toFixed(1)}m/s`
@@ -105,7 +110,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
         <group key="main">
           <Text font={font} fontSize={0.12} color={COLORS.red} position={[0, 1.85, 0.01]} anchorY="middle">凧をあげよう</Text>
           {([
-            [`${words.grab}`, 'リールを持つ／置く'],
+            [`${words.grab}`, 'リールを持つ／離す'],
             [`${words.use}をちょん押し`, '凧を放す、糸を出す／止める'],
             [`${words.use}を長押し`, '糸を巻く'],
           ] as const).map(([how, what], i) => (
@@ -114,18 +119,20 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
               <Text font={font} fontSize={0.056} color={COLORS.navy} position={[0.78, -0.002, 0]} anchorX="right" anchorY="middle">{what}</Text>
             </group>
           ))}
-          <Text font={font} fontSize={0.05} color={PURPLE} position={[0, 1.285, 0.01]} anchorY="middle">
+          <Text font={font} fontSize={0.05} color={PURPLE} position={[0, 1.29, 0.01]} anchorY="middle">
             {rig.custom ? '自分で調整した空' : sky.note}
           </Text>
-          {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? 'もとの空にもどす' : 'むずかしさを変える', PURPLE, [-0.42, 1.17], [0.8, 0.13])}
-          {button('wind', `風：${wind}`, '風の強さを変える', COLORS.navy, [0.42, 1.17], [0.8, 0.13])}
-          {button('launch', '凧を揚げる', '凧を放す／とりに行く', COLORS.red, [-0.55, 1.01], [0.52, 0.13])}
-          {button('out', reel === 'out' ? '止める' : '糸を出す', '糸を出す／止める', GREEN, [0, 1.01], [0.52, 0.13])}
-          {button('in', reel === 'in' ? '止める' : '糸を巻く', '糸を巻く／止める', GREEN, [0.55, 1.01], [0.52, 0.13])}
-          {button('line', neverSnaps(rig) ? '糸：切れない' : '糸：切れる', '糸切れのあり／なし', GREY, [-0.55, 0.85], [0.52, 0.13])}
-          {graphics([0, 0.85])}
-          {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.55, 0.85], [0.52, 0.13])}
-          <Text font={font} fontSize={0.038} lineHeight={1.35} textAlign="center" color={GREY} position={[0, 0.713, 0.01]} anchorY="middle">
+          {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? 'もとの空にもどす' : 'むずかしさを変える', PURPLE, [-0.42, 1.185], [0.8, 0.13])}
+          {button('wind', `風：${wind}`, '風の強さを変える', COLORS.navy, [0.42, 1.185], [0.8, 0.13])}
+          {button('launch', '凧を揚げる', '凧を放す／とりに行く', COLORS.red, [-0.55, 1.045], [0.52, 0.125])}
+          {button('out', reel === 'out' ? '止める' : '糸を出す', '糸を出す／止める', GREEN, [0, 1.045], [0.52, 0.125])}
+          {button('in', reel === 'in' ? '止める' : '糸を巻く', '糸を巻く／止める', GREEN, [0.55, 1.045], [0.52, 0.125])}
+          {button('line', neverSnaps(rig) ? '糸：切れない' : '糸：切れる', '糸切れのあり／なし', GREY, [-0.55, 0.905], [0.52, 0.125])}
+          {graphics([0, 0.905])}
+          {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.55, 0.905], [0.52, 0.125])}
+          {button('recall', '道具を元の場所へ', 'リール、送信機、双眼鏡を元の場所にもどす', COLORS.navy, [-0.42, 0.775], [0.8, 0.115])}
+          {button('home', 'はじめの場所へもどる', '自分がはじめの場所にもどる', COLORS.navy, [0.42, 0.775], [0.8, 0.115])}
+          <Text font={font} fontSize={0.034} lineHeight={1.35} textAlign="center" color={GREY} position={[0, 0.683, 0.01]} anchorY="middle">
             {`${device === 'vr' ? 'リールを持っていない手で押せます' : 'リールを持ったままでも押せます'}。空と風はみんなで同じです\n糸はどこでも両手でたぐれます。凧も持てます。凧は風下で離すと飛びます`}
           </Text>
         </group>

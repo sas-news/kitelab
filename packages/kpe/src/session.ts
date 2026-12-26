@@ -137,6 +137,16 @@ export class FlightSession {
     this.reset();
   }
 
+  /** Tie something into the line of the kite in the air, or take it off, without landing it. */
+  refit(kite: KiteConfig): void {
+    this.sim.setKite(kite);
+  }
+
+  /** Enough line for the kite and all that hangs below it to be well up. */
+  private get firstLength(): number {
+    return Math.min(this.sim.line.maxLength, FIRST_LENGTH + Math.max(0, ...(this.sim.kite.loads ?? []).map((l) => l.at)));
+  }
+
   /** Line between the reel and the hand the kite pulls on. */
   private get slack(): number {
     return this.grips[this.grips.length - 1]?.s ?? 0;
@@ -370,7 +380,7 @@ export class FlightSession {
     this.setPhase('flying');
     const { x, y, z } = this.swing, speed = Math.hypot(x, y, z), k = Math.min(1, MAX_THROW / Math.max(speed, 1e-6));
     this.sim.letGo({ x: x * k, y: y * k, z: z * k });
-    if (this.assist) { this.letting = true; this.outLimit = Math.max(FIRST_LENGTH, this.lineOut); }
+    if (this.assist) { this.letting = true; this.outLimit = Math.max(this.firstLength, this.lineOut); }
   }
 
   /** Continuous controls for the buttons on the sign, which cannot be held down. */
@@ -406,7 +416,7 @@ export class FlightSession {
       if (this.launchQueued && this.phaseTime > 0.5 && this.windIsGood()) {
         this.letGo();
         this.letting = true;
-        this.outLimit = FIRST_LENGTH;
+        this.outLimit = this.firstLength;
       }
     } else if (this.phase === 'returning') {
       this.carryBack();

@@ -19,14 +19,16 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
   const { baseUrl } = useXRift()
   const font = `${baseUrl}${FONT_PATH}`
   const [draft, setDraft] = useState(design)
-  const [device] = useState(() => ({ draft }))
+  const [device] = useState(() => ({ draft, camera: design.camera }))
   device.draft = draft
+  device.camera = design.camera
   const press = useCallback((name: string) => {
     const id = name.replace('kitelab-kite-', '')
-    if (id === 'apply') onApply({ ...device.draft })
+    if (id === 'apply') onApply({ ...device.draft, camera: device.camera })
     else setDraft((d) => changeDesign(d, id))
   }, [device, onApply])
-  const look = KITE_LOOKS[draft.shape], caution = warning(draft), current = sameDesign(draft, design)
+  // The camera is put on at its own board, and stays on whichever kite is chosen here.
+  const look = KITE_LOOKS[draft.shape], caution = warning(draft), current = sameDesign({ ...draft, camera: design.camera }, design)
   const pull = useMemo(() => buildKite(draft).lineStrength, [draft])
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number]) => (
     <BoardButton key={id} id={`kitelab-kite-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} />
@@ -38,6 +40,7 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
     ['shape', '形', look.label], ['size', '大きさ', `${Math.round(draft.size * 100)}%`],
     ['tail', 'しっぽ', draft.tail > 0 ? `${draft.tail.toFixed(1)}m` : 'なし'],
     ['style', 'しっぽの形', TAIL_LABELS[draft.tailStyle]], ['color', '色', PAINTS[draft.color]!.label],
+    ['train', '連凧', draft.train > 0 ? `${draft.train + 1}連` : '1つだけ'],
   ] as const
   return (
     <group position={[1.5, 0, -1.4]} rotation={[0, -0.47, 0]} scale={0.86}>
@@ -61,13 +64,13 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
       {text(caution ?? look.note, 0.045, -0.43, 0.85, caution ? COLORS.red : COLORS.ink)}
 
       {rows.map(([id, name, value], i) => {
-        const y = 1.755 - i * 0.142
+        const y = 1.775 - i * 0.123
         return (
           <group key={id}>
-            {text(name, 0.04, 0.4, y + 0.045, GREY)}
-            {text(value, 0.056, 0.4, y - 0.02, COLORS.navy)}
-            {button(`${id}.down`, id === 'size' || id === 'tail' ? '－' : '＜', `${name}：前へ`, COLORS.navy, [0.08, y], [0.12, 0.12])}
-            {button(`${id}.up`, id === 'size' || id === 'tail' ? '＋' : '＞', `${name}：次へ`, COLORS.navy, [0.72, y], [0.12, 0.12])}
+            {text(name, 0.034, 0.4, y + 0.04, GREY)}
+            {text(value, 0.054, 0.4, y - 0.016, COLORS.navy)}
+            {button(`${id}.down`, ['size', 'tail', 'train'].includes(id) ? '－' : '＜', `${name}：前へ`, COLORS.navy, [0.08, y], [0.12, 0.108])}
+            {button(`${id}.up`, ['size', 'tail', 'train'].includes(id) ? '＋' : '＞', `${name}：次へ`, COLORS.navy, [0.72, y], [0.12, 0.108])}
           </group>
         )
       })}
@@ -93,6 +96,10 @@ function Preview({ design }: { design: KiteDesign }) {
         <KiteModel design={design} strings={false} />
         {tails.map((tail, i) => <PreviewTail key={i} tail={tail} />)}
       </group>
+      {/* The rest of a train, off to the side. */}
+        {Array.from({ length: design.train }, (_, i) => (
+          <group key={i} position={[-1.08, 0.85 - i * 0.56, -0.35]} scale={0.24 / design.size}><KiteModel design={{ ...design, hummer: false, lights: false }} strings={false} /></group>
+        ))}
     </group>
   )
 }

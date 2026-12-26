@@ -13,6 +13,17 @@ const PIECES = 80
 /** Room for the slack behind three hands. */
 const SLACK_PIECES = ROPE_PIECES * 3
 
+/** About a pixel wide at any distance, through whichever lens is drawing: eyes, binoculars, or the camera in the air. */
+function createThread(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial()
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+      float away = distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0.0, position.y, 0.0, 1.0)).xyz);
+      transformed.xz *= max(0.0004, away * 0.001 / projectionMatrix[1][1]);`)
+  }
+  return material
+}
+
 /**
  * The line: a smooth curve through the simulated nodes, cut finely near the
  * hand where it is seen up close, and shivering in the wind. The shiver is
@@ -20,22 +31,20 @@ const SLACK_PIECES = ROPE_PIECES * 3
  */
 export function KiteLine({ view }: { view: FlightView }) {
   const mesh = useMemo(() => {
-    const m = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), new MeshBasicMaterial(), PIECES + SLACK_PIECES)
+    const m = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), createThread(), PIECES + SLACK_PIECES)
     m.instanceMatrix.setUsage(DynamicDrawUsage)
     m.frustumCulled = false
     return m
   }, [])
   const temp = useMemo(() => ({
     a: new Vector3(), b: new Vector3(), dir: new Vector3(), mid: new Vector3(), scale: new Vector3(),
-    eye: new Vector3(), side: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
+    side: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
     air: { x: 0, y: 0, z: 0 },
   }), [])
   useEffect(() => () => { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); mesh.dispose() }, [mesh])
 
-  useFrame(({ camera }) => {
-    const { a, b, dir, mid, scale, eye, side, q, m, color, air } = temp
-    camera.getWorldPosition(eye)
-    view.root?.worldToLocal(eye)
+  useFrame(() => {
+    const { a, b, dir, mid, scale, side, q, m, color, air } = temp
     const n = view.render.nodes, last = n.length / 3 - 1
     // The hand end is drawn at the reel itself, even while the simulated hand catches up.
     const at = (i: number, k: number) => (i <= 0 && !view.cut
@@ -64,9 +73,7 @@ export function KiteLine({ view }: { view: FlightView }) {
       const length = Math.max(1e-6, dir.length())
       mid.addVectors(a, b).multiplyScalar(0.5)
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
-      // About a pixel wide at any distance.
-      const radius = Math.max(0.0004, mid.distanceTo(eye) * 0.0007)
-      m.compose(mid, q, scale.set(radius, length, radius))
+      m.compose(mid, q, scale.set(1, length, 1))
       mesh.setMatrixAt(i, m)
       a.copy(b)
     }
@@ -77,8 +84,7 @@ export function KiteLine({ view }: { view: FlightView }) {
       const length = Math.max(1e-6, dir.length())
       mid.addVectors(a, b).multiplyScalar(0.5)
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
-      const radius = Math.max(0.0004, mid.distanceTo(eye) * 0.0007)
-      if (used < PIECES + SLACK_PIECES) mesh.setMatrixAt(used, m.compose(mid, q, scale.set(radius, length, radius)))
+      if (used < PIECES + SLACK_PIECES) mesh.setMatrixAt(used, m.compose(mid, q, scale.set(1, length, 1)))
       used += 1
       a.copy(b)
     }

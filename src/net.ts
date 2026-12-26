@@ -1,20 +1,22 @@
-import { SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
+import { CAMERA_MOUNTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
 import { Object3D, Quaternion, Vector3 } from 'three'
+import { Kap, wrap } from './kap'
 import { KITE_ORDER, PAINTS } from './kites'
 import type { FlightView, Rig } from './rig'
 
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 2
-const FIELDS = 25
+const VERSION = 3
+const FIELDS = 34
+const TAG = 33
 const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32
 const NODES = 25
 const MAX_AWAY = 600
 
 export function encode(rig: Rig): number[] {
   const { position: p, quaternion: q } = rig.render
-  const { tip, start } = rig
+  const { tip, start, kap, design } = rig, { nodes } = rig.render, middle = Math.floor(nodes.length / 6) * 3
   const kite = KITE_ORDER.indexOf(rig.design.shape)
   const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
     | (rig.design.hummer ? HUMMER : 0) | (rig.design.lights ? LIGHTS : 0)
@@ -22,6 +24,7 @@ export function encode(rig: Rig): number[] {
     VERSION, kite, flags, tip.x, tip.y, tip.z, start.x, start.y, start.z, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
     rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
+    nodes[middle]!, nodes[middle + 1]!, nodes[middle + 2]!, design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag,
   ].map((v) => Math.round(v * 1000) / 1000)
 }
 
@@ -30,11 +33,15 @@ const between = (v: number, [low, high]: readonly [number, number]) => v >= low 
 /** Anything can arrive over a network; draw only what could be a flight. */
 export function isPacket(data: unknown): data is Packet {
   return Array.isArray(data) && data.length === FIELDS && data[0] === VERSION
-    && data.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < MAX_AWAY)
+    && data.every((v) => typeof v === 'number' && Number.isFinite(v))
+    && data.every((v, i) => i === TAG ? Number.isInteger(v) : Math.abs(v) < MAX_AWAY)
     && Number.isInteger(data[1]) && data[1] >= 0 && data[1] < KITE_ORDER.length
     && between(data[21], SIZE_RANGE) && between(data[22], TAIL_RANGE)
     && Number.isInteger(data[23]) && between(data[23], [0, TAIL_STYLES.length - 1])
     && Number.isInteger(data[24]) && between(data[24], [0, PAINTS.length - 1])
+    && Number.isInteger(data[28]) && between(data[28], TRAIN_RANGE)
+    && Number.isInteger(data[29]) && between(data[29], [0, CAMERA_MOUNTS.length - 1])
+    && between(data[32], [1, 120])
     && Math.hypot(data[12], data[13], data[14], data[15]) > 0.5
 }
 
@@ -65,6 +72,10 @@ export class Peer implements FlightView {
   readonly lean = 0
   readonly spool = 0
   readonly slackLines = null
+  readonly kap = new Kap()
+  /** What orders to this player's camera are addressed to. */
+  tag = 0
+  private readonly middle = new Vector3()
   /** A new object only when the kite is a different one. */
   design: KiteDesign = usualDesign('diamond')
   private readonly packets: { at: number; data: Packet }[] = []
@@ -91,6 +102,7 @@ export class Peer implements FlightView {
     const next: KiteDesign = {
       shape: KITE_ORDER[data[1]!]!, size: data[21]!, tail: data[22]!, tailStyle: TAIL_STYLES[data[23]!]!, color: data[24]!,
       hummer: (data[2]! & HUMMER) !== 0, lights: (data[2]! & LIGHTS) !== 0,
+      train: data[28]!, camera: CAMERA_MOUNTS[data[29]!]!,
     }
     if (JSON.stringify(next) !== JSON.stringify(this.design)) this.design = next
   }
@@ -122,25 +134,27 @@ export class Peer implements FlightView {
     this.a.slerp(this.b, Math.min(1, t))
     q.x = this.a.x; q.y = this.a.y; q.z = this.a.z; q.w = this.a.w
     this.flying = mix(16); this.out = mix(17); this.tension = mix(18); this.strain = mix(19); this.max = mix(20)
+    this.middle.set(mix(25), mix(26), mix(27))
+    this.kap.pan = from.data[30]! + wrap(to.data[30]! - from.data[30]!) * Math.min(1, t)
+    this.kap.tilt = mix(31)
+    this.kap.fov = Math.max(1, mix(32))
+    this.tag = to.data[TAG]!
     this.layLine(bridle)
     return true
   }
 
-  /** The line itself is not sent: hang one of the same length between the same two ends. */
+  /** Of the line itself only the middle is sent: bend it through there. */
   private layLine(bridle: { x: number; y: number; z: number }): void {
-    const { nodes, position: p } = this.render
+    const { middle: m } = this, { nodes, position: p } = this.render
     const s = this.start
     const end = s.clone().set(bridle.x, bridle.y, bridle.z).applyQuaternion(this.a)
     end.x += p.x; end.y += p.y; end.z += p.z
-    const span = Math.max(0.01, end.distanceTo(s))
-    const slack = Math.max(0, this.flying - span)
-    // Parabola of the given length; a taut line still sags a little under its weight.
-    const sag = Math.min(span * 0.5, Math.sqrt(0.375 * span * slack) + 0.0006 * span * span / (1 + this.tension))
+    m.set(m.x - (s.x + end.x) / 2, m.y - (s.y + end.y) / 2, m.z - (s.z + end.z) / 2)
     for (let i = 0; i < NODES; i += 1) {
-      const t = i / (NODES - 1)
-      nodes[i * 3] = s.x + (end.x - s.x) * t
-      nodes[i * 3 + 1] = Math.max(0.02, s.y + (end.y - s.y) * t - 4 * sag * t * (1 - t))
-      nodes[i * 3 + 2] = s.z + (end.z - s.z) * t
+      const t = i / (NODES - 1), bend = 4 * t * (1 - t)
+      nodes[i * 3] = s.x + (end.x - s.x) * t + m.x * bend
+      nodes[i * 3 + 1] = Math.max(0.02, s.y + (end.y - s.y) * t + m.y * bend)
+      nodes[i * 3 + 2] = s.z + (end.z - s.z) * t + m.z * bend
     }
   }
 }

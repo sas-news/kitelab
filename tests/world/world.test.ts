@@ -1,3 +1,5 @@
+import { Euler, Vector3 } from 'three'
+import { isAimOrder, Kap, wrap } from '../../src/kap'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { readFileSync, readdirSync } from 'node:fs'
 import { FlightSession, GustyWind, KITES, SIZE_RANGE, TAIL_RANGE, usualDesign } from '@kitelab/kpe'
@@ -100,6 +102,27 @@ describe('the kite workshop', () => {
   })
 })
 
+describe('the camera on the line', () => {
+  it('turns the short way round and keeps the flyer in the middle', () => {
+    const kap = new Kap()
+    kap.position.set(10, 30, -10)
+    for (let i = 0; i < 300; i += 1) kap.update(1 / 60, new Vector3(0, 1, 0))
+    const ahead = new Vector3(0, 0, -1).applyEuler(new Euler(kap.tilt, kap.pan, 0, 'YXZ'))
+    expect(ahead.angleTo(new Vector3(-10, -29, 10))).toBeLessThan(0.02)
+    kap.pan = 3; kap.order({ pan: -3, tilt: -9, fov: 1, follow: false })
+    let turned = 0
+    for (let i = 0; i < 120; i += 1) { const was = kap.pan; kap.update(1 / 60, new Vector3()); turned += Math.abs(wrap(kap.pan - was)) }
+    expect(turned).toBeLessThan(0.4)
+    expect(kap.goal.tilt).toBeCloseTo(-Math.PI / 2)
+    expect(kap.fov).toBeGreaterThan(14)
+  })
+  it('takes orders only when they make sense', () => {
+    const good = { to: 5, pan: 1, tilt: 0, fov: 40, follow: false }
+    expect(isAimOrder(good)).toBe(true)
+    for (const bad of [null, 3, [], { ...good, pan: NaN }, { ...good, to: 'x' }, { ...good, follow: 1 }]) expect(isAimOrder(bad)).toBe(false)
+  })
+})
+
 describe('settings', () => {
   it('keeps the promise of each sky about the line until the player chooses', () => {
     const rig = createRig('calm', 5.5)
@@ -171,7 +194,7 @@ describe('playing together', () => {
 
   it('shows the kite the other player has made', () => {
     const rig = createRig('calm', 5.5), peer = new Peer(rig.wind, rig)
-    setKite(rig, { shape: 'rokkaku', size: 1.4, tail: 6.5, tailStyle: 'bows', color: 3, hummer: true, lights: true })
+    setKite(rig, { shape: 'rokkaku', size: 1.4, tail: 6.5, tailStyle: 'bows', color: 3, hummer: true, lights: true, train: 2, camera: 'picavet' })
     const data = encode(rig)
     expect(isPacket(data)).toBe(true)
     peer.push(data, 1, 1)
@@ -179,13 +202,13 @@ describe('playing together', () => {
     const { design } = peer
     peer.push(encode(rig), 2, 2)
     expect(peer.design).toBe(design)
-    for (const [i, bad] of [[21, 9], [22, -1], [23, 1.5], [24, 77]] as const) expect(isPacket(data.map((v, k) => (k === i ? bad : v)))).toBe(false)
+    for (const [i, bad] of [[21, 9], [22, -1], [23, 1.5], [24, 77], [28, 40], [29, 7], [32, 0]] as const) expect(isPacket(data.map((v, k) => (k === i ? bad : v)))).toBe(false)
   })
 
   it('ignores anything that is not a flight', () => {
     const good = encode(createRig('calm', 5.5))
     expect(isPacket(good)).toBe(true)
-    expect(JSON.stringify(good).length).toBeLessThan(220)
+    expect(JSON.stringify(good).length).toBeLessThan(300)
     for (const bad of [null, {}, [], good.slice(1), good.map((v, i) => (i === 9 ? 1e9 : v)), good.map((v, i) => (i === 1 ? 9 : v)), good.map(String)]) {
       expect(isPacket(bad)).toBe(false)
     }

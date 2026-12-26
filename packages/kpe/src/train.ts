@@ -1,0 +1,72 @@
+import type { LineLoad, Quat, Vec3 } from './types.js';
+
+/** Angle to the wind at which a kite settles on its bridle, and its normal-force coefficient there. */
+const TRIM = 0.35;
+const TRIM_FORCE = 1.2 * Math.tanh(2.6 / 1.2 * Math.sin(TRIM));
+const COS = Math.cos(TRIM), SIN = Math.sin(TRIM);
+const AIR_DENSITY = 1.225;
+
+/**
+ * Pull of something hung on the line in air moving at `u` past it. A small kite on a line
+ * swings to its trim angle far quicker than the line moves, so it is always taken to be there:
+ * its force stands square to a sail leaning `TRIM` against the wind.
+ */
+export function loadForce(area: number, drag: number, ux: number, uy: number, uz: number, out: Vec3): Vec3 {
+  const speed = Math.sqrt(ux * ux + uy * uy + uz * uz);
+  out.x = 0; out.y = 0; out.z = 0;
+  if (speed < 1e-6) return out;
+  const q = 0.5 * AIR_DENSITY * speed * speed;
+  const x = ux / speed, y = uy / speed, z = uz / speed, level = Math.sqrt(Math.max(1e-6, 1 - y * y));
+  const normal = q * area * TRIM_FORCE, along = normal * SIN + q * drag;
+  // "Up" is whatever is up and square to the wind.
+  out.x = along * x - normal * COS * y * x / level;
+  out.y = along * y + normal * COS * level;
+  out.z = along * z - normal * COS * y * z / level;
+  return out;
+}
+
+/** How a kite of the train sits in the air there: nose into the wind; in still air it hangs from its nose. */
+export function trimPose(air: Readonly<Vec3>, heading: number, out: Quat): Quat {
+  const flow = Math.hypot(air.x, air.z), still = Math.min(1, Math.max(0, 1 - (flow - 0.8) / 2.5));
+  const lean = TRIM + (1.25 - TRIM) * still;
+  const yaw = flow > 0.3 ? Math.atan2(-air.x, -air.z) : heading;
+  // Lying on its back with the nose upwind is lean 0; standing upright with its face to the wind π/2.
+  const half = (Math.PI / 2 - lean) / 2, cx = Math.cos(half), sx = Math.sin(half), cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2);
+  out.x = cy * sx; out.y = sy * cx; out.z = -sy * sx; out.w = cy * cx;
+  return out;
+}
+
+/** Something hanging below the line: a point on a string, with a little drag. */
+export class Hanger {
+  readonly position: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly velocity: Vec3 = { x: 0, y: 0, z: 0 };
+  private started = false;
+
+  /** `friction` is what the suspension eats of the swing, per second. */
+  constructor(readonly length = 0.7, public friction = 0.2) {}
+
+  update(delta: number, at: Readonly<Vec3>, air: Readonly<Vec3>): void {
+    const { position: p, velocity: v, length } = this;
+    if (!this.started || Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) > 4) {
+      p.x = at.x; p.y = at.y - length; p.z = at.z;
+      v.x = 0; v.y = 0; v.z = 0;
+      this.started = true;
+    }
+    const steps = Math.max(1, Math.ceil(Math.min(delta, 0.1) * 120)), h = Math.min(delta, 0.1) / steps;
+    if (!(h > 0)) return;
+    const keep = Math.exp(-this.friction * h), blow = 0.05 * h;
+    for (let i = 0; i < steps; i += 1) {
+      const ox = p.x, oy = p.y, oz = p.z;
+      v.x = v.x * keep + (air.x - v.x) * blow;
+      v.y = v.y * keep - 9.81 * h;
+      v.z = v.z * keep + (air.z - v.z) * blow;
+      p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+      const dx = p.x - at.x, dy = p.y - at.y, dz = p.z - at.z, k = length / Math.max(1e-6, Math.hypot(dx, dy, dz));
+      p.x = at.x + dx * k; p.y = Math.max(0.12, at.y + dy * k); p.z = at.z + dz * k;
+      v.x = (p.x - ox) / h; v.y = (p.y - oy) / h; v.z = (p.z - oz) / h;
+    }
+  }
+}
+
+/** How much of a load is off the reel yet: it is clipped on as its place on the line comes out. */
+export const loadOut = (load: Pick<LineLoad, 'at'>, line: number): number => Math.min(1, Math.max(0, line - load.at - 1));

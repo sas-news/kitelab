@@ -70,15 +70,19 @@ function createSky(): ShaderMaterial {
     side: BackSide, depthWrite: false, fog: false, toneMapped: false,
     uniforms: { uPhoto: { value: null }, uTurn: { value: 0 }, uGround: { value: new Vector3() },
       uSkyline: { value: null }, uSun: { value: new Vector3(0, 1, 0) }, uPhase: { value: 0 }, uWay: { value: new Vector2(0, -1) },
-      uDrift: { value: new Vector2() }, uEye: { value: new Vector3() }, uShade: { value: 1 },
+      uDrift: { value: new Vector2() }, uShade: { value: 1 },
       uTime: { value: 0 }, uForce: { value: 0 }, uFar: { value: 100 },
     },
     vertexShader: /* glsl */`
       varying vec3 vDir;
-      void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      void main() {
+        // Seen from whichever lens is looking: an eye, or the camera on the line.
+        vDir = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
     fragmentShader: /* glsl */`
       varying vec3 vDir;
-      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade, uTime, uForce, uFar; uniform vec3 uGround, uSun, uEye; uniform vec2 uWay;
+      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade, uTime, uForce, uFar; uniform vec3 uGround, uSun; uniform vec2 uWay;
       ${NOISE}
       ${CLOUD_SHADOW}
       float across(vec3 d) { return (atan(d.x, -d.z) - uTurn) / 6.2831853 + 0.5; }
@@ -108,15 +112,23 @@ function createSky(): ShaderMaterial {
         vec3 d = normalize(vDir);
         // The land is not infinitely far: a round wall of trees and the ground up to it,
         // looked at from where the player really stands.
-        vec3 eye = uEye;
+        vec3 eye = cameraPosition;
         eye.xz *= min(1.0, 0.75 * uFar / max(length(eye.xz), 0.001));
         float a = max(dot(d.xz, d.xz), 1e-6), b = dot(eye.xz, d.xz);
         float far = (-b + sqrt(max(0.0, b * b - a * (dot(eye.xz, eye.xz) - uFar * uFar)))) / a;
+        float wall = far;
         if (d.y < 0.0) far = min(far, eye.y / -d.y);
         vec3 s = normalize(eye + d * far - vec3(0.0, 1.6, 0.0));
         float u = across(s), e = up(s), down = below(e);
         vec2 shift = sway(u, e);
         vec3 c = photo(u + shift.x, e + shift.y);
+        // From high up, ground shows that the photograph has squeezed into a line: make that up.
+        float field = smoothstep(2.5, 7.0, eye.y) * (1.0 - smoothstep(0.86, 1.0, far / wall));
+        if (field > 0.0) {
+          vec2 spot = eye.xz + d.xz * far;
+          float patches = 0.6 * noise2(spot * 0.06) + 0.4 * noise2(spot * 0.4);
+          c = mix(c, uGround * (0.82 + 0.36 * patches), field);
+        }
         // Neither the land nor the sun itself may drift away.
         float free = smoothstep(0.0, 0.12, up(d) - land(across(d))) * smoothstep(0.1, 0.45, acos(clamp(dot(d, uSun), -1.0, 1.0)));
         float sky = smoothstep(0.0, 0.05, e - land(u));
@@ -129,8 +141,8 @@ function createSky(): ShaderMaterial {
           c = mix(c, clouds, sky);
         }
         if (d.y < 0.0) {
-          float away = 1.6 / max(-d.y, 0.002);
-          c *= mix(mix(uShade, 1.0, sunAt(uEye.xz + d.xz * away)), 1.0, smoothstep(50.0, 130.0, away));
+          float away = max(0.1, cameraPosition.y) / max(-d.y, 0.002);
+          c *= mix(mix(uShade, 1.0, sunAt(cameraPosition.xz + d.xz * away)), 1.0, smoothstep(50.0, 130.0, away));
         }
         gl_FragColor = vec4(mix(c, uGround, smoothstep(0.96, 1.0, down)), 1.0);
         #include <colorspace_fragment>
@@ -362,7 +374,6 @@ export function RealScenery({ rig }: { rig: Rig }) {
     const sky = objects.sky.material.uniforms
     sky.uPhase!.value = (sky.uPhase!.value + delta * speed * 0.0028) % 1
     ;(sky.uWay!.value as Vector2).set(wx, wz)
-    ;(sky.uEye!.value as Vector3).copy(objects.ground.uniforms.uEye.value)
     objects.drift.x += wx * speed * delta
     objects.drift.y += wz * speed * delta
     const world = objects.ground.uniforms.uEye.value

@@ -74,7 +74,7 @@ function Pinwheels({ rig }: { rig: Rig }) {
 }
 
 const COUNT = 60, LIFE = 11
-const MACHINE = new Vector3(3.1, 0, -1.6)
+const MACHINE = new Vector3(3.5, 0, -2.1)
 
 /** A bubble machine to switch on: the bubbles go exactly where the air does. */
 function Bubbles({ rig }: { rig: Rig }) {

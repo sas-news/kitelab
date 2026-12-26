@@ -16,6 +16,7 @@ check('and so is the clock of its wind', Math.abs(a! - b!) < 0.5, [a, b])
 
 for (const id of ['shape.up', 'shape.up', 'size.up', 'apply']) { await push(one.page, `kitelab-kite-${id}`); await one.page.waitForTimeout(150) }
 check('the workshop puts the new kite on the line', await get(one, 'r.kite === "rokkaku" && r.design.size === 1.2'), await get(one, 'r.design'))
+await push(one.page, 'kitelab-kap-mount')
 await get(one, 's.launch()')
 await two.page.waitForFunction('window.kitelab.others === 1', undefined, { timeout: 20_000 }).catch(() => undefined)
 check('a flying kite appears to the other player', await get(two, 'r.others') === 1)
@@ -28,6 +29,18 @@ const near = await get<number>(two, `(() => { let best = 99; const V = r.tip.con
 check('where it really is', near < 4, [near, from])
 check('and their own is untouched', await get(two, 's.phase') === 'ready' && await get(two, 'r.kite') === 'diamond')
 await two.page.screenshot({ path: `${out}/together-seen.png` }).catch(() => undefined)
+
+// One flies, the other photographs: the second player works the first one's camera from the ground.
+await one.page.waitForFunction('window.kitelab.kap.out', undefined, { timeout: 40_000 }).catch(() => undefined)
+await two.page.waitForFunction('[...window.kitelab.peers.values()][0]?.kap.out', undefined, { timeout: 20_000 }).catch(() => undefined)
+const [mine, theirs] = await Promise.all([get<number[]>(one, 'r.kap.position.toArray()'), get<number[]>(two, '[...r.peers.values()][0].kap.position.toArray()')])
+check('their camera hangs where it really is', Math.hypot(...mine.map((v, i) => v - theirs[i]!)) < 4, [mine, theirs])
+await push(two.page, 'kitelab-kap-below')
+await one.page.waitForFunction('window.kitelab.kap.tilt < -1.5', undefined, { timeout: 15_000 }).catch(() => undefined)
+check('the other player can aim it', await get<number>(one, 'r.kap.tilt') < -1.5 && await get(two, 'r.design.camera') === 'none', await get(one, 'r.kap.goal'))
+await push(two.page, 'kitelab-kap-shoot')
+await two.page.waitForTimeout(800)
+check('and photograph with it', await get(two, 'r.shots') === 1)
 
 await one.page.close()
 await two.page.waitForFunction('window.kitelab.others === 0', undefined, { timeout: 20_000 }).catch(() => undefined)

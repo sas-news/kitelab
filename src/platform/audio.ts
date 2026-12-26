@@ -53,6 +53,13 @@ export class KiteAudio {
     this.click(this.context.currentTime, 0.9, 900, 0.16)
   }
 
+  /** A camera's mirror: up and down again. */
+  shutter(): void {
+    const now = this.context.currentTime
+    this.click(now, 0.5, 3200, 0.02)
+    this.click(now + 0.07, 0.35, 1900, 0.03)
+  }
+
   dispose(): void {
     for (const source of this.sources) { source.stop(); source.disconnect() }
     this.bow.tone.stop()

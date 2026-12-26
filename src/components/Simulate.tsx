@@ -18,7 +18,7 @@ export function Simulate({ rig }: { rig: Rig }) {
   const { getContext, getDestination } = useWorldAudio()
   const audio = useRef<KiteAudio | null>(null)
   const temp = useMemo(() => ({
-    reelHand: new LineHaptics(), lineHand: new LineHaptics(), heldFor: 0, tip: new Vector3(), air: { x: 0, y: 0, z: 0 },
+    reelHand: new LineHaptics(), lineHand: new LineHaptics(), heldFor: 0, shots: 0, tip: new Vector3(), air: { x: 0, y: 0, z: 0 },
   }), [])
 
   useEffect(() => () => { audio.current?.dispose(); audio.current = null }, [])
@@ -45,7 +45,7 @@ export function Simulate({ rig }: { rig: Rig }) {
     }
     const holding = hands[rig.hand]
     for (const side of SIDES) {
-      const free = rig.inVR && !rig.carrying && (!rig.held || (temp.heldFor > 3 && side !== rig.hand))
+      const free = rig.inVR && !rig.carrying && (!rig.held || (temp.heldFor > 3 && side !== rig.hand)) && !(rig.tool && side === rig.toolHand)
       rig.offHands[side].update(rig, free ? hands[side] : null, rig.offHands[other(side)])
     }
     // A hand on the grip wins: the reel can be picked up while the other one works it.
@@ -65,6 +65,7 @@ export function Simulate({ rig }: { rig: Rig }) {
       console.warn('[KiteLab] flight restarted', error)
       session.changeKite(session.sim.kite)
     }
+    if (rig.shots !== temp.shots) { temp.shots = rig.shots; audio.current?.shutter() }
     if (session.phase === 'lost' && !wasLost) audio.current?.snap()
     for (const side of SIDES) rig.offHands[side].settle(rig)
     rig.render = session.sim.getRenderState()
@@ -72,8 +73,10 @@ export function Simulate({ rig }: { rig: Rig }) {
     if (pullAt) rig.start.set(pullAt.x, pullAt.y, pullAt.z)
     else rig.start.copy(rig.tip)
 
+    rig.kap.update(delta, rig.tip)
+
     const { sim } = session
-    if ((rig.held || session.pinching) && !audio.current) {
+    if ((rig.held || rig.tool || session.pinching) && !audio.current) {
       // First grab is a user gesture, so the shared AudioContext may start here.
       try {
         audio.current = new KiteAudio(getContext(), getDestination())

@@ -1,7 +1,7 @@
 import { Text, useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { LAYERS, useXRift } from '@xrift/world-components'
-import { Suspense, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3,
 } from 'three'
@@ -9,6 +9,7 @@ import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import { coaches, eyeOf, type Rig } from '../rig'
+import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
 
@@ -56,12 +57,15 @@ export function FlatHud({ rig }: { rig: Rig }) {
     dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), open: 0, wanted: false, pulled: 0,
   }), [])
 
+  useEffect(() => forEyesOnly(hud.current), [])
+
   useFrame((state, delta) => {
     const group = hud.current
     if (!group || !rig.root) return
     // With the kite itself in hand there is no reel to show, only what to do next.
-    const carrying = rig.carrying && !rig.inVR
-    const watching = rig.viewModel || rig.lineHold !== null
+    const carrying = (rig.carrying || rig.tool === 'glasses') && !rig.inVR
+    const sending = rig.tool === 'camera' && !rig.inVR
+    const watching = rig.viewModel || sending || rig.lineHold !== null
     group.visible = watching || carrying
     if (reel.current) reel.current.visible = rig.viewModel
     if (status.current) status.current.visible = watching
@@ -133,11 +137,13 @@ export function FlatHud({ rig }: { rig: Rig }) {
     }
     status.current?.position.set(scopeX, statusY, -1)
     status.current?.scale.setScalar(statusSize)
-    if (!rig.viewModel) rig.aimed = null
+    if (!rig.viewModel && !sending) rig.aimed = null
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
     const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
-    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : rig.lineHold && held === '' ? `${words.use}を長押し：たぐり寄せる　${words.drop}：はなす` : held
+    const tool = rig.tool === 'glasses' ? `${words.use}：倍率を変える　${words.drop}：はなす`
+      : sending ? `${words.use}：写真をとる　長押し：ズーム　${words.drop}：はなす` : null
+    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : tool ?? (rig.lineHold && held === '' ? `${words.use}を長押し：たぐり寄せる　${words.drop}：はなす` : held)
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))
@@ -152,16 +158,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
       t.lens.updateProjectionMatrix()
       t.lens.lookAt(t.kite)
       const { gl, scene } = state
-      const previous = gl.getRenderTarget()
-      const shadows = gl.shadowMap.autoUpdate
-      group.visible = false
-      gl.shadowMap.autoUpdate = false
-      gl.setRenderTarget(target)
-      gl.clear()
-      gl.render(scene, t.lens)
-      gl.setRenderTarget(previous)
-      gl.shadowMap.autoUpdate = shadows
-      group.visible = true
+      renderView(gl, scene, t.lens, target)
     }
   })
 

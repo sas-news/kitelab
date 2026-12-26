@@ -2,7 +2,7 @@ import { KITES, type KiteDesign } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
-import { createPainting, createSail, KITE_LOOKS } from '../kites'
+import { createSail, KITE_LOOKS, paintingOf } from '../kites'
 import { useLook } from '../graphics'
 import { Surface } from './Surface'
 
@@ -25,9 +25,9 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
         quaternion: new Quaternion().setFromUnitVectors(UP, d.normalize()),
       }
     })
-    return { sail: createSail(id, real ? 10 : 1), painting: createPainting(id, 256, color), cords, sticks }
+    return { sail: createSail(id, real ? 10 : 1), painting: paintingOf(id, color), cords, sticks }
   }, [id, real, color])
-  useEffect(() => () => { parts.sail.dispose(); parts.painting.dispose(); parts.cords.dispose() }, [parts])
+  useEffect(() => () => { parts.sail.dispose(); parts.cords.dispose() }, [parts])
   return (
     <group scale={design.size}>
       <mesh geometry={parts.sail}>

@@ -29,6 +29,7 @@ export function Reel({ rig }: { rig: Rig }) {
   const [windable, setWindable] = useState(false)
   const [free, setFree] = useState(true)
 
+  const back = useRef({ seen: rig.recall.count, settle: 0 })
   const onMove = useCallback((next: Transform) => {
     // On a flat screen the platform has it somewhere ahead; it was seen in the corner of the view.
     const seen = rig.inVR ? null : rig.hudPose
@@ -66,6 +67,19 @@ export function Reel({ rig }: { rig: Rig }) {
   }), [rig, session])
 
   useFrame(() => {
+    const b = back.current
+    if (rig.recall.count !== b.seen) {
+      b.seen = rig.recall.count
+      if (!rig.held) {
+        const { x, y, z } = rig.recall.reel ?? { x: 0, y: REEL_HEIGHT, z: 0 }
+        // Too far to drag the kite along: it starts afresh from there. So it does after a crash.
+        const far = Math.hypot(rig.tip.x - x, rig.tip.z - z) > 5 || session.phase === 'fallen' || session.phase === 'lost'
+        if (far && session.phase !== 'carried') b.settle = 4
+        setTransform({ position: { x, y, z }, rotation: { x: 0, y: 0, z: 0 } })
+      }
+    }
+    // The reel has to have got there before the kite is set out from it.
+    if (b.settle > 0 && (b.settle -= 1) === 0) session.reset()
     const idle = session.phase === 'ready' && !rig.held && session.assist
     if (idle !== waiting) setWaiting(idle)
     const turns = session.phase === 'flying' && !rig.held

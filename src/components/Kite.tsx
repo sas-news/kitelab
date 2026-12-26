@@ -8,6 +8,7 @@ import type { KiteDesign, TailStyle } from '@kitelab/kpe'
 import { KITE_LOOKS, repaint } from '../kites'
 import type { FlightView } from '../rig'
 import { KiteModel } from './KiteModel'
+import { Train } from './Train'
 
 export const TAIL_NODES = 16
 
@@ -98,6 +99,7 @@ export function Kite({ view, design }: { view: FlightView; design: KiteDesign })
   return (
     <>
       <group ref={group}><KiteModel design={design} /></group>
+      {design.train > 0 && <Train key={`${design.shape}${design.color}`} view={view} design={design} />}
       {tails.map((tail, i) => <Tail key={`${JSON.stringify(tail)}${i}`} view={view} {...tail} />)}
       <mesh ref={shadow} geometry={disc}>
         <meshBasicMaterial color="#16301a" transparent opacity={0.35} depthWrite={false} />
