@@ -142,16 +142,85 @@ describe('FlightSession', () => {
     const calm = s.sim.tension;
     let peak = 0;
     for (let i = 0; i < 30; i += 1) {
-      s.moveHand({ x: 0, y: 1.2, z: i * 0.02 });
+      s.moveGrip('hand', { x: 0, y: 1.2, z: -0.4 + i * 0.03 });
       s.update(1 / 60);
       peak = Math.max(peak, s.sim.tension);
     }
     expect(peak).toBeGreaterThan(calm * 1.3);
     s.unpinch();
-    s.moveHand({ x: 0, y: 1.2, z: 0 });
     run(s, 3);
     expect(s.phase).toBe('flying');
     expect(s.sim.lineLength).toBeCloseTo(line, 6);
+  });
+
+  it('taking the line anywhere, or letting it go, does not jerk the kite', () => {
+    for (const along of [0.5, 6, 20]) {
+      const s = make();
+      s.take();
+      run(s, 40);
+      s.putDown();
+      const before = s.sim.tension, line = s.lineOut, at = { x: 0, y: 0, z: 0 };
+      s.pointAt(along, at);
+      s.pinch(along);
+      let peak = 0;
+      for (let i = 0; i < 20; i += 1) { s.moveGrip('hand', at); s.update(1 / 60); peak = Math.max(peak, s.sim.tension); }
+      expect(peak).toBeLessThan(before * 2 + 5);
+      s.unpinch('hand');
+      for (let i = 0; i < 20; i += 1) { s.update(1 / 60); peak = Math.max(peak, s.sim.tension); }
+      expect(peak).toBeLessThan(before * 2 + 8);
+      expect(s.lineOut).toBeGreaterThanOrEqual(line - 1e-6);
+    }
+  });
+
+  it('hand over hand hauls the line in, and the slack lies on the grass', () => {
+    const s = make();
+    s.take();
+    run(s, 40);
+    s.putDown();
+    const line = s.lineOut, flying = s.sim.lineLength;
+    // Reach a metre up the line, pull it down to the chest, with one hand after the other.
+    for (let pull = 0; pull < 16; pull += 1) {
+      const id = pull % 2 ? 'left' : 'right', other = pull % 2 ? 'right' : 'left';
+      const up = { x: 0, y: 0, z: 0 }, slack = s.lineOut - s.sim.lineLength;
+      s.pointAt(slack + 0.9, up);
+      expect(s.pinch(slack + 0.9, id)).toBe(true);
+      s.unpinch(other);
+      const down = { x: pull % 2 ? -0.2 : 0.2, y: 1.2, z: 0.6 };
+      for (let i = 1; i <= 24; i += 1) {
+        const t = i / 24;
+        s.moveGrip(id, { x: up.x + (down.x - up.x) * t, y: up.y + (down.y - up.y) * t, z: up.z + (down.z - up.z) * t });
+        s.update(1 / 60);
+      }
+    }
+    expect(s.phase).toBe('flying');
+    expect(flying - s.sim.lineLength).toBeGreaterThan(8);
+    expect(s.lineOut).toBeCloseTo(line, 1);
+    run(s, 1);
+    const [rope] = s.slackLines, heights = Array.from({ length: 41 }, (_, i) => rope![i * 3 + 1]!);
+    expect(Math.min(...heights)).toBeGreaterThan(0.005);
+    expect(heights.filter((y) => y < 0.03).length).toBeGreaterThan(8);
+    // The reel can then take up what lies there, and no more.
+    s.windIn(true);
+    run(s, 6);
+    expect(s.lineOut - s.sim.lineLength).toBeLessThan(1.2);
+    expect(s.phase).toBe('flying');
+    s.unpinch();
+    run(s, 2);
+    expect(s.slackLines).toHaveLength(0);
+  });
+
+  it('holding the button with the line in hand hauls; the reel keeps its line', () => {
+    const s = make();
+    s.take();
+    run(s, 40);
+    s.putDown();
+    const line = s.lineOut;
+    s.pinch(1);
+    s.press();
+    for (let i = 0; i < 120; i += 1) { s.moveGrip('hand', { x: 0.2, y: 1.3, z: 0.5 }); s.update(1 / 60); }
+    s.release();
+    expect(s.sim.lineLength).toBeLessThan(line - 3);
+    expect(s.lineOut).toBeCloseTo(line, 3);
   });
 
   it('pinching while the reel pays out does not add line', () => {
@@ -182,17 +251,19 @@ describe('FlightSession', () => {
     expect(s.height).toBeGreaterThan(4);
   });
 
-  it('walking off with the line draws it from the reel', () => {
+  it('walking off with the line draws it from the reel, up to what there is', () => {
     const s = make();
     s.take();
     run(s, 40);
+    s.putDown();
     const line = s.lineOut;
     s.pinch(0.8);
-    s.drawOff(0.5);
+    const walk = (z: number) => { for (let i = 0; i < 60; i += 1) { s.moveGrip('hand', { x: 0, y: 1.2, z }); s.update(1 / 60); } };
+    walk(0.5);
     expect(s.lineOut).toBeCloseTo(line, 6);
-    s.drawOff(3);
-    expect(s.lineOut).toBeCloseTo(line + 2.2, 6);
-    s.drawOff(1e6);
+    walk(3);
+    expect(s.lineOut).toBeCloseTo(line + 2.2, 3);
+    walk(500);
     expect(s.lineOut).toBeLessThanOrEqual(s.sim.line.maxLength + 1e-6);
   });
 

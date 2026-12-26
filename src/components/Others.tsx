@@ -1,15 +1,13 @@
-import { KITES } from '@kitelab/kpe'
+import { buildKite } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useInstanceEvent } from '@xrift/world-components'
 import { memo, useMemo, useRef, useState } from 'react'
 import { type Group, Vector3 } from 'three'
-import { REEL_POLE_HEIGHT } from '../constants'
 import { encode, isPacket, Peer, sendRate } from '../net'
 import { eyeOf, type Rig } from '../rig'
 import { Kite } from './Kite'
 import { KiteLine } from './KiteLine'
 import { ReelModel } from './ReelModel'
-import { Surface } from './Surface'
 
 const seconds = () => performance.now() / 1000
 
@@ -19,8 +17,8 @@ const seconds = () => performance.now() / 1000
  */
 export function Others({ rig }: { rig: Rig }) {
   const peers = useMemo(() => new Map<string, Peer>(), [])
-  const [shown, setShown] = useState<{ id: string; kite: string }[]>([])
-  const refresh = () => setShown([...peers].map(([id, p]) => ({ id, kite: p.kite })))
+  const [shown, setShown] = useState<string[]>([])
+  const refresh = () => setShown([...peers.keys()])
   const state = useRef({ since: 0, sending: false, checked: 0 })
 
   const emit = useInstanceEvent<number[]>('kitelab-flight', ({ payload, senderId, timestamp }) => {
@@ -31,10 +29,10 @@ export function Others({ rig }: { rig: Rig }) {
     }
     if (!isPacket(payload)) return
     let peer = peers.get(senderId)
-    const kite = peer?.kite
+    const design = peer?.design
     if (!peer) { peer = new Peer(rig.wind, rig); peers.set(senderId, peer) }
     peer.push(payload, timestamp / 1000, seconds())
-    if (peer.kite !== kite) refresh()
+    if (peer.design !== design) refresh()
   })
   useInstanceEvent('user-left', ({ userId }) => { if (peers.delete(userId)) refresh() })
 
@@ -60,26 +58,25 @@ export function Others({ rig }: { rig: Rig }) {
     }
   })
 
-  return shown.map(({ id }) => {
+  return shown.map((id) => {
     const peer = peers.get(id)
-    return peer ? <Other key={id} rig={rig} peer={peer} kite={peer.kite} /> : null
+    return peer ? <Other key={id} rig={rig} peer={peer} design={peer.design} /> : null
   })
 }
 
-const Other = memo(function Other({ rig, peer, kite }: { rig: Rig; peer: Peer; kite: Peer['kite'] }) {
+const Other = memo(function Other({ rig, peer, design }: { rig: Rig; peer: Peer; design: Peer['design'] }) {
   const all = useRef<Group>(null)
   const reel = useRef<Group>(null)
-  const pole = useRef<Group>(null)
+  const bridle = useMemo(() => buildKite(design).bridle, [design])
   const eye = useMemo(() => eyeOf(0, new Vector3()), [])
   useFrame(() => {
-    const ready = peer.update(seconds(), KITES[kite].bridle)
+    const ready = peer.update(seconds(), bridle)
     if (all.current) all.current.visible = ready
     if (!reel.current) return
     // The eye is where they say; the rest of the reel hangs from it, facing down the line.
     const { tip, render: { position: p } } = peer
-    reel.current.rotation.y = peer.held ? Math.atan2(tip.x - p.x, tip.z - p.z) : 0
+    reel.current.rotation.y = Math.atan2(tip.x - p.x, tip.z - p.z)
     reel.current.position.copy(eye).applyEuler(reel.current.rotation).negate().add(tip)
-    if (pole.current) pole.current.visible = !peer.held
     // Everybody's reel starts out on the same spot: one is enough to look at.
     reel.current.visible = peer.held || tip.distanceTo(rig.tip) > 0.3
   })
@@ -87,19 +84,9 @@ const Other = memo(function Other({ rig, peer, kite }: { rig: Rig; peer: Peer; k
     <group ref={all} visible={false}>
       <group ref={reel}>
         <ReelModel view={peer} />
-        <group ref={pole}><Pole /></group>
       </group>
-      <Kite view={peer} id={kite} />
+      <Kite view={peer} design={design} />
       <KiteLine view={peer} />
     </group>
   )
 })
-
-export function Pole() {
-  return (
-    <mesh position={[0, -REEL_POLE_HEIGHT / 2, 0]}>
-      <cylinderGeometry args={[0.022, 0.03, REEL_POLE_HEIGHT, 8]} />
-      <Surface color="#7a5232" kind="wood" />
-    </mesh>
-  )
-}

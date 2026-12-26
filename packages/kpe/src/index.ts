@@ -5,3 +5,5 @@ export * from './session.js';
 export * from './weather.js';
 export * from './kites.js';
 export * from './skies.js';
+export * from './rope.js';
+export * from './design.js';

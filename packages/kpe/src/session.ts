@@ -1,3 +1,4 @@
+import { ROPE_PIECES, SlackRope } from './rope.js';
 import { KiteSimulation } from './simulation.js';
 import type { KiteConfig, Quat, Vec3, WindField } from './types.js';
 
@@ -28,8 +29,8 @@ const MAX_CRANK_SPEED = 9;
  * - while the helper holds the kite, press → the helper lets go;
  * - after a crash, tap → the helper fetches the kite.
  *
- * Two hands can do more: `crank` turns the spool directly, `pinch` takes hold of
- * the line itself, and `carryKite` / `throwKite` launch without the helper.
+ * Hands can do more: `crank` turns the spool directly, `pinch` takes hold of the line
+ * itself, anywhere and with as many hands as there are (hand over hand hauls it in), and `carryKite` / `throwKite` launch without the helper.
  *
  * With `assist` the helper picks the moment, pays out the first line and
  * relaunches by itself, so taking the reel is enough to fly.
@@ -57,8 +58,10 @@ export class FlightSession {
   /** How hard the button is pressed, 0–1: scales the winding speed. */
   pace = 1;
 
-  /** Line between the reel and the hand that has hold of it. */
-  private pinned = 0;
+  /** Hands on the line, the one nearest to the reel first; `s` is metres of line from the reel. */
+  private readonly grips: { id: string; s: number; at: Vec3 }[] = [];
+  /** The slack line behind each of them: reel to first hand, first to second. */
+  private readonly ropes: SlackRope[] = [];
   private cranking = false;
   private cranked = 0;
   private readonly carriedAt: Vec3 = { x: 0, y: 0, z: 0 };
@@ -71,6 +74,8 @@ export class FlightSession {
   private pressed = false;
   private pressTime = 0;
   private winding = false;
+  /** Winding was asked of the reel, not of the hands on the line. */
+  private windsSlack = false;
   private frame = 1 / 60;
   private launchPress = false;
   private phaseTime = 0;
@@ -83,6 +88,7 @@ export class FlightSession {
   private readonly hand: Vec3;
   private readonly from: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly spot: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly scrap: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(wind: WindField, hand: Vec3) {
     this.sim = new KiteSimulation({ wind });
@@ -103,9 +109,9 @@ export class FlightSession {
     return this.sim.tension / (Math.min(1, this.strength) * this.sim.kite.lineStrength);
   }
 
-  /** Everything off the spool, including what is pinched off by the other hand. */
+  /** Everything off the spool, including what lies slack behind the hands. */
   get lineOut(): number {
-    return this.sim.lineLength + this.pinned;
+    return this.sim.lineLength + this.slack;
   }
 
   get height(): number {
@@ -131,7 +137,22 @@ export class FlightSession {
     this.reset();
   }
 
-  /** Where the hand end of the line should be. Call every frame. */
+  /** Line between the reel and the hand the kite pulls on. */
+  private get slack(): number {
+    return this.grips[this.grips.length - 1]?.s ?? 0;
+  }
+
+  /** Shapes of the slack lengths, from the reel on. */
+  get slackLines(): readonly Float32Array[] {
+    return this.ropes.map((rope) => rope.nodes);
+  }
+
+  /** Where along the line the hands are, metres from the reel. */
+  get gripMarks(): readonly number[] {
+    return this.grips.map((grip) => grip.s);
+  }
+
+  /** Where the reel gives out the line. Call every frame. */
   moveHand(position: Vec3): void {
     this.hand.x = position.x;
     this.hand.y = position.y;
@@ -163,6 +184,8 @@ export class FlightSession {
   }
 
   press(): void {
+    this.winding = false;
+    this.windsSlack = false;
     this.pressed = true;
     this.pressTime = 0;
     if (this.phase === 'ready' && !this.assist) {
@@ -203,31 +226,118 @@ export class FlightSession {
   }
 
   /**
-   * Take hold of the line `along` metres from the reel. From here on `moveHand` places
-   * that hand, and the line behind it waits, slack, until `unpinch`.
+   * Take hold of the line, `along` metres of line from the reel. The hand is then placed with
+   * `moveGrip`; behind it the line goes slack, until `unpinch`.
    */
-  pinch(along: number): boolean {
-    if (this.pinned > 0 || (this.phase !== 'flying' && this.phase !== 'fallen')) return false;
-    const { sim } = this;
-    this.pinned = Math.min(Math.max(0.01, along), sim.lineLength - sim.line.minLength);
-    if (this.pinned <= 0) { this.pinned = 0; return false; }
-    sim.lineLength -= this.pinned;
+  pinch(along: number, id = 'hand'): boolean {
+    if (this.phase !== 'flying' && this.phase !== 'fallen') return false;
+    const s = Math.min(Math.max(0.01, along), this.lineOut - this.sim.line.minLength);
+    if (!(s > 0)) return false;
+    const others = this.grips.filter((g) => g.id !== id);
+    const at = { x: 0, y: 0, z: 0 };
+    this.pointAt(s, at);
+    this.regrip([...others, { id, s, at }].sort((a, b) => a.s - b.s));
     this.pinchCount += 1;
     return true;
   }
 
-  /** The hand on the line has gone this far from the reel, which gives more line if it must. */
-  drawOff(distance: number): void {
-    if (this.pinned > 0) this.pinned = Math.max(this.pinned, Math.min(distance, this.sim.line.maxLength - this.sim.lineLength));
+  moveGrip(id: string, position: Readonly<Vec3>): void {
+    const grip = this.grips.find((g) => g.id === id);
+    if (!grip || !Number.isFinite(position.x + position.y + position.z)) return;
+    grip.at.x = position.x; grip.at.y = Math.max(0.03, position.y); grip.at.z = position.z;
   }
 
-  unpinch(): void {
-    this.sim.lineLength += this.pinned;
-    this.pinned = 0;
+  unpinch(id?: string): void {
+    const left = id === undefined ? [] : this.grips.filter((g) => g.id !== id);
+    if (left.length !== this.grips.length) this.regrip(left);
   }
 
   get pinching(): boolean {
-    return this.pinned > 0;
+    return this.grips.length > 0;
+  }
+
+  /** Where that hand is, or null while the kite pulls on the reel itself. */
+  get pullAt(): Readonly<Vec3> | null {
+    return this.grips[this.grips.length - 1]?.at ?? null;
+  }
+
+  isPinching(id: string): boolean {
+    return this.grips.some((g) => g.id === id);
+  }
+
+  /** The hand the kite pulls on, if it is not the reel. */
+  get puller(): string | null {
+    return this.grips[this.grips.length - 1]?.id ?? null;
+  }
+
+  /** The point of the line this many metres from the reel. */
+  pointAt(s: number, out: Vec3, speed: Vec3 = this.scrap): void {
+    let from = 0;
+    speed.x = 0; speed.y = 0; speed.z = 0;
+    for (let k = 0; k < this.grips.length; k += 1) {
+      const to = this.grips[k]!.s;
+      if (s <= to) {
+        const { nodes } = this.ropes[k]!;
+        const u = Math.min(1, Math.max(0, (s - from) / Math.max(1e-6, to - from))) * ROPE_PIECES;
+        const a = Math.min(ROPE_PIECES - 1, Math.floor(u)), t = u - a, j = a * 3;
+        out.x = nodes[j]! + (nodes[j + 3]! - nodes[j]!) * t;
+        out.y = nodes[j + 1]! + (nodes[j + 4]! - nodes[j + 1]!) * t;
+        out.z = nodes[j + 2]! + (nodes[j + 5]! - nodes[j + 2]!) * t;
+        return;
+      }
+      from = to;
+    }
+    const { sim } = this;
+    sim.lineAt((s - from) / sim.lineLength * sim.line.segments, out, speed);
+  }
+
+  /** Change who holds the line where, without moving a metre of it. */
+  private regrip(next: { id: string; s: number; at: Vec3 }[]): void {
+    const total = this.lineOut, before = this.slack, after = next[next.length - 1]?.s ?? 0;
+    const at = { x: 0, y: 0, z: 0 };
+    const ropes = next.map((grip, k) => {
+      const from = next[k - 1]?.s ?? 0, rope = new SlackRope();
+      rope.lay((t, out) => this.pointAt(from + (grip.s - from) * t, out));
+      return rope;
+    });
+    if (after !== before) {
+      const nodes = Array.from({ length: this.sim.line.segments + 1 }, (_, i) => {
+        const p = { ...at }, v = { ...at };
+        this.pointAt(after + (total - after) * i / this.sim.line.segments, p, v);
+        return { p, v };
+      });
+      this.sim.rehang(total - after, (t, p, v) => {
+        const node = nodes[Math.round(t * (nodes.length - 1))]!;
+        Object.assign(p, node.p);
+        Object.assign(v, node.v);
+      });
+    }
+    this.grips.splice(0, this.grips.length, ...next);
+    this.ropes.splice(0, this.ropes.length, ...ropes);
+  }
+
+  /** Keep the lengths between the hands possible, and let the slack hang. */
+  private settleGrips(dt: number): void {
+    const { grips, hand } = this;
+    const apart = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    // Hands spread wider than the line between them: it slips through the one behind.
+    for (let k = grips.length - 1; k > 0; k -= 1) {
+      const a = grips[k - 1]!, b = grips[k]!;
+      a.s = Math.max(0.01, Math.min(a.s, b.s - apart(a.at, b.at)));
+    }
+    const first = grips[0];
+    // Pulled away from a reel that nobody holds back, the line runs off it.
+    if (first && !this.inHand) this.feed(apart(first.at, hand) - first.s);
+    grips.forEach((grip, k) => {
+      const from = grips[k - 1];
+      this.ropes[k]!.update(dt, from?.at ?? hand, grip.at, Math.max(0.01, grip.s - (from?.s ?? 0)));
+    });
+  }
+
+  /** The reel gives this much line into the slack; it never takes any back here. */
+  private feed(metres: number): void {
+    const more = Math.min(metres, this.sim.line.maxLength - this.lineOut);
+    if (more > 0) for (const grip of this.grips) grip.s += more;
   }
 
   /** The player has the kite itself in hand. Call every frame; end with `throwKite`. */
@@ -273,6 +383,7 @@ export class FlightSession {
   windIn(on: boolean): void {
     this.letting = false;
     this.winding = on;
+    this.windsSlack = on && this.grips.length > 0;
   }
 
   update(delta: number): void {
@@ -305,7 +416,11 @@ export class FlightSession {
       this.runReel();
     }
 
+    const before = sim.lineLength;
     sim.advance(dt);
+    // Hauled in or let slip by the hands: it stays on this side of them.
+    if (this.grips.length > 0) this.grips[this.grips.length - 1]!.s = Math.max(0.01, this.slack + before - sim.lineLength);
+    this.settleGrips(dt);
 
     if (sim.cut && this.phase !== 'lost') {
       this.setPhase('lost');
@@ -371,13 +486,20 @@ export class FlightSession {
   private runReel(): void {
     const sim = this.sim;
     if (this.cranking) {
-      sim.reelSpeed = Math.max(-MAX_CRANK_SPEED, Math.min(MAX_CRANK_SPEED, -this.cranked / this.frame));
+      const speed = Math.max(-MAX_CRANK_SPEED, Math.min(MAX_CRANK_SPEED, -this.cranked / this.frame));
       this.cranked = 0;
+      if (this.grips.length > 0) { this.reelSlack(speed * this.frame); return; }
+      sim.reelSpeed = speed;
       if (sim.reelSpeed < 0 && sim.lineLength <= sim.line.minLength + 0.01) this.beginReturn();
+    } else if (this.grips.length > 0 && this.inHand) {
+      // The hand on the line takes the pull, so the reel only has the slack to wind.
+      if (this.isWinding) this.reelSlack(-3.2 * this.pace * this.frame);
+    } else if (this.isWinding && this.windsSlack && this.grips.length > 0) {
+      this.reelSlack(-3.2 * this.frame);
     } else if (this.isWinding) {
       // Winding against a hard pull is slow, as on a real hand reel.
       sim.reelSpeed = -3.2 * (0.12 + 0.88 * this.pace) * (1 - 0.7 * Math.min(1, sim.tension / 60));
-      if (sim.lineLength <= sim.line.minLength + 0.01) {
+      if (sim.lineLength <= sim.line.minLength + 0.01 && this.grips.length === 0) {
         // Fully wound in: the kite is back in reach.
         this.launchQueued = false;
         this.beginReturn();
@@ -385,8 +507,17 @@ export class FlightSession {
     } else if (this.letting) {
       // A free spool gives line only when the kite pulls for it, so it never tangles.
       sim.reelSpeed = Math.min(6, Math.max(0, (sim.tension - 1 - 13 * (sim.kite.mass + sim.kite.tailMass)) * 0.4));
-      if (this.lineOut >= this.outLimit) this.stopReel();
+      if (this.lineOut >= this.outLimit && this.grips.length === 0) this.stopReel();
     }
+  }
+
+  /** The reel turns while hands have the line: only what is slack before the first of them can go in. */
+  private reelSlack(metres: number): void {
+    const first = this.grips[0]!, a = first.at, h = this.hand;
+    if (metres > 0) { this.feed(metres); return; }
+    const spare = first.s - Math.hypot(a.x - h.x, a.y - h.y, a.z - h.z) * 1.002 - 0.01;
+    const take = Math.min(-metres, Math.max(0, spare));
+    for (const grip of this.grips) grip.s -= take;
   }
 
   private beginReturn(): void {
@@ -413,8 +544,8 @@ export class FlightSession {
 
   private followHand(dt: number): void {
     // Spinning round on a desktop whips the hand; a real arm has a speed limit.
-    const a = this.sim.getAnchor();
-    const dx = this.hand.x - a.x, dy = this.hand.y - a.y, dz = this.hand.z - a.z;
+    const a = this.sim.getAnchor(), to = this.grips[this.grips.length - 1]?.at ?? this.hand;
+    const dx = to.x - a.x, dy = to.y - a.y, dz = to.z - a.z;
     const distance = Math.hypot(dx, dy, dz);
     const reach = Math.min(1, MAX_HAND_SPEED * dt / Math.max(distance, 1e-9));
     this.sim.setAnchor(a.x + dx * reach, a.y + dy * reach, a.z + dz * reach);
@@ -429,7 +560,7 @@ export class FlightSession {
 
   private setPhase(phase: FlightPhase): void {
     // Whatever moves the kite now sets the line length itself.
-    if (phase !== 'flying' && phase !== 'fallen') this.pinned = 0;
+    if (phase !== 'flying' && phase !== 'fallen') { this.grips.length = 0; this.ropes.length = 0; }
     this.phase = phase;
     this.phaseTime = 0;
     this.groundTime = 0;

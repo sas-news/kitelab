@@ -1,6 +1,6 @@
 /**
  * Both hands in VR: carrying the kite, turning the crank, pulling the line.
- *   tsx tests/e2e/hands.ts [kite|crank|line|stand]
+ *   tsx tests/e2e/hands.ts [kite|crank|line|stand|haul]
  * The parts can run side by side.
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
@@ -121,7 +121,7 @@ if (wants('crank') || wants('line')) {
   await sim(page, 0.6)
   check('the kite is still up', await get('s.phase') === 'flying', await get('s.phase'))
 }
-// The reel left standing on its pole, both hands free.
+// The reel left in the air, both hands free.
 if (wants('stand')) {
   await get('s.launch()')
   await sim(page, 3)
@@ -147,6 +147,50 @@ if (wants('stand')) {
     await button('right', 'squeeze', 0); await page.waitForTimeout(300); await button('right', 'squeeze', 1); await page.waitForTimeout(600)
   }
   check('taking the grip still picks the reel up', await get('r.held'))
+  // Carry it off, tilted, and let go: it stays there as it is.
+  await reach('right', '(r, V) => r.root.localToWorld(new V(0.35, 1.55, 0.1))')
+  await page.waitForTimeout(400)
+  const pose = '(() => { r.reel.updateWorldMatrix(true, false); return [...r.reel.matrixWorld.elements] })()'
+  const before = await get<number[]>(pose)
+  await button('right', 'squeeze', 0)
+  await sim(page, 1.5)
+  const after = await get<number[]>(pose)
+  const moved = Math.max(...after.map((v, i) => Math.abs(v - before[i]!)))
+  check('let go, the reel stays exactly where it was', !(await get('r.held')) && moved < 0.05, [moved, before.slice(12, 15), after.slice(12, 15)])
+  await page.screenshot({ path: `${out}/hands-4-left.png` }).catch(() => undefined)
+}
+// Hand over hand with both hands, the reel left alone.
+if (wants('haul')) {
+  await get('s.launch()')
+  await sim(page, 3)
+  await page.waitForFunction('window.kitelab.session.reel !== "out"', undefined, { timeout: 40_000 })
+  const flying = await get<number>('r.flying'), whole = await get<number>('r.out')
+  /** The line a little beyond whatever holds it now. */
+  const beyond = (far: number) => `(r, V) => { const n = r.render.nodes, a = new V(n[0], n[1], n[2]); let left = ${far}
+    for (let i = 3; i < n.length; i += 3) { const b = new V(n[i], n[i + 1], n[i + 2]), l = a.distanceTo(b); if (l >= left) return r.root.localToWorld(a.lerp(b, left / l)); left -= l; a.copy(b) } return r.root.localToWorld(a) }`
+  let both = false
+  for (let i = 0; i < 4; i += 1) {
+    const side = i % 2 ? 'left' : 'right', other = i % 2 ? 'right' : 'left'
+    await reach(side, beyond(0.75))
+    await button(side, 'squeeze', 1)
+    await page.waitForTimeout(350)
+    both ||= await get('r.offHands.left.mode === "line" && r.offHands.right.mode === "line"')
+    await button(other, 'squeeze', 0)
+    await page.waitForTimeout(150)
+    await reach(side, `(r, V) => r.root.localToWorld(new V(${i % 2 ? -0.15 : 0.15}, 1.1, 0.2))`)
+  }
+  check('both hands hold the line at once', both)
+  const hauled = flying - await get<number>('r.flying')
+  check('hand over hand brings the kite in', hauled > 1.2, hauled)
+  check('no line is lost', Math.abs(await get<number>('r.out') - whole) < 0.05, [whole, await get('r.out')])
+  await sim(page, 1.5)
+  const low = await get<number>('Math.min(...s.slackLines.flatMap((n) => [...n].filter((_, i) => i % 3 === 1)))')
+  check('the slack hangs down and lies on the grass, not under it', low >= 0 && low < 0.6, low)
+  await page.screenshot({ path: `${out}/hands-5-haul.png` }).catch(() => undefined)
+  await button('left', 'squeeze', 0)
+  await button('right', 'squeeze', 0)
+  await sim(page, 1)
+  check('let go, the kite flies on', await get('!s.pinching && s.phase === "flying"'), await get('[s.pinching, s.phase]'))
 }
 check('no errors', errors.length === 0, errors.slice(0, 5))
 await browser.close()

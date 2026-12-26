@@ -1,12 +1,12 @@
 import { Euler, Quaternion, Vector3 } from 'three'
 import { readFileSync, readdirSync } from 'node:fs'
-import { FlightSession, GustyWind, KITES } from '@kitelab/kpe'
+import { FlightSession, GustyWind, KITES, SIZE_RANGE, TAIL_RANGE, usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
 import { hintFor, reelLabel } from '../../src/hints'
-import { createPainting, createSail, KITE_ORDER } from '../../src/kites'
+import { changeDesign, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
 import { encode, isPacket, Peer, sendRate } from '../../src/net'
-import { adoptSky, createRig, easeWeather, isSharedSky, neverSnaps, setGoal, setSky, type SharedSky } from '../../src/rig'
+import { adoptSky, createRig, easeWeather, isSharedSky, neverSnaps, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetSettings, SETTINGS } from '../../src/settings'
 import { LineHaptics } from '../../src/platform/haptics'
 
@@ -62,6 +62,32 @@ describe('kite paintings', () => {
     const data = createPainting(id, 32).image.data as Uint8Array
     const colours = new Set(Array.from({ length: 1024 }, (_, i) => data.slice(i * 4, i * 4 + 3).join()))
     expect(colours.size).toBeGreaterThan(2)
+  })
+})
+
+describe('the kite workshop', () => {
+  it('keeps every part within bounds however often a button is pressed', () => {
+    let d = usualDesign('diamond')
+    for (const id of ['shape', 'size', 'tail', 'style', 'color']) {
+      for (const way of ['up', 'down']) {
+        for (let i = 0; i < 23; i += 1) {
+          d = changeDesign(d, `${id}.${way}`)
+          expect(KITE_ORDER).toContain(d.shape)
+          expect(d.size).toBeGreaterThanOrEqual(SIZE_RANGE[0]); expect(d.size).toBeLessThanOrEqual(SIZE_RANGE[1])
+          expect(d.tail).toBeGreaterThanOrEqual(TAIL_RANGE[0]); expect(d.tail).toBeLessThanOrEqual(TAIL_RANGE[1])
+          expect(PAINTS[d.color]).toBeDefined()
+        }
+      }
+    }
+    expect(d.tail).toBe(0)
+    expect(sameDesign(changeDesign(d, 'usual'), usualDesign(d.shape))).toBe(true)
+  })
+
+  it('another shape brings its own tail, but not over the player’s choice', () => {
+    const d = usualDesign('diamond')
+    expect(changeDesign(d, 'shape.up').tail).toBe(usualDesign('delta').tail)
+    const none = { ...d, tail: 0 }
+    expect(changeDesign(none, 'shape.up').tail).toBe(0)
   })
 })
 
@@ -132,6 +158,19 @@ describe('playing together', () => {
     }
     expect(Math.max(...seen)).toBeLessThan(3)
     expect(peer.gone(100)).toBe(true)
+  })
+
+  it('shows the kite the other player has made', () => {
+    const rig = createRig('calm', 5.5), peer = new Peer(rig.wind, rig)
+    setKite(rig, { shape: 'rokkaku', size: 1.4, tail: 6.5, tailStyle: 'bows', color: 3, hummer: true, lights: true })
+    const data = encode(rig)
+    expect(isPacket(data)).toBe(true)
+    peer.push(data, 1, 1)
+    expect(peer.design).toEqual(rig.design)
+    const { design } = peer
+    peer.push(encode(rig), 2, 2)
+    expect(peer.design).toBe(design)
+    for (const [i, bad] of [[21, 9], [22, -1], [23, 1.5], [24, 77]] as const) expect(isPacket(data.map((v, k) => (k === i ? bad : v)))).toBe(false)
   })
 
   it('ignores anything that is not a flight', () => {

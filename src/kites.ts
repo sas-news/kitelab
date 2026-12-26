@@ -1,5 +1,5 @@
-import { KITES, type KiteId } from '@kitelab/kpe'
-import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
+import { KITES, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, usualDesign, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
+import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 
 type Point = [number, number, number]
 export interface KiteLook {
@@ -7,7 +7,8 @@ export interface KiteLook {
   note: string
   /** Colour of the cloth at a point of the face, in body metres. */
   paint: (x: number, y: number) => number
-  tails: { at: Point; length: number; width: number; colors: [string, string] }[]
+  /** Where a tail is tied on, and how it looks there; its length is the player's choice. */
+  tails: { at: Point; width: number; colors: [string, string] }[]
   sticks: [Point, Point][]
   /** Where the bridle strings are tied to the frame. */
   ties: Point[]
@@ -28,7 +29,7 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
       if (y < -0.28) return RED
       return x > 0 ? PAPER : NAVY
     },
-    tails: [{ at: [0, -0.83, 0], length: 3.9, width: 0.09, colors: ['#e0432f', '#f7b733'] }],
+    tails: [{ at: [0, -0.83, 0], width: 0.09, colors: ['#e0432f', '#f7b733'] }],
     sticks: [[[0, 0.67, 0], [0, -0.83, 0]], [[0, 0.17, 0], [0.678, 0.17, -0.173]], [[0, 0.17, 0], [-0.678, 0.17, -0.173]]],
     ties: [[0, 0.5, 0], [0, -0.4, 0]],
   },
@@ -40,7 +41,7 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
       if (band > 0.3) return YELLOW
       return band > 0.12 ? TEAL : 0x14606e
     },
-    tails: [{ at: [0, -0.4, 0], length: 1.8, width: 0.06, colors: ['#1f9e95', '#fdf8ec'] }],
+    tails: [{ at: [0, -0.4, 0], width: 0.06, colors: ['#1f9e95', '#fdf8ec'] }],
     sticks: [
       [[0, 0.55, 0], [0, -0.4, 0]], [[0, 0.55, 0], [0.976, -0.3, -0.218]], [[0, 0.55, 0], [-0.976, -0.3, -0.218]],
       [[-0.6, 0.02, -0.14], [0.6, 0.02, -0.14]],
@@ -59,7 +60,7 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
       return y < wave && y > wave - 0.05 ? NAVY : PAPER
     },
     tails: [
-      { at: [0, -0.83, 0], length: 2.6, width: 0.07, colors: ['#1d2226', '#e0432f'] },
+      { at: [0, -0.83, 0], width: 0.07, colors: ['#1d2226', '#e0432f'] },
     ],
     sticks: [
       [[0, 0.67, 0], [0, -0.83, 0]], [[0, 0.3, 0], [0.583, 0.3, -0.143]], [[0, 0.3, 0], [-0.583, 0.3, -0.143]],
@@ -91,8 +92,8 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
       return Math.floor((x + 1) / 0.09) % 2 ? NAVY : 0x31599a
     },
     tails: [
-      { at: [0.16, -0.55, -0.03], length: 3, width: 0.07, colors: ['#fdf8ec', '#fdf8ec'] },
-      { at: [-0.16, -0.55, -0.03], length: 3, width: 0.07, colors: ['#fdf8ec', '#fdf8ec'] },
+      { at: [0.16, -0.55, -0.03], width: 0.07, colors: ['#fdf8ec', '#fdf8ec'] },
+      { at: [-0.16, -0.55, -0.03], width: 0.07, colors: ['#fdf8ec', '#fdf8ec'] },
     ],
     sticks: [
       [[0, 0.6, 0], [0, -0.55, 0]], [[0, 0.28, 0], [0.62, 0.28, -0.15]], [[0, 0.28, 0], [-0.62, 0.28, -0.15]],
@@ -106,10 +107,30 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
       const v = Math.abs(y)
       return v > 0.53 || v < 0.25 ? PAPER : y > 0 ? 0xe8662a : NAVY
     },
-    tails: [],
+    tails: [{ at: [0, -0.62, 0], width: 0.08, colors: ['#e8662a', '#24457a'] }],
     sticks: ([[0, S], [S, 0], [0, -S], [-S, 0]] as [number, number][]).map(([x, z]) => [[x, 0.62, z], [x, -0.62, z]]),
     ties: [[0, 0.55, S], [0, -0.3, S]],
   },
+}
+
+export const TAIL_LABELS: Readonly<Record<TailStyle, string>> = { ribbon: 'リボン', bows: '蝶むすび', streamers: '吹き流し' }
+
+/** Colour schemes: the painting's own colours turned round the colour wheel. */
+export const PAINTS: readonly { label: string; turn: number; fade: number }[] = [
+  { label: 'もとの色', turn: 0, fade: 1 },
+  { label: 'みどり', turn: 0.33, fade: 0.9 },
+  { label: 'そら色', turn: 0.55, fade: 1 },
+  { label: 'むらさき', turn: 0.76, fade: 0.85 },
+  { label: 'もも色', turn: 0.92, fade: 0.8 },
+  { label: '白黒', turn: 0, fade: 0 },
+]
+const mixed = new Color(), hsl = { h: 0, s: 0, l: 0 }
+export function repaint(color: number, scheme: number): number {
+  const { turn, fade } = PAINTS[scheme] ?? PAINTS[0]!
+  // Faces keep their colour, and plain paper has none to change.
+  if ((turn === 0 && fade === 1) || color === SKIN || color === PAPER) return color
+  mixed.setHex(color).getHSL(hsl)
+  return mixed.setHSL((hsl.h + turn) % 1, hsl.s * fade, hsl.l).getHex()
 }
 
 /** Join equal corners, so that normals run smoothly over the cloth. */
@@ -179,17 +200,20 @@ export function createSail(id: KiteId, cuts = 1): BufferGeometry {
 }
 
 /** Paints the face into a texture, 3×3 samples per texel. */
-export function createPainting(id: KiteId, size = 256): DataTexture {
+export function createPainting(id: KiteId, size = 256, scheme = 0): DataTexture {
   const { wings, noseY, tailY } = KITES[id]
   const { paint } = KITE_LOOKS[id]
   const half = Math.max(...wings.map((w) => w.x[1]))
   const data = new Uint8Array(size * size * 4)
+  const colors = new Map<number, number>()
   for (let j = 0; j < size; j += 1) {
     for (let i = 0; i < size; i += 1) {
       let r = 0, g = 0, b = 0
       for (let s = 0; s < 9; s += 1) {
         const u = (i + (s % 3 + 0.5) / 3) / size, v = (j + (Math.floor(s / 3) + 0.5) / 3) / size
-        const c = paint((u * 2 - 1) * half, tailY + v * (noseY - tailY))
+        const plain = paint((u * 2 - 1) * half, tailY + v * (noseY - tailY))
+        let c = colors.get(plain)
+        if (c === undefined) { c = repaint(plain, scheme); colors.set(plain, c) }
         r += c >> 16; g += (c >> 8) & 255; b += c & 255
       }
       data.set([r / 9, g / 9, b / 9, 255], (j * size + i) * 4)
@@ -204,3 +228,28 @@ export function createPainting(id: KiteId, size = 256): DataTexture {
   texture.needsUpdate = true
   return texture
 }
+
+const next = <T>(list: readonly T[], now: T, by: number): T => list[(list.indexOf(now) + by + list.length) % list.length]!
+const within = (v: number, [low, high]: readonly [number, number]) => Math.round(Math.min(high, Math.max(low, v)) * 100) / 100
+
+/** One press of a button on the board. */
+export function changeDesign(d: KiteDesign, id: string): KiteDesign {
+  const [what, way] = id.split('.'), by = way === 'down' ? -1 : 1
+  switch (what) {
+    // Another shape brings its own tail, unless the player has already chosen one.
+    case 'shape': {
+      const shape = next(KITE_ORDER, d.shape, by)
+      return { ...d, shape, tail: d.tail === usualDesign(d.shape).tail ? usualDesign(shape).tail : d.tail }
+    }
+    case 'size': return { ...d, size: within(d.size + by * 0.2, SIZE_RANGE) }
+    // From odd usual lengths on to whole and half metres.
+    case 'tail': return { ...d, tail: within(by > 0 ? Math.floor(d.tail * 2 + 1.001) / 2 : Math.ceil(d.tail * 2 - 1.001) / 2, TAIL_RANGE) }
+    case 'style': return { ...d, tailStyle: next(TAIL_STYLES, d.tailStyle, by) }
+    case 'color': return { ...d, color: (d.color + by + PAINTS.length) % PAINTS.length }
+    case 'hummer': return { ...d, hummer: !d.hummer }
+    case 'lights': return { ...d, lights: !d.lights }
+    case 'usual': return usualDesign(d.shape)
+    default: return d
+  }
+}
+export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (keyof KiteDesign)[]).every((k) => a[k] === b[k])

@@ -1,8 +1,8 @@
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
-import { FlightSession, KITES, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
-import { Object3D, Vector3 } from 'three'
-import { REEL_POLE_HEIGHT, WIND_LEVELS } from './constants'
+import { buildKite, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
+import { Object3D, Vector3, type Quaternion } from 'three'
+import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
 /**
  * The reel's origin is the middle of its grip, because that is the point XRift puts in
@@ -40,6 +40,8 @@ export interface FlightView {
   readonly tension: number
   readonly strain: number
   readonly cut: boolean
+  /** Slack lengths behind the hands, reel first; null when only their ends are known. */
+  readonly slackLines: readonly Float32Array[] | null
   /** Hand holding the reel; the crank is on the other side. */
   readonly hand: Side
   readonly lean: number
@@ -77,7 +79,10 @@ export interface Rig extends FlightView {
   lineHold: Vector3 | null
   /** The kite itself is in the player's hand. */
   carrying: boolean
-  kite: KiteId
+  design: KiteDesign
+  readonly kite: KiteId
+  /** Where the reel was last drawn on a flat screen, so that it stays there when let go. */
+  hudPose: { position: Vector3; quaternion: Quaternion } | null
   sky: SkyId
   /** Other players flying right now. */
   others: number
@@ -101,12 +106,14 @@ const SEED = 20261
 
 export function createRig(sky: SkyId, speed: number): Rig {
   const wind = new Weather({ speed, seed: SEED, ...SKIES[sky].weather })
-  const tip = new Vector3(0, REEL_POLE_HEIGHT, 0).add(eyeOf(0, new Vector3()))
+  const tip = new Vector3(0, REEL_HEIGHT, 0).add(eyeOf(0, new Vector3()))
   const session = new FlightSession(wind, tip)
   const rig: Rig = {
     wind, session, root: null, reel: null, held: false, viewModel: false, inVR: false,
     tip, start: tip.clone(), render: session.sim.getRenderState(), sky, aimed: null,
-    hand: 'right', lean: 0, spool: 0, hands: new Hands(), offHands: { left: new OffHand(), right: new OffHand() }, busy: false, lineHold: null, carrying: false, kite: 'diamond',
+    hand: 'right', lean: 0, spool: 0, hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, carrying: false, design: usualDesign('diamond'), hudPose: null,
+    get kite() { return this.design.shape },
+    get slackLines() { return session.slackLines },
     others: 0, publish: null, revision: 0,
     get time() { return session.sim.time },
     get flying() { return session.sim.lineLength },
@@ -169,8 +176,8 @@ export function adoptSky(rig: Rig, { sky, custom, goal }: SharedSky): void {
   rig.revision += 1
 }
 
-/** Upright on its pole and on a flat screen; lying along the fingers in VR. */
-export const leanFor = (rig: Rig) => (rig.held && rig.inVR ? VR_LEAN : 0)
+/** Upright on a flat screen, lying along the fingers in VR; let go, it stays as it was. */
+export const leanFor = (rig: Rig) => (rig.held ? (rig.inVR ? VR_LEAN : 0) : rig.lean)
 
 /** Event timing depends on the period, so it switches at once while events are faded out. */
 function restartEvents(rig: Rig): void {
@@ -180,9 +187,9 @@ function restartEvents(rig: Rig): void {
 /** Whether to tell the player what to do about trouble. */
 export const coaches = (rig: Rig) => rig.custom || rig.sky === 'calm' || rig.sky === 'normal'
 
-export function setKite(rig: Rig, kite: KiteId): void {
-  rig.kite = kite
-  rig.session.changeKite(KITES[kite])
+export function setKite(rig: Rig, design: KiteDesign): void {
+  rig.design = design
+  rig.session.changeKite(buildKite(design))
   rig.render = rig.session.sim.getRenderState()
 }
 

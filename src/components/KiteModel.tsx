@@ -1,14 +1,16 @@
-import { KITES, type KiteId } from '@kitelab/kpe'
-import { useEffect, useMemo } from 'react'
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Quaternion, Vector3 } from 'three'
+import { KITES, type KiteDesign } from '@kitelab/kpe'
+import { useFrame } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
 import { createPainting, createSail, KITE_LOOKS } from '../kites'
 import { useLook } from '../graphics'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
 
-/** A kite in its own body axes; used in flight and, smaller, on the rack. */
-export function KiteModel({ id, strings = true }: { id: KiteId; strings?: boolean }) {
+/** A kite in its own body axes, without its tail; used in flight and in the workshop. */
+export function KiteModel({ design, strings = true }: { design: KiteDesign; strings?: boolean }) {
+  const { shape: id, color } = design
   const look = KITE_LOOKS[id]
   const real = useLook().graphics === 'real'
   const parts = useMemo(() => {
@@ -23,19 +25,19 @@ export function KiteModel({ id, strings = true }: { id: KiteId; strings?: boolea
         quaternion: new Quaternion().setFromUnitVectors(UP, d.normalize()),
       }
     })
-    return { sail: createSail(id, real ? 10 : 1), painting: createPainting(id), cords, sticks }
-  }, [id, real])
+    return { sail: createSail(id, real ? 10 : 1), painting: createPainting(id, 256, color), cords, sticks }
+  }, [id, real, color])
   useEffect(() => () => { parts.sail.dispose(); parts.painting.dispose(); parts.cords.dispose() }, [parts])
   return (
-    <group>
+    <group scale={design.size}>
       <mesh geometry={parts.sail}>
         {/* Thin cloth glows with the sky behind it: unlit from both sides, or a little self-lit. */}
         {real
           ? <meshStandardMaterial
-              key={`${id}real`} map={parts.painting} emissiveMap={parts.painting} emissive="#ffffff"
+              key={`${id}${color}real`} map={parts.painting} emissiveMap={parts.painting} emissive="#ffffff"
               emissiveIntensity={0.16} roughness={0.75} side={DoubleSide}
             />
-          : <meshBasicMaterial key={id} map={parts.painting} vertexColors side={DoubleSide} toneMapped={false} />}
+          : <meshBasicMaterial key={`${id}${color}`} map={parts.painting} vertexColors side={DoubleSide} toneMapped={false} />}
       </mesh>
       {strings && look.ties.length > 0 && (
         <lineSegments geometry={parts.cords}><lineBasicMaterial color="#ffffff" /></lineSegments>
@@ -45,6 +47,52 @@ export function KiteModel({ id, strings = true }: { id: KiteId; strings?: boolea
           <cylinderGeometry args={[0.007, 0.007, s.length, 5]} />
           <Surface color="#6b4a2f" kind="wood" />
         </mesh>
+      ))}
+      {design.hummer && <Hummer y={KITES[id].noseY} />}
+      {design.lights && <Lights design={design} />}
+    </group>
+  )
+}
+
+/** うなり: a strung bow across the nose, whose band buzzes in the wind. */
+function Hummer({ y }: { y: number }) {
+  return (
+    <group position={[0, y - 0.29, -0.05]}>
+      <mesh rotation={[0, 0, Math.PI / 2 - 0.9]}>
+        <torusGeometry args={[0.36, 0.009, 5, 14, 1.8]} />
+        <Surface color="#c79a5b" kind="wood" />
+      </mesh>
+      <mesh position={[0, 0.224, 0]}>
+        <boxGeometry args={[0.56, 0.022, 0.002]} />
+        <meshBasicMaterial color="#f4ead2" side={DoubleSide} />
+      </mesh>
+    </group>
+  )
+}
+
+const GLOW = ['#ffd257', '#7fe3ff', '#ff8a7a', '#b6ff8a']
+
+function Lights({ design }: { design: KiteDesign }) {
+  const group = useRef<Group>(null)
+  const spots = useMemo(() => {
+    const { wings, noseY, tailY } = KITES[design.shape]
+    const z = design.shape === 'box' ? 0 : 0.02
+    return [[0, noseY, z], [0, tailY, z], ...wings.flatMap((w) => [1, -1].flatMap((side) =>
+      [...new Set([w.top[1], w.bottom[1]])].map((y) => [side * w.x[1], y, w.z[1] + z])))] as [number, number, number][]
+  }, [design.shape])
+  useFrame(({ clock }) => {
+    group.current?.children.forEach((child, i) => child.scale.setScalar(0.75 + 0.35 * Math.sin(clock.elapsedTime * 3 + i * 1.9)))
+  })
+  return (
+    <group ref={group}>
+      {spots.map((at, i) => (
+        <group key={i} position={at}>
+          <mesh><sphereGeometry args={[0.022, 8, 6]} /><meshBasicMaterial color={GLOW[i % 4]} toneMapped={false} fog={false} /></mesh>
+          <mesh>
+            <sphereGeometry args={[0.07, 10, 8]} />
+            <meshBasicMaterial color={GLOW[i % 4]} transparent opacity={0.3} depthWrite={false} toneMapped={false} fog={false} />
+          </mesh>
+        </group>
       ))}
     </group>
   )

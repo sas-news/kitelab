@@ -1,4 +1,4 @@
-import { KITES } from '@kitelab/kpe'
+import { buildKite } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { Grabbable, useViewpoint, type GrabbableProps } from '@xrift/world-components'
 import { useMemo, useRef, useState } from 'react'
@@ -28,7 +28,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
     /** The kite seen from the hand, settled when it is taken. */
     frames: 0, grip: new Quaternion(), offset: new Vector3(), taken: new Quaternion(),
   }), [])
-  const k = KITES[rig.kite]
+  const k = useMemo(() => buildKite(rig.design), [rig.design])
   const span = Math.max(...k.wings.map((w) => w.x[1])) * 1.6, tall = (k.noseY - k.tailY) * 0.8
 
   useFrame(({ camera }, delta) => {

@@ -33,7 +33,7 @@ export function hintFor(session: FlightSession, words: ControlWords, coach = tru
       if (session.windCount === 0) return `${words.use}を長押し：糸を巻く`
       if (words.twoHands && session.airTime < 120) {
         if (session.crankCount === 0) return '反対の手でハンドルを握って回す：少しずつ巻く／出す'
-        if (session.pinchCount === 0) return '反対の手で糸を握って引く：凧を細かくあやつる'
+        if (session.pinchCount === 0) return '糸を握って引く。リールを離せば両手でたぐれる'
       }
       return ''
     }

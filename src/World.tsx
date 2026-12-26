@@ -1,14 +1,15 @@
 import { SpawnPoint } from '@xrift/world-components'
-import type { KiteId } from '@kitelab/kpe'
+import type { KiteDesign } from '@kitelab/kpe'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { FlatHud } from './components/FlatHud'
 import { Kite } from './components/Kite'
-import { KiteRack } from './components/KiteRack'
+import { KiteWorkshop } from './components/KiteWorkshop'
 import { KiteGrab } from './components/KiteGrab'
 import { KiteLine } from './components/KiteLine'
 import { LineGrab } from './components/LineGrab'
 import { OffHandGuide } from './components/OffHandGuide'
 import { Others } from './components/Others'
+import { Props } from './components/Props'
 import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
 import { SharedSky } from './components/SharedSky'
@@ -27,9 +28,9 @@ export interface WorldProps {
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
   const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
-  const [kite, setKiteId] = useState<KiteId>('diamond')
+  const [design, setDesign] = useState(rig.design)
   const [look, setLook] = useState<Look>({ graphics: 'normal', hour: 'noon' })
-  const pick = useCallback((id: KiteId) => { setKite(rig, id); setKiteId(id) }, [rig])
+  const apply = useCallback((next: KiteDesign) => { setKite(rig, next); setDesign(next) }, [rig])
   useEffect(() => onRig?.(rig), [onRig, rig])
   return (
     <LookContext.Provider value={look}>
@@ -37,18 +38,19 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <SpawnPoint position={SPAWN} yaw={0} />
       {/* Order matters: the HUD poses the reel, the simulation reads it, the rest draws. */}
       <SharedSky rig={rig} />
-      <KiteGrab key={kite} rig={rig} />
+      <KiteGrab key={design.shape + design.size} rig={rig} />
       <LineGrab rig={rig} />
       <FlatHud rig={rig} />
       <Simulate rig={rig} />
       <Scenery rig={rig} />
+      <Props rig={rig} />
       <Reel rig={rig} />
-      <Kite view={rig} id={kite} />
+      <Kite view={rig} design={design} />
       <KiteLine view={rig} />
       <OffHandGuide rig={rig} />
       <Others rig={rig} />
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
-      <Suspense fallback={null}><KiteRack kite={kite} onPick={pick} /></Suspense>
+      <Suspense fallback={null}><KiteWorkshop design={design} onApply={apply} /></Suspense>
     </group>
     </LookContext.Provider>
   )

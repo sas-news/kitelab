@@ -1,5 +1,6 @@
 /** Everything the player reaches first is laid out for wind blowing toward -z. */
-export const REEL_POLE_HEIGHT = 1.2
+/** Where the reel waits, in the air in front of the player. */
+export const REEL_HEIGHT = 1.2
 export const SPAWN: [number, number, number] = [0, 0, 1.6]
 export const FIELD_RADIUS = 110
 export const FONT_PATH = 'fonts/KiteLab-JP-Sans.ttf'

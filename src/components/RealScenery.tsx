@@ -3,7 +3,7 @@ import { useXRift } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, CircleGeometry, Color, DataTexture, type DirectionalLight, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry,
-  LinearFilter, MathUtils, Mesh, MeshLambertMaterial, type MeshStandardMaterial, PMREMGenerator, RedFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry,
+  LinearFilter, MathUtils, Mesh, MeshLambertMaterial, type MeshStandardMaterial, PMREMGenerator, RGFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry,
   SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3,
 } from 'three'
 import { HOURS, sunOf, useLook } from '../graphics'
@@ -71,13 +71,14 @@ function createSky(): ShaderMaterial {
     uniforms: { uPhoto: { value: null }, uTurn: { value: 0 }, uGround: { value: new Vector3() },
       uSkyline: { value: null }, uSun: { value: new Vector3(0, 1, 0) }, uPhase: { value: 0 }, uWay: { value: new Vector2(0, -1) },
       uDrift: { value: new Vector2() }, uEye: { value: new Vector3() }, uShade: { value: 1 },
+      uTime: { value: 0 }, uForce: { value: 0 }, uFar: { value: 100 },
     },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
       varying vec3 vDir;
-      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade; uniform vec3 uGround, uSun, uEye; uniform vec2 uWay;
+      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade, uTime, uForce, uFar; uniform vec3 uGround, uSun, uEye; uniform vec2 uWay;
       ${NOISE}
       ${CLOUD_SHADOW}
       float across(vec3 d) { return (atan(d.x, -d.z) - uTurn) / 6.2831853 + 0.5; }
@@ -86,29 +87,50 @@ function createSky(): ShaderMaterial {
       float land(float u) { return texture2D(uSkyline, vec2(u, 0.5)).r * 255.0 * 0.5 * 0.01745329; }
       // The picture covers the top 9/16 of the sphere.
       float below(float e) { return (0.5 - e / 3.14159265) / 0.5625; }
+      // Wind in the trees: gusts pass from one to the next, tops go farthest, leaves shiver.
+      vec2 sway(float u, float e) {
+        float top = land(u), high = clamp(e / max(top, 0.02), 0.0, 1.0);
+        float tree = texture2D(uSkyline, vec2(u, 0.5)).g * high * high * (1.0 - smoothstep(top - 0.02, top, e));
+        float gust = 0.35 + 0.9 * noise2(vec2(u * 26.0 - uTime * 0.35, uTime * 0.22));
+        float bend = 0.6 + 0.6 * sin(uTime * 1.25 + u * 170.0) + 0.3 * sin(uTime * 2.3 + u * 410.0);
+        vec2 leaves = vec2(noise2(vec2(u * 900.0 + uTime * 2.2, e * 170.0)), noise2(vec2(u * 900.0, e * 170.0 - uTime * 2.6))) - 0.5;
+        return tree * uForce * gust * (vec2(bend * 0.0024 * smoothstep(0.0, 0.3, top) + 0.0002, 0.0) + leaves * vec2(0.0016, 0.006));
+      }
       vec3 photo(float u, float e) { return texture2D(uPhoto, vec2(u, 1.0 - min(below(e), 0.995))).rgb; }
       // The clouds are a flat ceiling: moving along it, they hurry overhead and creep near the horizon.
       vec3 cloud(vec2 at) {
         vec3 s = normalize(vec3(at.x, 1.0, at.y));
-        float u = across(s);
-        return photo(u, max(up(s), land(u) + 0.01));
+        float u = across(s), low = land(u) + 0.02;
+        // What the trees hide in the photograph is made up from the sky above them, mirrored.
+        return photo(u, low + abs(up(s) - low));
       }
       void main() {
         vec3 d = normalize(vDir);
-        float u = across(d), e = up(d), down = below(e);
-        vec3 c = photo(u, e);
+        // The land is not infinitely far: a round wall of trees and the ground up to it,
+        // looked at from where the player really stands.
+        vec3 eye = uEye;
+        eye.xz *= min(1.0, 0.75 * uFar / max(length(eye.xz), 0.001));
+        float a = max(dot(d.xz, d.xz), 1e-6), b = dot(eye.xz, d.xz);
+        float far = (-b + sqrt(max(0.0, b * b - a * (dot(eye.xz, eye.xz) - uFar * uFar)))) / a;
+        if (d.y < 0.0) far = min(far, eye.y / -d.y);
+        vec3 s = normalize(eye + d * far - vec3(0.0, 1.6, 0.0));
+        float u = across(s), e = up(s), down = below(e);
+        vec2 shift = sway(u, e);
+        vec3 c = photo(u + shift.x, e + shift.y);
         // Neither the land nor the sun itself may drift away.
-        float free = smoothstep(0.0, 0.12, e - land(u)) * smoothstep(0.1, 0.45, acos(clamp(dot(d, uSun), -1.0, 1.0)));
-        if (free > 0.0) {
+        float free = smoothstep(0.0, 0.12, up(d) - land(across(d))) * smoothstep(0.1, 0.45, acos(clamp(dot(d, uSun), -1.0, 1.0)));
+        float sky = smoothstep(0.0, 0.05, e - land(u));
+        if (sky > 0.0) {
           // Two copies take turns: each travels a stretch and jumps back while the other is shown.
           vec2 at = d.xz / max(d.y, 0.03);
           float t = uPhase + 0.35 * noise2(at * 0.5 + 40.0);
           float one = fract(t), two = fract(t + 0.5);
-          c = mix(cloud(at - uWay * (one - 0.5) * free), cloud(at - uWay * (two - 0.5) * free), abs(2.0 * one - 1.0));
+          vec3 clouds = mix(cloud(at - uWay * (one - 0.5) * free), cloud(at - uWay * (two - 0.5) * free), abs(2.0 * one - 1.0));
+          c = mix(c, clouds, sky);
         }
         if (d.y < 0.0) {
           float away = 1.6 / max(-d.y, 0.002);
-          c *= mix(mix(uShade, 1.0, sunAt(uEye.xz + d.xz * away)), 1.0, smoothstep(250.0, 800.0, away));
+          c *= mix(mix(uShade, 1.0, sunAt(uEye.xz + d.xz * away)), 1.0, smoothstep(50.0, 130.0, away));
         }
         gl_FragColor = vec4(mix(c, uGround, smoothstep(0.96, 1.0, down)), 1.0);
         #include <colorspace_fragment>
@@ -145,7 +167,7 @@ function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; unif
         float patches = noise2(vField * 0.07) * 0.6 + noise2(vField * 0.31) * 0.4;
         vec3 field = mix(uNear, uFar, smoothstep(4.0, 45.0, away) * 0.9 + 0.1) * mix(turf * turf, turf, 0.5);
         field *= mix(0.78 + 0.44 * patches, 1.0, smoothstep(20.0, 60.0, away));
-        // Trodden bare round the pole.
+        // Trodden bare where people stand.
         field = mix(field, vec3(0.13, 0.1, 0.062) * turf, 0.55 * smoothstep(1.1, 0.2, length(vField) + 0.5 * noise2(vField * 5.0)));
         ${lit('field', `1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, away)`, 'sunAt(vField)')}`)
   }
@@ -287,13 +309,17 @@ export function RealScenery({ rig }: { rig: Rig }) {
     u.uTurn!.value = hour.turn
     ;(u.uGround!.value as Vector3).set(...hour.near)
     objects.sun.set(...sunOf(hour))
-    const skyline = new DataTexture(Uint8Array.from(hour.skyline, (c) => c.charCodeAt(0) - 48), hour.skyline.length, 1, RedFormat)
+    const skyline = new DataTexture(Uint8Array.from([...hour.skyline].flatMap((c, i) => {
+      const at = (i + 0.5) / hour.skyline.length
+      return [c.charCodeAt(0) - 48, hour.trees.some(([from, to]) => at > from && at < to) ? 255 : 0]
+    })), hour.skyline.length, 1, RGFormat)
     skyline.wrapS = RepeatWrapping
     skyline.magFilter = LinearFilter
     skyline.needsUpdate = true
     u.uSkyline!.value = skyline
     ;(u.uSun!.value as Vector3).copy(objects.sun)
     u.uShade!.value = hour.shade
+    u.uFar!.value = hour.distance
     u.uDrift!.value = objects.drift
     const g = objects.ground.uniforms
     g.uTurf.value = turf
@@ -346,6 +372,8 @@ export function RealScenery({ rig }: { rig: Rig }) {
     const g = objects.grass.uniforms
     g.uTime.value = sim.time
     g.uCentre.value.copy(eye)
+    sky.uTime!.value = sim.time
+    sky.uForce!.value += (Math.min(1.7, Math.hypot(air.x, air.z) / 5) - sky.uForce!.value) * (1 - Math.exp(-delta * 1.2))
     // Ease the direction and force so that blades swing rather than snap.
     g.uWind.value.lerp({ x: air.x, y: air.z } as Vector2, 1 - Math.exp(-delta * 3))
 

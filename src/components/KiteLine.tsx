@@ -3,14 +3,15 @@ import { useEffect, useMemo } from 'react'
 import {
   Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3,
 } from 'three'
+import { ROPE_PIECES } from '@kitelab/kpe'
 import type { FlightView } from '../rig'
 
 const UP = new Vector3(0, 1, 0)
 const SLACK = new Color('#ffffff')
 const TIGHT = new Color('#ff6a2d')
 const PIECES = 80
-/** Pieces between the reel and a hand that has hold of the line. */
-const SLACK_PIECES = 6
+/** Room for the slack behind three hands. */
+const SLACK_PIECES = ROPE_PIECES * 3
 
 /**
  * The line: a smooth curve through the simulated nodes, cut finely near the
@@ -55,8 +56,8 @@ export function KiteLine({ view }: { view: FlightView }) {
       }
       const s = u * view.flying / last
       // Pieces longer than the ripple cannot show it; it would turn into a zigzag.
-      const piece = (2 * i + 1) / PIECES ** 2 * view.flying
-      const swing = shiver / (1 + (piece / 0.35) ** 4) * Math.min(1, s * 0.8, (view.flying - s) * 0.8)
+      const span = (2 * i + 1) / PIECES ** 2 * view.flying
+      const swing = shiver / (1 + (span / 0.35) ** 4) * Math.min(1, s * 0.8, (view.flying - s) * 0.8)
       b.addScaledVector(side, swing * (Math.sin(s * 2.3 - view.time * 23) + Math.sin(s * 0.9 + view.time * 15)))
       b.y = Math.max(0.01, b.y + swing * Math.sin(s * 1.7 + view.time * 19))
       dir.subVectors(b, a)
@@ -69,24 +70,35 @@ export function KiteLine({ view }: { view: FlightView }) {
       mesh.setMatrixAt(i, m)
       a.copy(b)
     }
+    let used = PIECES
+    const piece = (x: number, y: number, z: number) => {
+      b.set(x, Math.max(0.01, y), z)
+      dir.subVectors(b, a)
+      const length = Math.max(1e-6, dir.length())
+      mid.addVectors(a, b).multiplyScalar(0.5)
+      q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
+      const radius = Math.max(0.0004, mid.distanceTo(eye) * 0.0007)
+      if (used < PIECES + SLACK_PIECES) mesh.setMatrixAt(used, m.compose(mid, q, scale.set(radius, length, radius)))
+      used += 1
+      a.copy(b)
+    }
     const behind = view.out - view.flying
-    mesh.count = behind > 0.001 ? PIECES + SLACK_PIECES : PIECES
-    if (mesh.count > PIECES) {
-      const span = view.tip.distanceTo(view.start), sag = Math.sqrt(0.375 * span * Math.max(0, behind - span))
+    if (view.slackLines) {
+      for (const rope of view.slackLines) {
+        a.fromArray(rope)
+        for (let k = 3; k < rope.length; k += 3) piece(rope[k]!, rope[k + 1]!, rope[k + 2]!)
+      }
+    } else if (behind > 0.001) {
+      // Another player's: only its ends and length are known, so hang it between them.
+      const span = view.tip.distanceTo(view.start), sag = Math.min(4, Math.sqrt(0.375 * span * Math.max(0, behind - span)))
       a.copy(view.tip)
-      for (let i = 1; i <= SLACK_PIECES; i += 1) {
-        const t = i / SLACK_PIECES
+      for (let k = 1; k <= 24; k += 1) {
+        const t = k / 24
         b.lerpVectors(view.tip, view.start, t)
-        b.y -= 4 * sag * t * (1 - t)
-        dir.subVectors(b, a)
-        const length = Math.max(1e-6, dir.length())
-        mid.addVectors(a, b).multiplyScalar(0.5)
-        q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
-        const radius = Math.max(0.0004, mid.distanceTo(eye) * 0.0007)
-        mesh.setMatrixAt(PIECES - 1 + i, m.compose(mid, q, scale.set(radius, length, radius)))
-        a.copy(b)
+        piece(b.x, b.y - 4 * sag * t * (1 - t), b.z)
       }
     }
+    mesh.count = Math.min(used, PIECES + SLACK_PIECES)
     mesh.instanceMatrix.needsUpdate = true
     color.lerpColors(SLACK, TIGHT, Math.min(1, Math.max(0, (view.strain - 0.35) / 0.5)))
     ;(mesh.material as MeshBasicMaterial).color.copy(color)

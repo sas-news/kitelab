@@ -18,8 +18,7 @@ function Bead({ rig, side }: { rig: Rig; side: Side }) {
     const { near, mode, spot } = rig.offHands[side]
     mesh.visible = rig.inVR && (near !== null || mode === 'line')
     if (!mesh.visible) return
-    if (mode === 'line') mesh.position.copy(rig.start)
-    else if (near === 'line') mesh.position.copy(spot)
+    if (mode === 'line' || near === 'line') mesh.position.copy(spot)
     else if (rig.reel) {
       const turn = rig.spool - rig.out / LINE_PER_RADIAN
       headOffset(rig.lean, head.current)

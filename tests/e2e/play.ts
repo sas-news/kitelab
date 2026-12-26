@@ -166,7 +166,7 @@ if (device === 'desktop') {
   await page.waitForTimeout(600)
   check('a click then presses it, not the reel', await lineChoice() === true && (await state()).phase === 'ready', await lineChoice())
   // Look back up at the kite's side of the field.
-  const kite = await find('kitelab-kite-diamond')
+  const kite = await find('kitelab-kite-apply')
   await turnTo(kite.yaw - 0.45, 0.35)
   await page.waitForTimeout(600)
   check('looking away gives clicks back to the reel', (await find('kitelab-line')).aimed === null)
@@ -283,25 +283,35 @@ if (device === 'vr') {
 }
 
 if (device === 'mobile') {
-  // Every kite on the rack can be picked (through the same handler a touch calls) and flies.
+  // Every shape in the workshop can be made (through the same handler a touch calls) and flies.
   const flown = await page.evaluate(`(async () => {
     let top = window.kitelab.root; while (top.parent) top = top.parent
     const flown = []
-    for (const id of ['delta', 'rokkaku', 'yakko', 'box', 'diamond']) {
+    const press = async (id) => {
       let hit; top.traverse((o) => { if (o.userData.id === 'kitelab-kite-' + id) hit = o })
       hit.userData.onInteract(hit.userData.id)
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    for (const id of ['delta', 'rokkaku', 'yakko', 'box', 'diamond']) {
+      await press('shape.up')
+      await press('apply')
       await new Promise((r) => setTimeout(r, 400))
       flown.push([id, window.kitelab.session.sim.kite.mass, window.kitelab.session.phase])
     }
     return flown
   })()`) as [string, number, string][]
-  check('all five kites can be picked', new Set(flown.map((f) => f[1])).size === 5 && flown.every((f) => f[2] === 'ready'), flown)
+  check('all five kites can be made', new Set(flown.map((f) => f[1])).size === 5 && flown.every((f) => f[2] === 'ready'), flown)
   await tap()
   await sim(4)
 }
 
+const seen = await page.evaluate('window.kitelab.hudPose?.position.toArray() ?? null') as number[] | null
 await drop()
 s = await sim(3)
+if (seen) {
+  const rests = await page.evaluate('(() => { const r = window.kitelab; return r.root.worldToLocal(r.reel.getWorldPosition(r.tip.clone())).toArray() })()') as number[]
+  check('the reel stays where it was let go', travelled({ ...s, tip: seen } as typeof s, { ...s, tip: rests } as typeof s) < 0.4, [seen, rests])
+}
 check('reel can be put down, kite keeps flying', !s.held && s.phase === 'flying' && s.height > 6, s)
 await shot('6-put-down')
 check('no errors', errors.length === 0, errors.slice(0, 6))

@@ -43,7 +43,6 @@ export function Simulate({ rig }: { rig: Rig }) {
       rig.reel.updateWorldMatrix(true, false)
       rig.tip.copy(rig.root.worldToLocal(rig.reel.localToWorld(eyeOf(rig.lean, temp.tip))))
     }
-    rig.start.copy(rig.tip)
     const holding = hands[rig.hand]
     for (const side of SIDES) {
       const free = rig.inVR && !rig.carrying && (!rig.held || (temp.heldFor > 3 && side !== rig.hand))
@@ -53,14 +52,11 @@ export function Simulate({ rig }: { rig: Rig }) {
     const taking = SIDES.some((side) => hands[side].tracked && !rig.offHands[side].claims
       && rig.reel && hands[side].position.distanceTo(rig.reel.getWorldPosition(temp.tip)) < 0.12)
     rig.busy = !rig.held && !taking && SIDES.some((side) => rig.offHands[side].claims)
-    if (rig.lineHold && session.pinching) {
-      rig.start.copy(rig.lineHold)
-      session.drawOff(rig.start.distanceTo(rig.tip))
-    }
+    if (rig.lineHold) session.moveGrip('flat', rig.lineHold)
     // A trigger can be squeezed gently; a mouse button cannot.
     session.pace = rig.inVR && rig.held && holding.tracked ? holding.trigger : 1
     easeWeather(rig, delta)
-    session.moveHand(rig.start)
+    session.moveHand(rig.tip)
     const wasLost = session.phase === 'lost'
     try {
       session.update(delta)
@@ -72,6 +68,9 @@ export function Simulate({ rig }: { rig: Rig }) {
     if (session.phase === 'lost' && !wasLost) audio.current?.snap()
     for (const side of SIDES) rig.offHands[side].settle(rig)
     rig.render = session.sim.getRenderState()
+    const { pullAt } = session
+    if (pullAt) rig.start.set(pullAt.x, pullAt.y, pullAt.z)
+    else rig.start.copy(rig.tip)
 
     const { sim } = session
     if ((rig.held || session.pinching) && !audio.current) {
@@ -84,14 +83,16 @@ export function Simulate({ rig }: { rig: Rig }) {
     }
     wind.sample(rig.tip.x, rig.tip.y, rig.tip.z, sim.time, temp.air)
     const pull = session.phase === 'flying' ? sim.tension : 0
-    audio.current?.update(Math.hypot(temp.air.x, temp.air.z), pull, session.lineOut)
+    audio.current?.update(Math.hypot(temp.air.x, temp.air.z), pull, session.lineOut,
+      // The bow at the nose, louder the closer the kite.
+      rig.design.hummer && session.phase === 'flying' ? sim.airSpeed / (1 + rig.tip.distanceTo(rig.render.position as Vector3) * 0.05) : 0)
     if (!rig.inVR) return
     const now = performance.now()
     // Whoever has the line feels the kite; the reel hand then only feels a little.
     if (rig.held) temp.reelHand.update(holding.gamepad, session.pinching ? pull * 0.25 : pull, session.lineOut, now)
     for (const side of SIDES) {
       const work = rig.offHands[side], { gamepad } = hands[side]
-      if (work.mode === 'line') temp.lineHand.update(gamepad, pull * 1.3, 0, now)
+      if (work.mode === 'line' && session.puller === side) temp.lineHand.update(gamepad, pull * 1.3, 0, now)
       if (work.mode === 'crank' && work.turned > Math.PI / 6) {
         work.turned = 0
         pulse(gamepad, 0.18 + Math.min(0.5, pull * 0.012), 18)

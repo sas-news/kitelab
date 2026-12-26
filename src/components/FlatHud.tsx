@@ -104,6 +104,9 @@ export function FlatHud({ rig }: { rig: Rig }) {
       reel.current.position.set(halfW * 0.34, -halfH * 0.42 - 0.075 * size - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
       eyeOf(0, t.dir).multiplyScalar(size).applyQuaternion(reel.current.quaternion).add(reel.current.position)
       rig.tip.copy(t.dir.applyMatrix4(group.matrix))
+      rig.hudPose ??= { position: new Vector3(), quaternion: new Quaternion() }
+      rig.hudPose.position.copy(reel.current.position).applyMatrix4(group.matrix)
+      rig.hudPose.quaternion.setFromRotationMatrix(group.matrix).multiply(reel.current.quaternion)
     }
 
     // The figures are always there, so they take the edge; the window, there only while the
@@ -134,7 +137,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
     const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
-    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : rig.lineHold && held === '' ? `見上げると糸を引く　${words.drop}：はなす` : held
+    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : rig.lineHold && held === '' ? `${words.use}を長押し：たぐり寄せる　${words.drop}：はなす` : held
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))

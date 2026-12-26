@@ -1,33 +1,40 @@
-import type { RenderState, WindField } from '@kitelab/kpe'
+import { SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
 import { Object3D, Quaternion, Vector3 } from 'three'
-import { KITE_ORDER } from './kites'
+import { KITE_ORDER, PAINTS } from './kites'
 import type { FlightView, Rig } from './rig'
 
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 1
-const FIELDS = 21
-const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8
+const VERSION = 2
+const FIELDS = 25
+const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32
 const NODES = 25
 const MAX_AWAY = 600
 
 export function encode(rig: Rig): number[] {
   const { position: p, quaternion: q } = rig.render
   const { tip, start } = rig
-  const kite = KITE_ORDER.indexOf(rig.kite)
+  const kite = KITE_ORDER.indexOf(rig.design.shape)
   const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
+    | (rig.design.hummer ? HUMMER : 0) | (rig.design.lights ? LIGHTS : 0)
   return [
     VERSION, kite, flags, tip.x, tip.y, tip.z, start.x, start.y, start.z, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
+    rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
   ].map((v) => Math.round(v * 1000) / 1000)
 }
+
+const between = (v: number, [low, high]: readonly [number, number]) => v >= low && v <= high
 
 /** Anything can arrive over a network; draw only what could be a flight. */
 export function isPacket(data: unknown): data is Packet {
   return Array.isArray(data) && data.length === FIELDS && data[0] === VERSION
     && data.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < MAX_AWAY)
     && Number.isInteger(data[1]) && data[1] >= 0 && data[1] < KITE_ORDER.length
+    && between(data[21], SIZE_RANGE) && between(data[22], TAIL_RANGE)
+    && Number.isInteger(data[23]) && between(data[23], [0, TAIL_STYLES.length - 1])
+    && Number.isInteger(data[24]) && between(data[24], [0, PAINTS.length - 1])
     && Math.hypot(data[12], data[13], data[14], data[15]) > 0.5
 }
 
@@ -57,7 +64,9 @@ export class Peer implements FlightView {
   hand: 'left' | 'right' = 'right'
   readonly lean = 0
   readonly spool = 0
-  kite = KITE_ORDER[0]!
+  readonly slackLines = null
+  /** A new object only when the kite is a different one. */
+  design: KiteDesign = usualDesign('diamond')
   private readonly packets: { at: number; data: Packet }[] = []
   private readonly a = new Quaternion()
   private readonly b = new Quaternion()
@@ -79,7 +88,11 @@ export class Peer implements FlightView {
     if (last && stamp <= last.at) return
     this.packets.push({ at: stamp, data })
     if (this.packets.length > 20) this.packets.shift()
-    this.kite = KITE_ORDER[data[1]!]!
+    const next: KiteDesign = {
+      shape: KITE_ORDER[data[1]!]!, size: data[21]!, tail: data[22]!, tailStyle: TAIL_STYLES[data[23]!]!, color: data[24]!,
+      hummer: (data[2]! & HUMMER) !== 0, lights: (data[2]! & LIGHTS) !== 0,
+    }
+    if (JSON.stringify(next) !== JSON.stringify(this.design)) this.design = next
   }
 
   gone(now: number): boolean {

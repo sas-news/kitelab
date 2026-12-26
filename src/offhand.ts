@@ -1,13 +1,12 @@
 import { Vector3 } from 'three'
-import type { Hand } from './platform/hands'
+import type { Hand, Side } from './platform/hands'
 import { AXLE, CRANK_ARM, CRANK_OUT, LINE_PER_RADIAN, headOffset, type Rig } from './rig'
 
 /** How close the fist has to be to take hold. */
 const CRANK_REACH = 0.13
 const LINE_REACH = 0.13
-/** Where along the line a hand can take it, from the eye. */
+/** Closer to the reel's eye than this there is no room for a hand. */
 const LINE_NEAR = 0.08
-const LINE_FAR = 1.3
 /** A fist this far from the axle has let go, whatever the button says. */
 const SLIP = 0.45
 
@@ -15,7 +14,7 @@ export type Grip = 'crank' | 'line' | null
 
 /**
  * What a hand without the reel is doing: turning the crank, or pulling the line. While the
- * reel stands on its pole both hands are free, and each has one of these.
+ * reel hangs in the air both hands are free, and each has one of these.
  */
 export class OffHand {
   mode: Grip = null
@@ -27,6 +26,9 @@ export class OffHand {
   turned = 0
   /** This hand is about to work the reel, so gripping must not pick the reel up. */
   claims = false
+
+  constructor(private readonly side: Side) {}
+
   private wasGrip = false
   private angle = 0
   private along = 0
@@ -44,7 +46,7 @@ export class OffHand {
     this.wasGrip = !hand || hand.grip
     if (!active) { this.end(rig); this.near = null; this.claims = false; return }
     if (this.mode && !hand.grip) this.end(rig)
-    if (this.mode === 'line' && !session.pinching) this.mode = null
+    if (this.mode === 'line' && !session.isPinching(this.side)) this.mode = null
 
     // In the reel's own space, from the axle.
     rig.reel!.worldToLocal(this.local.copy(hand.position)).sub(headOffset(rig.lean, this.head))
@@ -64,8 +66,7 @@ export class OffHand {
       return
     }
     if (this.mode === 'line') {
-      rig.root!.worldToLocal(rig.start.copy(hand.position))
-      if (!rig.held) session.drawOff(rig.start.distanceTo(rig.tip))
+      session.moveGrip(this.side, rig.root!.worldToLocal(this.spot.copy(hand.position)))
       return
     }
 
@@ -73,10 +74,10 @@ export class OffHand {
     const turn = rig.spool - rig.out / LINE_PER_RADIAN
     this.a.set(side * CRANK_OUT, Math.cos(turn) * CRANK_ARM, Math.sin(turn) * CRANK_ARM)
     const crank = fellow.mode === 'crank' ? Infinity : this.a.distanceTo(this.local)
-    const line = fellow.mode === 'line' ? Infinity : this.nearestOnLine(rig, hand)
+    const line = this.nearestOnLine(rig, hand)
     const usable = session.phase === 'flying' || session.phase === 'fallen'
     this.near = !usable ? null : crank < CRANK_REACH * 2 && crank <= line ? 'crank' : line < LINE_REACH * 2 ? 'line' : null
-    // On the pole, a fist closer to the grip than to crank and line wants the reel itself.
+    // With the reel left in the air, a fist closer to the grip than to crank and line wants the reel itself.
     const mine = rig.held || Math.min(crank, line) < hand.position.distanceTo(rig.reel!.getWorldPosition(this.b))
     this.claims = usable && mine && Math.min(crank / CRANK_REACH, line / LINE_REACH) < 1.25
     if (!pressed || !usable || !mine) return
@@ -85,9 +86,9 @@ export class OffHand {
       this.angle = angle
       this.turned = 0
       session.holdCrank(true)
-    } else if (line < LINE_REACH && session.pinch(this.along)) {
+    } else if (line < LINE_REACH && session.pinch(this.along, this.side)) {
       this.mode = 'line'
-      rig.root!.worldToLocal(rig.start.copy(hand.position))
+      session.moveGrip(this.side, rig.root!.worldToLocal(this.spot.copy(hand.position)))
     }
     if (this.mode) this.near = null
   }
@@ -99,30 +100,36 @@ export class OffHand {
 
   private end(rig: Rig): void {
     if (this.mode === 'crank') rig.session.holdCrank(false)
-    if (this.mode === 'line') rig.session.unpinch()
+    if (this.mode === 'line') rig.session.unpinch(this.side)
     this.mode = null
   }
 
   private nearestOnLine(rig: Rig, hand: Hand): number {
-    const { nodes } = rig.render
     const at = rig.root!.worldToLocal(this.b.copy(hand.position))
-    let best = Infinity, walked = 0
-    const { x: tx, y: ty, z: tz } = rig.tip
-    let px = tx, py = ty, pz = tz
-    for (let i = 3; i < nodes.length && walked < LINE_FAR; i += 3) {
-      const dx = nodes[i]! - px, dy = nodes[i + 1]! - py, dz = nodes[i + 2]! - pz
-      const length = Math.hypot(dx, dy, dz) || 1e-6
-      const s = Math.min(length, LINE_FAR - walked, Math.max(0, ((at.x - px) * dx + (at.y - py) * dy + (at.z - pz) * dz) / length))
-      const x = px + dx * s / length, y = py + dy * s / length, z = pz + dz * s / length
+    let best = Infinity
+    eachPiece(rig, (nodes, i, from, length) => {
+      const px = nodes[i]!, py = nodes[i + 1]!, pz = nodes[i + 2]!
+      const dx = nodes[i + 3]! - px, dy = nodes[i + 4]! - py, dz = nodes[i + 5]! - pz
+      const t = Math.min(1, Math.max(0, ((at.x - px) * dx + (at.y - py) * dy + (at.z - pz) * dz) / (dx * dx + dy * dy + dz * dz + 1e-9)))
+      const x = px + dx * t, y = py + dy * t, z = pz + dz * t, s = from + length * t
       const distance = Math.hypot(at.x - x, at.y - y, at.z - z)
-      if (distance < best && walked + s >= LINE_NEAR) {
+      if (distance < best && s >= LINE_NEAR) {
         best = distance
-        this.along = walked + s
+        this.along = s
         this.spot.set(x, y, z)
       }
-      walked += length
-      px += dx; py += dy; pz += dz
-    }
+    })
     return best
   }
+}
+
+/** Every straight piece of line from the reel to the kite, with its distance along the line. */
+export function eachPiece(rig: Rig, visit: (nodes: Float32Array, offset: number, from: number, length: number) => void): void {
+  const slack = rig.session.slackLines, ends = rig.session.gripMarks
+  slack.forEach((nodes, k) => {
+    const from = ends[k - 1] ?? 0, count = nodes.length / 3 - 1, length = (ends[k]! - from) / count
+    for (let i = 0; i < count; i += 1) visit(nodes, i * 3, from + i * length, length)
+  })
+  const { nodes } = rig.render, count = nodes.length / 3 - 1, from = ends[ends.length - 1] ?? 0, length = rig.flying / count
+  for (let i = 0; i < count; i += 1) visit(nodes, i * 3, from + i * length, length)
 }

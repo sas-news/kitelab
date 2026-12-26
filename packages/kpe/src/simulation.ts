@@ -205,6 +205,35 @@ export class KiteSimulation {
     this.savePrevious();
   }
 
+  /**
+   * The line is now held somewhere else along itself: take the shape and speed given for
+   * t = 0 (the hand) to 1 (the kite), so that changing grip does not tug.
+   */
+  rehang(length: number, sample: (t: number, position: Vec3, velocity: Vec3) => void): void {
+    const { p, v, n } = this, at = { x: 0, y: 0, z: 0 }, speed = { x: 0, y: 0, z: 0 };
+    const next = new Float64Array(p.length), fast = new Float64Array(v.length);
+    for (let i = 0; i <= n; i += 1) {
+      sample(i / n, at, speed);
+      next.set([at.x, at.y, at.z], i * 3);
+      fast.set([speed.x, speed.y, speed.z], i * 3);
+    }
+    p.set(next);
+    v.set(fast);
+    this.lineLength = clamp(length, this.line.minLength, this.line.maxLength);
+    this.setAnchor(p[0]!, p[1]!, p[2]!);
+    copy(this.anchor, this.anchorTarget);
+    this.prevNodes.set(p);
+  }
+
+  /** Line node `i` and its speed; may be fractional. */
+  lineAt(i: number, position: Vec3, velocity: Vec3): void {
+    const { p, v, n } = this;
+    const a = Math.min(n - 1, Math.max(0, Math.floor(i))), t = Math.min(1, Math.max(0, i - a)), j = a * 3;
+    const mix = (s: Float64Array, k: number) => s[j + k]! + (s[j + 3 + k]! - s[j + k]!) * t;
+    position.x = mix(p, 0); position.y = mix(p, 1); position.z = mix(p, 2);
+    velocity.x = mix(v, 0); velocity.y = mix(v, 1); velocity.z = mix(v, 2);
+  }
+
   getAnchor(): Readonly<Vec3> {
     return this.anchor;
   }

@@ -1,6 +1,6 @@
 /**
  * On a PC, without the reel in hand: walk to the waiting kite, take it with G and let it fly;
- * take the line of the standing reel and haul it in. The two can run side by side.
+ * take the line itself and haul it in. The two can run side by side.
  *   tsx tests/e2e/carry.ts [kite|line]
  */
 import { check, launch, open, out, push, sim } from './common'
@@ -27,8 +27,8 @@ const aim = () => get<{ x: number; y: number; away: number }>(`(() => {
   w.project(cam); return { x: w.x, y: w.y, away } })()`)
 const turn = (dx: number, dy: number) => page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { movementX: ${dx}, movementY: ${dy}, bubbles: true }))`)
 if (part !== 'line') {
-  // Around the pole, then on toward the kite.
-  // (wide of the pole and the rack of kites, which would stop us)
+  // Around the reel, then on toward the kite.
+  // (wide of the boards, which would stop us)
   const aside = () => get<number>('r.root.__r3f.root.getState().camera.getWorldPosition(r.tip.clone()).x')
   await page.keyboard.down('d')
   for (let i = 0; i < 100 && await aside() < 3.6; i += 1) await page.waitForTimeout(50)
@@ -71,7 +71,7 @@ if (part !== 'kite') {
       await page.waitForTimeout(120)
     }
   }
-  const LINE = `(() => { const n = r.render.nodes, a = r.tip.clone(); let left = 1.3
+  const LINE = `(() => { const n = r.render.nodes, a = r.tip.clone(); let left = 1.5
     for (let i = 3; i < n.length; i += 3) { const b = r.tip.clone().set(n[i], n[i + 1], n[i + 2]), l = a.distanceTo(b); if (l >= left) return a.lerp(b, left / l); left -= l; a.copy(b) } return a })()`
   for (let i = 0; i < 6 && !(await get('r.lineHold !== null')); i += 1) {
     await face(LINE)
@@ -79,11 +79,11 @@ if (part !== 'kite') {
     await page.waitForTimeout(500)
   }
   check('G takes the line of the standing reel', await get('r.lineHold !== null && s.pinching && !r.held'), [await get('[r.lineHold, s.pinching, r.held, r.carrying]')])
-  const length = await get<number>('r.out')
+  const length = await get<number>('r.flying')
   await page.mouse.down()
   await sim(page, 1.6)
   await page.mouse.up()
-  check('holding the click hauls it in', length - await get<number>('r.out') > 0.7, [length, await get('r.out')])
+  check('holding the click hauls it in', length - await get<number>('r.flying') > 0.7, [length, await get('r.flying')])
   await page.screenshot({ path: `${out}/carry-2-line.png` }).catch(() => undefined)
   await page.keyboard.press('g')
   await page.waitForTimeout(500)

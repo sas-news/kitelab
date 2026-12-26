@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Float32BufferAttribute, type Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
-  MeshLambertMaterial, Quaternion, SphereGeometry, Vector3,
+  MeshLambertMaterial, Quaternion, SphereGeometry, Vector2, Vector3,
 } from 'three'
 import { COLORS } from '../constants'
 import type { Rig } from '../rig'
@@ -96,7 +96,7 @@ function createTuft(): BufferGeometry {
   return geometry
 }
 
-function createProps(): InstancedMesh[] {
+function createProps(sway: Sway): InstancedMesh[] {
   const next = random(11)
   const ring = (min: number, max: number, p: Vector3) => {
     const angle = next() * Math.PI * 2
@@ -118,10 +118,10 @@ function createProps(): InstancedMesh[] {
     ring(135, 260, p)
     return { p, size: 5 + next() * 6 }
   })
-  const trunks = scatter(new CylinderGeometry(0.05, 0.07, 0.5, 5).translate(0, 0.25, 0), new MeshLambertMaterial({ color: '#6b4d33' }), 80, (i, p, s) => {
+  const trunks = scatter(new CylinderGeometry(0.05, 0.07, 0.5, 5).translate(0, 0.25, 0), swaying(new MeshLambertMaterial({ color: '#6b4d33' }), sway), 80, (i, p, s) => {
     p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return 0
   })
-  const crowns = scatter(new IcosahedronGeometry(0.42, 1).translate(0, 0.72, 0), new MeshLambertMaterial({ color: '#3f7440', flatShading: true }), 80, (i, p, s) => {
+  const crowns = scatter(new IcosahedronGeometry(0.42, 1).translate(0, 0.72, 0), swaying(new MeshLambertMaterial({ color: '#3f7440', flatShading: true }), sway), 80, (i, p, s) => {
     p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return i
   })
   const hills = scatter(new SphereGeometry(1, 20, 8), new MeshLambertMaterial({ color: '#7fa88a' }), 16, (i, p, s) => {
@@ -148,6 +148,27 @@ function createClouds(): InstancedMesh {
   })
 }
 
+interface Sway { uTime: { value: number }; uWind: { value: Vector2 } }
+
+/** Lean and toss with the wind, more the higher up; each tree in its own time. */
+function swaying(material: MeshLambertMaterial, sway: Sway): MeshLambertMaterial {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sway)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uWind;')
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+        float own = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 1.3;
+        float high = transformed.y * transformed.y, force = min(1.6, length(uWind) / 6.0);
+        float toss = 0.55 + 0.35 * sin(uTime * 1.1 + own) + 0.2 * sin(uTime * 2.7 + own * 2.0);
+        vec2 way = uWind / max(0.01, length(uWind));
+        // The crowns are turned about the trunk; lean along the wind all the same.
+        mat2 turnBack = mat2(normalize(instanceMatrix[0].xz), normalize(instanceMatrix[2].xz));
+        transformed.xz += (way * toss * force * 0.16 * high) * turnBack;
+        transformed += normal * 0.02 * force * sin(uTime * 5.0 + own + position.x * 9.0 + position.y * 7.0) * step(0.3, transformed.y);`)
+  }
+  return material
+}
+
 /** The field: one collider and one wind for both looks; only the drawing differs. */
 export function Scenery({ rig }: { rig: Rig }) {
   const real = useLook().graphics === 'real'
@@ -170,9 +191,11 @@ export function Scenery({ rig }: { rig: Rig }) {
 
 function SimpleScenery({ rig }: { rig: Rig }) {
   const clouds = useRef<Group>(null)
-  const objects = useMemo(() => ({
-    sky: createSky(), meadow: createMeadow(), props: createProps(), clouds: createClouds(),
-  }), [])
+  const objects = useMemo(() => {
+    const sway: Sway = { uTime: { value: 0 }, uWind: { value: new Vector2() } }
+    return { sway, sky: createSky(), meadow: createMeadow(), props: createProps(sway), clouds: createClouds() }
+  }, [])
+  const air = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
   useEffect(() => () => {
     objects.sky.dispose()
     objects.meadow.dispose()
@@ -183,7 +206,12 @@ function SimpleScenery({ rig }: { rig: Rig }) {
     }
   }, [objects])
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const { uTime, uWind } = objects.sway, { time } = rig.session.sim, ease = 1 - Math.exp(-delta * 1.5)
+    rig.wind.sample(rig.tip.x, 6, rig.tip.z, time, air)
+    uTime.value = time
+    uWind.value.x += (air.x - uWind.value.x) * ease
+    uWind.value.y += (air.z - uWind.value.y) * ease
     // Clouds ride the same wind; wrap long before they run out.
     if (clouds.current) clouds.current.position.z = 200 - (rig.session.sim.time * 2.5) % 400
   })
@@ -233,7 +261,7 @@ function WindStreaks({ rig }: { rig: Rig }) {
         p.set(tip.x + (next() - 0.5) * 38, 0.4 + next() * 14, tip.z - 10 + (next() - 0.5) * 38)
       }
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / Math.max(speed, 1e-6)))
-      // One right in front of the eyes would look like a pole.
+      // One right in front of the eyes would look like a post.
       const near = Math.min(1, Math.max(0, (p.distanceTo(tip) - 3) / 3))
       mesh.setMatrixAt(i, m.compose(p, q, s.set(near, near * speed * speed / 75, near)))
     })

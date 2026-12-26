@@ -4,6 +4,7 @@ export class KiteAudio {
   private readonly hum: GainNode
   private readonly humTone: BiquadFilterNode
   private readonly noise: AudioBuffer
+  private readonly bow: { tone: OscillatorNode; gain: GainNode }
   private readonly sources: AudioBufferSourceNode[] = []
   private clicks = 0
   private lastClick = 0
@@ -20,13 +21,25 @@ export class KiteAudio {
     const hum = this.voice('bandpass', 500, 14)
     this.hum = hum.gain
     this.humTone = hum.filter
+    // The band of an うなり: a rough low buzz.
+    const tone = context.createOscillator(), soft = context.createBiquadFilter(), gain = context.createGain()
+    tone.type = 'sawtooth'
+    tone.frequency.value = 90
+    soft.type = 'lowpass'
+    soft.frequency.value = 700
+    gain.gain.value = 0
+    tone.connect(soft).connect(gain).connect(output)
+    tone.start()
+    this.bow = { tone, gain }
   }
 
-  update(windSpeed: number, tension: number, lineLength: number): void {
+  update(windSpeed: number, tension: number, lineLength: number, bow = 0): void {
     const now = this.context.currentTime
     this.wind.gain.setTargetAtTime(Math.min(0.22, 0.0035 * windSpeed * windSpeed), now, 0.25)
     this.hum.gain.setTargetAtTime(Math.min(0.5, tension * 0.012), now, 0.08)
     this.humTone.frequency.setTargetAtTime(260 + 90 * Math.sqrt(Math.max(0, tension)), now, 0.08)
+    this.bow.gain.gain.setTargetAtTime(Math.min(0.09, bow * 0.012), now, 0.12)
+    this.bow.tone.frequency.setTargetAtTime(70 + 9 * bow + 4 * Math.sin(now * 5), now, 0.1)
     const clicks = Math.floor(lineLength / 0.2)
     if (clicks !== this.clicks && now - this.lastClick > 0.045) {
       this.lastClick = now
@@ -42,6 +55,8 @@ export class KiteAudio {
 
   dispose(): void {
     for (const source of this.sources) { source.stop(); source.disconnect() }
+    this.bow.tone.stop()
+    this.bow.gain.disconnect()
     this.wind.disconnect()
     this.hum.disconnect()
   }
