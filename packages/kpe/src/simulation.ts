@@ -165,7 +165,7 @@ export class KiteSimulation {
   }
 
   /** Hold the kite by hand at a pose; the line stays physical. Call `letGo` to fly. */
-  carry(position: Vec3, yaw = 0, lean = 0.5): void {
+  carry(position: Readonly<Vec3>, yaw = 0, lean = 0.5): void {
     this.held = true;
     this.grounded = false;
     if (this.cut) { this.cut = false; this.layLine(); }
@@ -175,8 +175,18 @@ export class KiteSimulation {
     zero(this.omega);
   }
 
-  letGo(): void {
+  /** As `carry`, but in whatever attitude the hand has it. */
+  carryPose(position: Readonly<Vec3>, q: Readonly<Quat>): void {
+    if (!Number.isFinite(position.x + position.y + position.z + q.x + q.y + q.z + q.w)) return;
+    this.carry(position);
+    this.quaternion.x = q.x; this.quaternion.y = q.y; this.quaternion.z = q.z; this.quaternion.w = q.w;
+    normalizeQuat(this.quaternion);
+  }
+
+  /** Release the kite, with the speed the hand gave it. */
+  letGo(velocity?: Readonly<Vec3>): void {
     this.held = false;
+    if (velocity) copy(this.velocity, velocity);
   }
 
   /** Move the hand. The simulation sweeps there over the next step, so tugs are felt. */

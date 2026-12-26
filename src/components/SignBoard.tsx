@@ -48,6 +48,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
   const [page, setPage] = useState<'main' | 'settings'>('main')
   // The rig is plain mutable state; redraw the board after every press.
   const [, setPresses] = useState(0)
+  const revision = useRef(0)
   const [reel, setReel] = useState(rig.session.reel)
   const seen = useRef(device)
   const words = CONTROL_WORDS[device]
@@ -57,6 +58,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     const now: Device = rig.inVR ? 'vr' : detectFlatDevice()
     if (now !== seen.current) { seen.current = now; setDevice(now) }
     if (session.reel !== reel) setReel(session.reel)
+    if (rig.revision !== revision.current) { revision.current = rig.revision; setPresses((n) => n + 1) }
   })
 
   const press = useCallback((name: string) => {
@@ -123,8 +125,8 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           {button('line', neverSnaps(rig) ? '糸：切れない' : '糸：切れる', '糸切れのあり／なし', GREY, [-0.55, 0.85], [0.52, 0.13])}
           {graphics([0, 0.85])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.55, 0.85], [0.52, 0.13])}
-          <Text font={font} fontSize={0.042} color={GREY} position={[0, 0.72, 0.01]} anchorY="middle">
-            {device === 'vr' ? 'リールを持っていない手で押せます' : 'リールを持ったままでも押せます'}
+          <Text font={font} fontSize={0.038} lineHeight={1.35} textAlign="center" color={GREY} position={[0, 0.713, 0.01]} anchorY="middle">
+            {`${device === 'vr' ? 'リールを持っていない手で押せます' : 'リールを持ったままでも押せます'}。空と風はみんなで同じです\n凧も手で持てます。リールの風下で離すと飛びます`}
           </Text>
         </group>
       ) : (

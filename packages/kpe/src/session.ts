@@ -1,8 +1,8 @@
 import { KiteSimulation } from './simulation.js';
-import type { KiteConfig, Vec3, WindField } from './types.js';
+import type { KiteConfig, Quat, Vec3, WindField } from './types.js';
 
-/** ready: a helper holds the kite. flying. fallen: on the ground. lost: the line snapped. returning: being carried back. */
-export type FlightPhase = 'ready' | 'flying' | 'fallen' | 'lost' | 'returning';
+/** ready: a helper holds the kite. flying. fallen: on the ground. lost: the line snapped. returning: being carried back. carried: in a player's own hand. */
+export type FlightPhase = 'ready' | 'carried' | 'flying' | 'fallen' | 'lost' | 'returning';
 /** What the reel is doing right now. */
 export type ReelState = 'hold' | 'out' | 'in';
 
@@ -17,6 +17,8 @@ const RETURN_SECONDS = 1.6;
 const FALLEN_SECONDS = 1.2;
 const LOST_SECONDS = 7;
 const MAX_HAND_SPEED = 14;
+const MAX_THROW = 8;
+const MAX_CRANK_SPEED = 9;
 
 /**
  * Everything the player can do, with one hand and one button:
@@ -25,6 +27,9 @@ const MAX_HAND_SPEED = 14;
  * - tap the button → let line out / stop it;
  * - while the helper holds the kite, press → the helper lets go;
  * - after a crash, tap → the helper fetches the kite.
+ *
+ * Two hands can do more: `crank` turns the spool directly, `pinch` takes hold of
+ * the line itself, and `carryKite` / `throwKite` launch without the helper.
  *
  * With `assist` the helper picks the moment, pays out the first line and
  * relaunches by itself, so taking the reel is enough to fly.
@@ -46,12 +51,27 @@ export class FlightSession {
   /** How often the player has wound in / tapped; lets the UI retire its hints. */
   windCount = 0;
   tapCount = 0;
+  crankCount = 0;
+  pinchCount = 0;
+  throwCount = 0;
+  /** How hard the button is pressed, 0–1: scales the winding speed. */
+  pace = 1;
+
+  /** Line between the reel and the hand that has hold of it. */
+  private pinned = 0;
+  private cranking = false;
+  private cranked = 0;
+  private readonly carriedAt: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly carriedTurn: Quat = { x: 0, y: 0, z: 0, w: 1 };
+  private readonly lastCarried: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly swing: Vec3 = { x: 0, y: 0, z: 0 };
 
   private letting = false;
   private outLimit: number;
   private pressed = false;
   private pressTime = 0;
   private winding = false;
+  private frame = 1 / 60;
   private launchPress = false;
   private phaseTime = 0;
   private groundTime = 0;
@@ -73,6 +93,7 @@ export class FlightSession {
   }
 
   get reel(): ReelState {
+    if (this.cranking) return this.sim.reelSpeed < -0.05 ? 'in' : this.sim.reelSpeed > 0.05 ? 'out' : 'hold';
     if (this.isWinding) return 'in';
     return this.letting ? 'out' : 'hold';
   }
@@ -80,6 +101,11 @@ export class FlightSession {
   /** Pull as a fraction of what snaps the line (of a sensible line, if it cannot snap). */
   get strain(): number {
     return this.sim.tension / (Math.min(1, this.strength) * this.sim.kite.lineStrength);
+  }
+
+  /** Everything off the spool, including what is pinched off by the other hand. */
+  get lineOut(): number {
+    return this.sim.lineLength + this.pinned;
   }
 
   get height(): number {
@@ -124,12 +150,13 @@ export class FlightSession {
   }
 
   launch(): void {
-    if (this.phase === 'flying') return;
+    if (this.phase === 'flying' || this.phase === 'carried') return;
     this.launchQueued = true;
   }
 
   /** Bring the kite back and start over, whatever it is doing. */
   relaunch(): void {
+    if (this.phase === 'carried') return;
     this.launchQueued = this.assist;
     if (this.phase !== 'ready') this.beginReturn();
     else if (!this.assist) this.letGo();
@@ -163,6 +190,72 @@ export class FlightSession {
     }
   }
 
+  /** Take or let go of the crank. While it is held, the spool does only what the hand does. */
+  holdCrank(on: boolean): void {
+    if (on && !this.cranking) { this.letting = false; this.winding = false; this.crankCount += 1; }
+    this.cranking = on;
+    this.cranked = 0;
+  }
+
+  /** Turn the crank by this much line; positive winds in. */
+  crank(metres: number): void {
+    if (this.cranking && Number.isFinite(metres)) this.cranked += metres;
+  }
+
+  /**
+   * Take hold of the line `along` metres from the reel. From here on `moveHand` places
+   * that hand, and the line behind it waits, slack, until `unpinch`.
+   */
+  pinch(along: number): boolean {
+    if (this.pinned > 0 || (this.phase !== 'flying' && this.phase !== 'fallen')) return false;
+    const { sim } = this;
+    this.pinned = Math.min(Math.max(0.01, along), sim.lineLength - sim.line.minLength);
+    if (this.pinned <= 0) { this.pinned = 0; return false; }
+    sim.lineLength -= this.pinned;
+    this.pinchCount += 1;
+    return true;
+  }
+
+  unpinch(): void {
+    this.sim.lineLength += this.pinned;
+    this.pinned = 0;
+  }
+
+  get pinching(): boolean {
+    return this.pinned > 0;
+  }
+
+  /** The player has the kite itself in hand. Call every frame; end with `throwKite`. */
+  carryKite(position: Readonly<Vec3>, turn: Readonly<Quat>): void {
+    if (!Number.isFinite(position.x + position.y + position.z + turn.x + turn.y + turn.z + turn.w)) return;
+    Object.assign(this.carriedAt, position);
+    Object.assign(this.carriedTurn, turn);
+    if (this.phase !== 'carried') {
+      Object.assign(this.lastCarried, position);
+      this.swing.x = 0; this.swing.y = 0; this.swing.z = 0;
+      this.stopReel();
+      this.launchQueued = false;
+      this.setPhase('carried');
+    }
+  }
+
+  /** Far enough downwind of the reel for the line to hold the kite into the wind. */
+  get carriedDownwind(): boolean {
+    const a = this.sim.getAnchor(), p = this.carriedAt;
+    return (a.x - p.x) * Math.sin(this.yaw) + (a.z - p.z) * Math.cos(this.yaw) > 4;
+  }
+
+  /** Let go of the carried kite: it flies off with the speed of the hand. */
+  throwKite(): void {
+    if (this.phase !== 'carried') return;
+    this.airTime = 0;
+    this.throwCount += 1;
+    this.setPhase('flying');
+    const { x, y, z } = this.swing, speed = Math.hypot(x, y, z), k = Math.min(1, MAX_THROW / Math.max(speed, 1e-6));
+    this.sim.letGo({ x: x * k, y: y * k, z: z * k });
+    if (this.assist) { this.letting = true; this.outLimit = Math.max(FIRST_LENGTH, this.lineOut); }
+  }
+
   /** Continuous controls for the buttons on the sign, which cannot be held down. */
   letOut(on: boolean): void {
     this.winding = false;
@@ -178,6 +271,7 @@ export class FlightSession {
   update(delta: number): void {
     if (!(delta > 0)) return;
     const dt = Math.min(delta, 0.1);
+    this.frame = dt;
     this.phaseTime += dt;
     if (this.pressed) this.pressTime += dt;
     this.followHand(dt);
@@ -198,6 +292,8 @@ export class FlightSession {
       }
     } else if (this.phase === 'returning') {
       this.carryBack();
+    } else if (this.phase === 'carried') {
+      this.followCarrier(dt);
     } else {
       this.runReel();
     }
@@ -231,6 +327,20 @@ export class FlightSession {
     }
   }
 
+  private followCarrier(dt: number): void {
+    const { sim, carriedAt: p, lastCarried: q, swing } = this;
+    const ease = 1 - Math.exp(-dt / 0.06);
+    swing.x += ((p.x - q.x) / dt - swing.x) * ease;
+    swing.y += ((p.y - q.y) / dt - swing.y) * ease;
+    swing.z += ((p.z - q.z) / dt - swing.z) * ease;
+    Object.assign(q, p);
+    sim.carryPose(p, this.carriedTurn);
+    // The reel gives just enough line to walk with.
+    const a = sim.getAnchor();
+    const reach = Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z) * 1.02 + 0.5;
+    sim.lineLength = Math.min(sim.line.maxLength, Math.max(sim.line.minLength, reach));
+  }
+
   private letGo(): void {
     this.launchQueued = false;
     this.airTime = 0;
@@ -253,9 +363,13 @@ export class FlightSession {
 
   private runReel(): void {
     const sim = this.sim;
-    if (this.isWinding) {
+    if (this.cranking) {
+      sim.reelSpeed = Math.max(-MAX_CRANK_SPEED, Math.min(MAX_CRANK_SPEED, -this.cranked / this.frame));
+      this.cranked = 0;
+      if (sim.reelSpeed < 0 && sim.lineLength <= sim.line.minLength + 0.01) this.beginReturn();
+    } else if (this.isWinding) {
       // Winding against a hard pull is slow, as on a real hand reel.
-      sim.reelSpeed = -3.2 * (1 - 0.7 * Math.min(1, sim.tension / 60));
+      sim.reelSpeed = -3.2 * (0.12 + 0.88 * this.pace) * (1 - 0.7 * Math.min(1, sim.tension / 60));
       if (sim.lineLength <= sim.line.minLength + 0.01) {
         // Fully wound in: the kite is back in reach.
         this.launchQueued = false;
@@ -264,7 +378,7 @@ export class FlightSession {
     } else if (this.letting) {
       // A free spool gives line only when the kite pulls for it, so it never tangles.
       sim.reelSpeed = Math.min(6, Math.max(0, (sim.tension - 1 - 13 * (sim.kite.mass + sim.kite.tailMass)) * 0.4));
-      if (sim.lineLength >= this.outLimit) this.stopReel();
+      if (this.lineOut >= this.outLimit) this.stopReel();
     }
   }
 
@@ -307,6 +421,8 @@ export class FlightSession {
   }
 
   private setPhase(phase: FlightPhase): void {
+    // Whatever moves the kite now sets the line length itself.
+    if (phase !== 'flying' && phase !== 'fallen') this.pinned = 0;
     this.phase = phase;
     this.phaseTime = 0;
     this.groundTime = 0;

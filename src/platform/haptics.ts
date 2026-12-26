@@ -37,15 +37,18 @@ export class LineHaptics {
     if (now - this.last < INTERVAL_MS) return
     this.last = now
     const strength = this.intensity(tension, lineLength)
-    if (!gamepad || strength < 0.03) return
-    const pulse = gamepad.hapticActuators?.[0]
-    // Quest Browser exposes hapticActuators; call through the object to keep `this`.
-    if (typeof pulse?.pulse === 'function') {
-      void pulse.pulse(strength, INTERVAL_MS).catch(() => undefined)
-    } else if (typeof gamepad.vibrationActuator?.playEffect === 'function') {
-      void gamepad.vibrationActuator.playEffect('dual-rumble', {
-        duration: INTERVAL_MS, startDelay: 0, strongMagnitude: strength * 0.7, weakMagnitude: strength,
-      }).catch(() => undefined)
-    }
+    if (strength >= 0.03) pulse(gamepad, strength, INTERVAL_MS)
+  }
+}
+
+export function pulse(gamepad: HapticGamepad | null | undefined, strength: number, duration: number): void {
+  const actuator = gamepad?.hapticActuators?.[0]
+  // Quest Browser exposes hapticActuators; call through the object to keep `this`.
+  if (typeof actuator?.pulse === 'function') {
+    void actuator.pulse(strength, duration).catch(() => undefined)
+  } else if (typeof gamepad?.vibrationActuator?.playEffect === 'function') {
+    void gamepad.vibrationActuator.playEffect('dual-rumble', {
+      duration, startDelay: 0, strongMagnitude: strength * 0.7, weakMagnitude: strength,
+    }).catch(() => undefined)
   }
 }

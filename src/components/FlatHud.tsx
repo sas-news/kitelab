@@ -6,10 +6,9 @@ import {
   type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3,
 } from 'three'
 import { FONT_PATH } from '../constants'
-import { useLook } from '../graphics'
 import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
-import { coaches, REEL_TIP, type Rig } from '../rig'
+import { coaches, eyeOf, type Rig } from '../rig'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
 
@@ -21,6 +20,8 @@ const HIDE_AT = 0.82
 /** Same reach as the platform's own crosshair. */
 const REACH = 3.5
 const CENTRE = new Vector2(0, 0)
+/** XRift's own buttons (back, menu) lie along the top, this many CSS pixels deep whatever the screen. */
+const BUTTONS = 80
 
 function aimAt(ray: Raycaster, camera: PerspectiveCamera, objects: Iterable<Object3D>): Object3D | null {
   ray.layers.set(LAYERS.INTERACTABLE)
@@ -41,7 +42,6 @@ function aimAt(ray: Raycaster, camera: PerspectiveCamera, objects: Iterable<Obje
  */
 export function FlatHud({ rig }: { rig: Rig }) {
   const { baseUrl, interactableObjects } = useXRift()
-  const real = useLook().graphics === 'real'
   const hud = useRef<Group>(null)
   const reel = useRef<Group>(null)
   const scope = useRef<Group>(null)
@@ -59,8 +59,11 @@ export function FlatHud({ rig }: { rig: Rig }) {
   useFrame((state, delta) => {
     const group = hud.current
     if (!group || !rig.root) return
-    group.visible = rig.viewModel
-    if (!rig.viewModel) { t.open = 0; rig.aimed = null; return }
+    // With the kite itself in hand there is no reel to show, only what to do next.
+    const carrying = rig.carrying && !rig.inVR
+    group.visible = rig.viewModel || carrying
+    for (const part of [reel, scope, status]) if (part.current) part.current.visible = rig.viewModel
+    if (!group.visible) { t.open = 0; rig.aimed = null; return }
     const camera = state.camera as PerspectiveCamera
     camera.updateWorldMatrix(true, false)
     rig.root.updateWorldMatrix(true, false)
@@ -79,10 +82,10 @@ export function FlatHud({ rig }: { rig: Rig }) {
     t.view.copy(t.kite).applyMatrix4(camera.matrixWorldInverse.copy(camera.matrixWorld).invert())
     t.ndc.copy(t.view).applyMatrix4(camera.projectionMatrix)
     const edge = t.view.z > -0.1 ? 9 : Math.max(Math.abs(t.ndc.x), Math.abs(t.ndc.y))
-    t.wanted = t.wanted ? edge > HIDE_AT : edge > SHOW_AT
+    t.wanted = carrying ? false : t.wanted ? edge > HIDE_AT : edge > SHOW_AT
     t.open += ((t.wanted ? 1 : 0) - t.open) * (1 - Math.exp(-delta * 12))
 
-    if (reel.current) {
+    if (reel.current && rig.viewModel) {
       const n = rig.render.nodes
       t.dir.set(n[3]!, n[4]!, n[5]!)
       rig.root.localToWorld(t.dir).applyMatrix4(camera.matrixWorldInverse).sub(reel.current.position)
@@ -96,8 +99,8 @@ export function FlatHud({ rig }: { rig: Rig }) {
       t.pulled += ((rig.session.reel === 'in' ? 1 : 0) - t.pulled) * (1 - Math.exp(-delta * 9))
       const size = MathUtils.clamp(halfW / 0.55, 0.75, 1.25)
       reel.current.scale.setScalar(size)
-      reel.current.position.set(halfW * 0.34, -halfH * 0.42 - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
-      t.dir.copy(REEL_TIP).multiplyScalar(size).applyQuaternion(reel.current.quaternion).add(reel.current.position)
+      reel.current.position.set(halfW * 0.34, -halfH * 0.42 - 0.075 * size - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
+      eyeOf(0, t.dir).multiplyScalar(size).applyQuaternion(reel.current.quaternion).add(reel.current.position)
       rig.tip.copy(t.dir.applyMatrix4(group.matrix))
     }
 
@@ -107,12 +110,11 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const wide = camera.aspect > 1
     const radius = Math.min(halfW * 0.42, halfH * (wide ? 0.25 : 0.27))
     const statusSize = wide ? radius * 2.3 : unit * 0.72
-    // Below the platform's own buttons on a phone.
-    const statusY = halfH * (wide ? 0.95 : 0.83) - statusSize * 0.12
+    const statusY = halfH * (1 - 2 * Math.min(0.15, BUTTONS / state.size.height)) - statusSize * 0.13
     const scopeY = statusY - statusSize * 0.17 - radius * 1.32
-    const scopeX = wide ? radius * 1.4 - halfW : 0
+    const scopeX = wide ? radius * 1.7 - halfW : 0
     if (scope.current) {
-      scope.current.visible = t.open > 0.02
+      scope.current.visible = t.open > 0.02 && rig.viewModel
       scope.current.position.set(scopeX, scopeY, -1)
       scope.current.scale.setScalar(radius * t.open)
     }
@@ -126,7 +128,8 @@ export function FlatHud({ rig }: { rig: Rig }) {
     }
     status.current?.position.set(scopeX, statusY, -1)
     status.current?.scale.setScalar(statusSize)
-    if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
+    if (carrying) rig.aimed = null
+    else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
     const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
     const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : held
@@ -160,7 +163,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
   const flat = { depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false }
   return (
     <group ref={hud} matrixAutoUpdate={false} visible={false}>
-      <group ref={reel}><ReelModel rig={rig} /></group>
+      <group ref={reel}><ReelModel view={rig} /></group>
       <group ref={scope}>
         <mesh renderOrder={1000}>
           <circleGeometry args={[1.05, 48]} />
@@ -168,7 +171,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
         </mesh>
         <mesh renderOrder={1001}>
           <circleGeometry args={[1, 48]} />
-          <meshBasicMaterial map={target.texture} {...flat} toneMapped={real} />
+          <meshBasicMaterial map={target.texture} {...flat} />
         </mesh>
         <mesh ref={arrow} renderOrder={1001}>
           <circleGeometry args={[0.13, 3, Math.PI / 2]} />

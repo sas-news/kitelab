@@ -4,9 +4,13 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { FlatHud } from './components/FlatHud'
 import { Kite } from './components/Kite'
 import { KiteRack } from './components/KiteRack'
+import { KiteGrab } from './components/KiteGrab'
 import { KiteLine } from './components/KiteLine'
+import { OffHandGuide } from './components/OffHandGuide'
+import { Others } from './components/Others'
 import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
+import { SharedSky } from './components/SharedSky'
 import { SignBoard } from './components/SignBoard'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
@@ -31,12 +35,16 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
     <group ref={(node) => { rig.root = node }} position={position} scale={scale}>
       <SpawnPoint position={SPAWN} yaw={0} />
       {/* Order matters: the HUD poses the reel, the simulation reads it, the rest draws. */}
+      <SharedSky rig={rig} />
+      <KiteGrab key={kite} rig={rig} />
       <FlatHud rig={rig} />
       <Simulate rig={rig} />
       <Scenery rig={rig} />
       <Reel rig={rig} />
-      <Kite rig={rig} id={kite} />
-      <KiteLine rig={rig} />
+      <Kite view={rig} id={kite} />
+      <KiteLine view={rig} />
+      <OffHandGuide rig={rig} />
+      <Others rig={rig} />
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}><KiteRack kite={kite} onPick={pick} /></Suspense>
     </group>

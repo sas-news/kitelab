@@ -126,4 +126,14 @@ describe('line and launch', () => {
     expect(Math.abs(sim.position.x)).toBeLessThan(0.05);
     expect(Math.hypot(sim.velocity.x, sim.velocity.y, sim.velocity.z)).toBeLessThan(0.1);
   });
+
+  it('is the same for everyone on the same clock, and calmer at the grass', () => {
+    const one = new Weather({ speed: 6, seed: 3, ...SKIES.wild.weather }), two = new Weather({ speed: 6, seed: 3, ...SKIES.wild.weather });
+    one.clock = 1000; two.clock = 940;
+    const a = one.sample(3, 8, -20, 10, { x: 0, y: 0, z: 0 }), b = two.sample(3, 8, -20, 70, { x: 0, y: 0, z: 0 });
+    expect(a).toEqual(b);
+    const calm = new GustyWind({ speed: 6, gust: 0, turbulence: 0 });
+    const at = (y: number) => Math.abs(calm.sample(0, y, 0, 0, { x: 0, y: 0, z: 0 }).z);
+    expect(at(0.3)).toBeLessThan(at(2.5) * 0.55);
+  });
 });

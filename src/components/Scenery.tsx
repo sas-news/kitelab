@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber'
 import { RigidBody } from '@react-three/rapier'
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Float32BufferAttribute, type Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
@@ -159,7 +159,8 @@ export function Scenery({ rig }: { rig: Rig }) {
           <meshLambertMaterial color="#6fa24a" />
         </mesh>
       </RigidBody>
-      {real ? <RealScenery rig={rig} /> : <SimpleScenery rig={rig} />}
+      {/* The simple field stays until the photographs have arrived. */}
+      {real ? <Suspense fallback={<SimpleScenery rig={rig} />}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
       <WindStreaks rig={rig} />
       <Windsock rig={rig} />
       <DustDevil rig={rig} />

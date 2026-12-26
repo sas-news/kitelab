@@ -19,6 +19,7 @@ export function hintFor(session: FlightSession, words: ControlWords, coach = tru
     case 'ready':
       if (session.assist) return session.inHand ? '風を待っています…' : ''
       return session.inHand ? `いい風が来たら${words.use}：凧を放す` : ''
+    case 'carried': return session.carriedDownwind ? `${words.drop}：手を離して飛ばす` : 'リールの風下へ歩く（吹き流しの向く方）'
     case 'returning': return '凧をとりに行っています'
     case 'fallen': return session.assist ? '落ちました。すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
     case 'lost': return '糸が切れた！'
@@ -30,6 +31,10 @@ export function hintFor(session: FlightSession, words: ControlWords, coach = tru
       }
       if (session.tapCount === 0) return `${words.use}をちょん押し：糸を出す／止める`
       if (session.windCount === 0) return `${words.use}を長押し：糸を巻く`
+      if (words.twoHands && session.airTime < 120) {
+        if (session.crankCount === 0) return '反対の手でハンドルを握って回す：少しずつ巻く／出す'
+        if (session.pinchCount === 0) return '反対の手で糸を握って引く：凧を細かくあやつる'
+      }
       return ''
     }
   }

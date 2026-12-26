@@ -49,7 +49,7 @@ export class GustyWind implements WindField {
 
   sample(x: number, y: number, z: number, time: number, out: Vec3): Vec3 {
     const c = this.config;
-    const mean = c.speed * Math.pow(Math.max(0.3, y) / 10, c.shear);
+    const mean = c.speed * Math.pow(Math.max(0.3, y) / 10, c.shear) * groundLayer(y);
     const hx = -Math.sin(c.heading);
     const hz = -Math.cos(c.heading);
     // Distance travelled by the frozen field at this point. The carrying speed is a
@@ -67,6 +67,12 @@ export class GustyWind implements WindField {
     out.z = -Math.cos(angle) * speed;
     return out;
   }
+}
+
+/** Grass slows the last metre or two: a kite on the ground feels half the wind it would at head height. */
+function groundLayer(y: number): number {
+  const t = Math.min(1, Math.max(0, y / 1.5));
+  return 0.5 + 0.5 * t * t * (3 - 2 * t);
 }
 
 function hash(ix: number, iy: number, seed: number): number {

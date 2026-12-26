@@ -6,19 +6,19 @@ import {
 } from 'three'
 import type { KiteId } from '@kitelab/kpe'
 import { KITE_LOOKS, type KiteLook } from '../kites'
-import type { Rig } from '../rig'
+import type { FlightView } from '../rig'
 import { KiteModel } from './KiteModel'
 
 const TAIL_NODES = 16
 
-export function Kite({ rig, id }: { rig: Rig; id: KiteId }) {
+export function Kite({ view, id }: { view: FlightView; id: KiteId }) {
   const group = useRef<Group>(null)
   const shadow = useRef<Mesh>(null)
   const disc = useMemo(() => new CircleGeometry(0.7, 20).rotateX(-Math.PI / 2), [])
   useEffect(() => () => disc.dispose(), [disc])
 
   useFrame(() => {
-    const { position: p, quaternion: q } = rig.render
+    const { position: p, quaternion: q } = view.render
     group.current?.position.set(p.x, p.y, p.z)
     group.current?.quaternion.set(q.x, q.y, q.z, q.w)
     if (shadow.current) {
@@ -30,7 +30,7 @@ export function Kite({ rig, id }: { rig: Rig; id: KiteId }) {
   return (
     <>
       <group ref={group}><KiteModel id={id} /></group>
-      {KITE_LOOKS[id].tails.map((tail, i) => <Tail key={`${id}${i}`} rig={rig} {...tail} />)}
+      {KITE_LOOKS[id].tails.map((tail, i) => <Tail key={`${id}${i}`} view={view} {...tail} />)}
       <mesh ref={shadow} geometry={disc}>
         <meshBasicMaterial color="#16301a" transparent opacity={0.35} depthWrite={false} />
       </mesh>
@@ -39,7 +39,7 @@ export function Kite({ rig, id }: { rig: Rig; id: KiteId }) {
 }
 
 /** Ribbon tail. Its load is part of the physics; its shape is only for looks. */
-function Tail({ rig, at, length, width, colors: [first, second] }: { rig: Rig } & KiteLook['tails'][number]) {
+function Tail({ view, at, length, width, colors: [first, second] }: { view: FlightView } & KiteLook['tails'][number]) {
   const segment = length / (TAIL_NODES - 1)
   const state = useMemo(() => {
     const geometry = new BufferGeometry()
@@ -66,7 +66,7 @@ function Tail({ rig, at, length, width, colors: [first, second] }: { rig: Rig } 
   useFrame((_, frameDelta) => {
     const { points, previous, root, side, delta, air, attribute } = state
     const dt = Math.min(frameDelta, 1 / 30)
-    const { position: p, quaternion: q } = rig.render
+    const { position: p, quaternion: q } = view.render
     root.set(...at).applyQuaternion(q as never)
     root.x += p.x; root.y += p.y; root.z += p.z
     side.set(width / 2, 0, 0).applyQuaternion(q as never)
@@ -74,11 +74,11 @@ function Tail({ rig, at, length, width, colors: [first, second] }: { rig: Rig } 
       points.forEach((point, i) => { point.copy(root); point.y -= i * 0.05; previous[i]!.copy(point) })
       state.started = true
     }
-    const time = rig.session.sim.time
+    const time = view.time
     const drag = 1 - Math.exp(-5 * dt)
     for (let i = 1; i < TAIL_NODES; i += 1) {
       const point = points[i]!, old = previous[i]!
-      rig.wind.sample(point.x, point.y, point.z, time, air)
+      view.wind.sample(point.x, point.y, point.z, time, air)
       const flutter = Math.sin(time * 9 - i * 0.9) * 1.6
       delta.subVectors(point, old)
       old.copy(point)

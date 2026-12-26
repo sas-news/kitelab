@@ -1,10 +1,11 @@
 import { useFrame } from '@react-three/fiber'
 import { useViewpoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
-import { Vector3 } from 'three'
+import { type PerspectiveCamera, Vector3 } from 'three'
 import { KiteAudio } from '../platform/audio'
-import { LineHaptics, type HapticGamepad } from '../platform/haptics'
-import { easeWeather, REEL_TIP, type Rig } from '../rig'
+import { LineHaptics, pulse } from '../platform/haptics'
+import { other } from '../platform/hands'
+import { easeWeather, eyeOf, leanFor, type Rig } from '../rig'
 
 /**
  * Runs the flight once per frame. Mounted before everything that draws, so the
@@ -14,22 +15,39 @@ export function Simulate({ rig }: { rig: Rig }) {
   const { getViewpoint } = useViewpoint()
   const { getContext, getDestination } = useWorldAudio()
   const audio = useRef<KiteAudio | null>(null)
-  const haptics = useMemo(() => new LineHaptics(), [])
-  const temp = useMemo(() => ({ tip: new Vector3(), air: { x: 0, y: 0, z: 0 } }), [])
+  const temp = useMemo(() => ({
+    reelHand: new LineHaptics(), lineHand: new LineHaptics(), heldFor: 0, tip: new Vector3(), air: { x: 0, y: 0, z: 0 },
+  }), [])
 
   useEffect(() => () => { audio.current?.dispose(); audio.current = null }, [])
 
-  useFrame(({ gl }, delta) => {
+  useFrame(({ gl, camera }, delta) => {
     const { session, wind } = rig
     rig.inVR = gl.xr.isPresenting
     rig.viewModel = rig.held && !rig.inVR && getViewpoint() === 'first-person'
+    rig.lean = leanFor(rig)
+    const { hands } = rig
+    hands.update(gl, camera as PerspectiveCamera)
+    temp.heldFor = rig.held ? temp.heldFor + 1 : 0
+    if (!rig.inVR) rig.hand = 'right'
+    else if (rig.reel && temp.heldFor > 2) {
+      // XRift does not say which hand has the reel, but it is the one the reel is in.
+      const away = (side: 'left' | 'right') => (hands[side].tracked && hands[side].grip
+        ? hands[side].position.distanceTo(rig.reel!.getWorldPosition(temp.tip)) : Infinity)
+      if (away(rig.hand) > 0.2 && away(other(rig.hand)) < 0.12) rig.hand = other(rig.hand)
+    }
     // In first person on a flat screen the HUD owns the reel and has already set rig.tip.
     if (!rig.viewModel && rig.reel && rig.root) {
       rig.reel.updateWorldMatrix(true, false)
-      rig.tip.copy(rig.root.worldToLocal(rig.reel.localToWorld(temp.tip.copy(REEL_TIP))))
+      rig.tip.copy(rig.root.worldToLocal(rig.reel.localToWorld(eyeOf(rig.lean, temp.tip))))
     }
+    rig.start.copy(rig.tip)
+    const free = hands[other(rig.hand)], holding = hands[rig.hand]
+    rig.offHand.update(rig, rig.inVR && rig.held && temp.heldFor > 3 ? free : null)
+    // A trigger can be squeezed gently; a mouse button cannot.
+    session.pace = rig.inVR && rig.held && holding.tracked ? holding.trigger : 1
     easeWeather(rig, delta)
-    session.moveHand(rig.tip)
+    session.moveHand(rig.start)
     const wasLost = session.phase === 'lost'
     try {
       session.update(delta)
@@ -39,6 +57,7 @@ export function Simulate({ rig }: { rig: Rig }) {
       session.changeKite(session.sim.kite)
     }
     if (session.phase === 'lost' && !wasLost) audio.current?.snap()
+    rig.offHand.settle(rig)
     rig.render = session.sim.getRenderState()
 
     const { sim } = session
@@ -52,11 +71,16 @@ export function Simulate({ rig }: { rig: Rig }) {
     }
     wind.sample(rig.tip.x, rig.tip.y, rig.tip.z, sim.time, temp.air)
     const pull = session.phase === 'flying' ? sim.tension : 0
-    audio.current?.update(Math.hypot(temp.air.x, temp.air.z), pull, sim.lineLength)
+    audio.current?.update(Math.hypot(temp.air.x, temp.air.z), pull, session.lineOut)
     if (rig.inVR && rig.held) {
-      const sources = Array.from(gl.xr.getSession()?.inputSources ?? [])
-      const holding = sources.find((s) => (s.gamepad?.buttons[1]?.value ?? 0) > 0.3)
-      haptics.update(holding?.gamepad as HapticGamepad | undefined, pull, sim.lineLength, performance.now())
+      const now = performance.now(), { mode } = rig.offHand
+      // Whoever has the line feels the kite; the reel hand then only feels a little.
+      temp.reelHand.update(holding.gamepad, mode === 'line' ? pull * 0.25 : pull, session.lineOut, now)
+      if (mode === 'line') temp.lineHand.update(free.gamepad, pull * 1.3, 0, now)
+      if (mode === 'crank' && rig.offHand.turned > Math.PI / 6) {
+        rig.offHand.turned = 0
+        pulse(free.gamepad, 0.18 + Math.min(0.5, pull * 0.012), 18)
+      }
     }
   })
   return null

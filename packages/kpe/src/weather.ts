@@ -32,6 +32,8 @@ export class Weather implements WindField {
   private readonly base: GustyWind;
   /** Whirl centres are laid out around this point (the flyer). */
   readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Seconds added to every time asked for, so that players sharing a clock share the wind. */
+  clock = 0;
 
   constructor(overrides: Partial<WeatherConfig> = {}) {
     this.base = new GustyWind();
@@ -42,8 +44,9 @@ export class Weather implements WindField {
 
   get heading(): number { return this.config.heading; }
 
-  sample(x: number, y: number, z: number, time: number, out: Vec3): Vec3 {
+  sample(x: number, y: number, z: number, at: number, out: Vec3): Vec3 {
     const c = this.config;
+    const time = at + this.clock;
     this.base.sample(x, y, z, time, out);
     const down = -(x * Math.sin(c.heading) + z * Math.cos(c.heading));
     const local = time - down / 7;
@@ -68,10 +71,11 @@ export class Weather implements WindField {
   }
 
   /** The event dominating the air at a place, if any. For signs and sounds, not for physics. */
-  event(x: number, z: number, time: number): WeatherEvent | null {
+  event(x: number, z: number, at: number): WeatherEvent | null {
     const c = this.config;
+    const time = at + this.clock;
     const local = time + (x * Math.sin(c.heading) + z * Math.cos(c.heading)) / 7;
-    if (c.whirl > 0 && this.whirlAt(time, scratch) && Math.hypot(x - scratch.x, z - scratch.z) < 14) return 'whirl';
+    if (c.whirl > 0 && this.whirl(time, scratch) && Math.hypot(x - scratch.x, z - scratch.z) < 14) return 'whirl';
     if (c.calm * pulse(local, c.period, CALM + c.seed, c.period * 0.25, c.period * 0.5, 2.2) > 0.45) return 'calm';
     if (c.squall * pulse(local, c.period * 1.15, SQUALL + c.seed, 3, 8, 0.9) > 0.35) return 'squall';
     if (Math.abs(this.turn(time)) > 0.6) return 'shift';
@@ -80,6 +84,10 @@ export class Weather implements WindField {
 
   /** Where a dust devil is now. `strength` 0–1 is returned in y. */
   whirlAt(time: number, out: Vec3): boolean {
+    return this.whirl(time + this.clock, out);
+  }
+
+  private whirl(time: number, out: Vec3): boolean {
     const c = this.config;
     const period = c.period * 1.6, cell = Math.floor(time / period);
     const life = (time - cell * period) / 16;
@@ -94,7 +102,7 @@ export class Weather implements WindField {
   }
 
   private addWhirl(x: number, y: number, z: number, time: number, out: Vec3): void {
-    if (!this.whirlAt(time, scratch)) return;
+    if (!this.whirl(time, scratch)) return;
     const dx = x - scratch.x, dz = z - scratch.z;
     const r = Math.hypot(dx, dz), core = 2.5 + y * 0.12;
     // Rankine-like swirl: solid rotation inside the core, fading outside.

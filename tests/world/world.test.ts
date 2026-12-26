@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { hintFor, reelLabel } from '../../src/hints'
 import { createPainting, createSail, KITE_ORDER } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
-import { createRig, easeWeather, neverSnaps, setSky } from '../../src/rig'
+import { encode, isPacket, Peer, sendRate } from '../../src/net'
+import { adoptSky, createRig, easeWeather, isSharedSky, neverSnaps, setGoal, setSky, type SharedSky } from '../../src/rig'
 import { resetSettings, SETTINGS } from '../../src/settings'
 import { LineHaptics } from '../../src/platform/haptics'
 
@@ -97,6 +98,56 @@ describe('settings', () => {
     for (let i = 0; i < 60 * 15; i += 1) easeWeather(rig, 1 / 60)
     expect(rig.custom).toBe(true)
     expect(rig.wind.config.whirl).toBeCloseTo(rig.goal.whirl, 1)
+  })
+})
+
+describe('playing together', () => {
+  it('draws another player’s flight close to where it is, between packets', () => {
+    const rig = createRig('calm', 5.5), peer = new Peer(rig.wind, rig)
+    rig.session.take()
+    run(rig.session, 20)
+    const seen: number[] = []
+    for (let i = 0; i < 600; i += 1) {
+      rig.session.update(1 / 60)
+      rig.render = rig.session.sim.getRenderState()
+      const now = i / 60
+      // Their clock is 1000 s ahead, and packets take 50–90 ms.
+      if (i % 6 === 0) peer.push(JSON.parse(JSON.stringify(encode(rig))), 1000 + now, now + 0.05 + 0.04 * ((i / 6) % 2))
+      if (peer.update(now, KITES.diamond.bridle) && i > 60) {
+        const a = rig.render.position, b = peer.render.position
+        seen.push(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z))
+        expect(Math.hypot(b.x - peer.render.nodes[72]!, b.y - peer.render.nodes[73]!, b.z - peer.render.nodes[74]!)).toBeLessThan(0.6)
+      }
+    }
+    expect(Math.max(...seen)).toBeLessThan(3)
+    expect(peer.gone(100)).toBe(true)
+  })
+
+  it('ignores anything that is not a flight', () => {
+    const good = encode(createRig('calm', 5.5))
+    expect(isPacket(good)).toBe(true)
+    expect(JSON.stringify(good).length).toBeLessThan(220)
+    for (const bad of [null, {}, [], good.slice(1), good.map((v, i) => (i === 9 ? 1e9 : v)), good.map((v, i) => (i === 1 ? 9 : v)), good.map(String)]) {
+      expect(isPacket(bad)).toBe(false)
+    }
+    expect(sendRate(50) * 50).toBeLessThanOrEqual(150)
+  })
+
+  it('shares the sky but not the line, and does not echo', () => {
+    const one = createRig('normal', 5.5), two = createRig('normal', 5.5)
+    let sent: SharedSky | null = null, echoes = 0
+    one.publish = (sky) => { sent = JSON.parse(JSON.stringify(sky)) }
+    two.publish = () => { echoes += 1 }
+    two.unbreakable = true
+    setSky(one, 'wild')
+    setGoal(one, 'speed', 8.5)
+    expect(isSharedSky(sent)).toBe(true)
+    adoptSky(two, sent!)
+    expect([two.sky, two.goal]).toEqual([one.sky, one.goal])
+    expect(two.unbreakable).toBe(true)
+    expect(echoes).toBe(0)
+    expect(isSharedSky({ sky: 'wild', goal: { speed: NaN } })).toBe(false)
+    expect(isSharedSky({ sky: 'toString', goal: {} })).toBe(false)
   })
 })
 

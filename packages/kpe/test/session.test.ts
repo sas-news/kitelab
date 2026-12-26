@@ -115,4 +115,84 @@ describe('FlightSession', () => {
       expect(s.phase).toBe('flying');
     }
   });
+
+  it('the crank moves exactly the line the hand turns, both ways', () => {
+    const s = make();
+    s.take();
+    run(s, 40);
+    const before = s.sim.lineLength;
+    s.holdCrank(true);
+    for (let i = 0; i < 120; i += 1) { s.crank(0.02); s.update(1 / 60); }
+    expect(s.reel).toBe('in');
+    expect(before - s.sim.lineLength).toBeCloseTo(2.4, 1);
+    for (let i = 0; i < 60; i += 1) { s.crank(-0.02); s.update(1 / 60); }
+    expect(before - s.sim.lineLength).toBeCloseTo(1.2, 1);
+    s.holdCrank(false);
+    run(s, 2);
+    expect(s.reel).toBe('hold');
+  });
+
+  it('pulling the pinched line tugs the kite, and letting go gives every metre back', () => {
+    const s = make();
+    s.take();
+    run(s, 40);
+    const line = s.lineOut;
+    expect(s.pinch(0.5)).toBe(true);
+    expect(s.lineOut).toBeCloseTo(line, 6);
+    const calm = s.sim.tension;
+    let peak = 0;
+    for (let i = 0; i < 30; i += 1) {
+      s.moveHand({ x: 0, y: 1.2, z: i * 0.02 });
+      s.update(1 / 60);
+      peak = Math.max(peak, s.sim.tension);
+    }
+    expect(peak).toBeGreaterThan(calm * 1.3);
+    s.unpinch();
+    s.moveHand({ x: 0, y: 1.2, z: 0 });
+    run(s, 3);
+    expect(s.phase).toBe('flying');
+    expect(s.sim.lineLength).toBeCloseTo(line, 6);
+  });
+
+  it('pinching while the reel pays out does not add line', () => {
+    const s = make();
+    s.take();
+    while (s.lineOut < 25) s.update(1 / 60);
+    expect(s.pinch(0.6)).toBe(true);
+    run(s, 15);
+    s.unpinch();
+    run(s, 1);
+    expect(s.lineOut).toBeLessThan(32.2);
+  });
+
+  it('a kite carried downwind and thrown flies', () => {
+    const s = make();
+    s.assist = false;
+    const turn = { x: Math.sin(0.4), y: 0, z: 0, w: Math.cos(0.4) };
+    for (let i = 0; i < 120; i += 1) {
+      s.carryKite({ x: 0, y: 1.5 + 0.004 * i, z: -10 - 0.02 * i }, turn);
+      s.update(1 / 60);
+    }
+    expect(s.phase).toBe('carried');
+    expect(s.sim.lineLength).toBeGreaterThan(12);
+    s.throwKite();
+    expect(s.sim.velocity.z).toBeLessThan(-0.8);
+    run(s, 15);
+    expect(s.phase).toBe('flying');
+    expect(s.height).toBeGreaterThan(4);
+  });
+
+  it('pressing gently winds slowly', () => {
+    const wound = (pace: number) => {
+      const s = make();
+      s.take();
+      run(s, 40);
+      const before = s.sim.lineLength;
+      s.pace = pace;
+      s.press();
+      run(s, 2);
+      return before - s.sim.lineLength;
+    };
+    expect(wound(0.1)).toBeLessThan(wound(1) * 0.4);
+  });
 });

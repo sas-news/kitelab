@@ -6,9 +6,9 @@ import type { Group } from 'three'
 import { COLORS, FIELD_RADIUS, FONT_PATH, REEL_POLE_HEIGHT } from '../constants'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Rig } from '../rig'
+import { Pole } from './Others'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
-import { Surface } from './Surface'
 
 type Transform = GrabbableProps['transform']
 
@@ -41,6 +41,7 @@ export function Reel({ rig }: { rig: Rig }) {
     onGrab: ({ isMine }: { isMine: boolean }) => {
       if (!isMine) return
       rig.held = true
+      rig.spool = 0
       session.take()
     },
     onRelease: ({ isMine }: { isMine: boolean }) => {
@@ -48,7 +49,8 @@ export function Reel({ rig }: { rig: Rig }) {
       rig.held = false
       session.putDown()
     },
-    onUseStart: () => {
+    onUseStart: ({ hand }: { hand: 'left' | 'right' }) => {
+      if (rig.inVR) rig.hand = hand
       // XRift keeps clicks for the held object, so pass them on when a button is aimed at.
       const press = rig.aimed?.userData as { id?: string; onInteract?: (id: string) => void } | undefined
       if (press?.onInteract) press.onInteract(press.id ?? '')
@@ -70,14 +72,9 @@ export function Reel({ rig }: { rig: Rig }) {
     <Grabbable id="kitelab-reel" transform={transform} onMove={onMove} sync={false} {...handlers}>
       <group ref={(node) => { rig.reel = node }}>
         <group ref={body}>
-          <ReelModel rig={rig} />
-          <group ref={pole}>
-            <mesh position={[0, -REEL_POLE_HEIGHT / 2 - 0.05, 0]}>
-              <cylinderGeometry args={[0.022, 0.03, REEL_POLE_HEIGHT - 0.1, 8]} />
-              <Surface color="#7a5232" kind="wood" />
-            </mesh>
-          </group>
-          <group ref={panel} position={[0, 0.2, -0.08]} rotation={[-0.6, 0, 0]} scale={0.17}>
+          <ReelModel view={rig} />
+          <group ref={pole}><Pole /></group>
+          <group ref={panel} position={[0, 0.27, -0.1]} rotation={[-0.6, 0, 0]} scale={0.17}>
             <Suspense fallback={null}><StatusPanel rig={rig} withHints /></Suspense>
           </group>
         </group>

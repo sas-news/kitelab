@@ -1,0 +1,58 @@
+import type { PerspectiveCamera, WebGLRenderer } from 'three'
+import { Matrix4, Quaternion, Vector3 } from 'three'
+import type { HapticGamepad } from './haptics'
+
+export type Side = 'left' | 'right'
+export const other = (side: Side): Side => (side === 'left' ? 'right' : 'left')
+
+export interface Hand {
+  tracked: boolean
+  /** Palm, in world space. */
+  readonly position: Vector3
+  readonly quaternion: Quaternion
+  /** Fist closed, with the platform's own thresholds. */
+  grip: boolean
+  trigger: number
+  gamepad: HapticGamepad | null
+}
+
+const PRESS = 0.6, RELEASE = 0.3
+
+/** Both VR controllers, read directly: XRift tells a world about the holding hand only. */
+export class Hands {
+  readonly left = createHand()
+  readonly right = createHand()
+  private readonly pose = new Matrix4()
+  private readonly scale = new Vector3()
+
+  update(gl: WebGLRenderer, camera: PerspectiveCamera): void {
+    this.left.tracked = false
+    this.right.tracked = false
+    const frame = gl.xr.isPresenting ? gl.xr.getFrame() : null
+    const space = gl.xr.getReferenceSpace()
+    if (frame && space) {
+      // three itself places the headset under the camera's parent; hands belong there too.
+      camera.parent?.updateWorldMatrix(true, false)
+      for (const source of frame.session.inputSources) {
+        if (source.handedness === 'none' || !source.gripSpace) continue
+        const found = frame.getPose(source.gripSpace, space)
+        if (!found) continue
+        const hand = this[source.handedness]
+        this.pose.fromArray(found.transform.matrix)
+        if (camera.parent) this.pose.premultiply(camera.parent.matrixWorld)
+        this.pose.decompose(hand.position, hand.quaternion, this.scale)
+        hand.tracked = true
+        const squeeze = source.gamepad?.buttons[1]?.value ?? 0
+        hand.grip = squeeze > (hand.grip ? RELEASE : PRESS)
+        hand.trigger = source.gamepad?.buttons[0]?.value ?? 0
+        hand.gamepad = (source.gamepad as HapticGamepad | undefined) ?? null
+      }
+    }
+    if (!this.left.tracked) this.left.grip = false
+    if (!this.right.tracked) this.right.grip = false
+  }
+}
+
+function createHand(): Hand {
+  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), grip: false, trigger: 0, gamepad: null }
+}

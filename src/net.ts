@@ -1,0 +1,133 @@
+import type { RenderState, WindField } from '@kitelab/kpe'
+import { Object3D, Quaternion, Vector3 } from 'three'
+import { KITE_ORDER } from './kites'
+import type { FlightView, Rig } from './rig'
+
+/** One player's flight, as sent to the others: plain numbers, small enough to send often. */
+export type Packet = readonly number[]
+
+const VERSION = 1
+const FIELDS = 21
+const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8
+const NODES = 25
+const MAX_AWAY = 600
+
+export function encode(rig: Rig): number[] {
+  const { position: p, quaternion: q } = rig.render
+  const { tip, start } = rig
+  const kite = KITE_ORDER.indexOf(rig.kite)
+  const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
+  return [
+    VERSION, kite, flags, tip.x, tip.y, tip.z, start.x, start.y, start.z, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
+    rig.flying, rig.out, rig.tension, rig.strain, rig.max,
+  ].map((v) => Math.round(v * 1000) / 1000)
+}
+
+/** Anything can arrive over a network; draw only what could be a flight. */
+export function isPacket(data: unknown): data is Packet {
+  return Array.isArray(data) && data.length === FIELDS && data[0] === VERSION
+    && data.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < MAX_AWAY)
+    && Number.isInteger(data[1]) && data[1] >= 0 && data[1] < KITE_ORDER.length
+    && Math.hypot(data[12], data[13], data[14], data[15]) > 0.5
+}
+
+/** Sends per second: fewer when the sky is crowded, so that the total stays bounded. */
+export const sendRate = (others: number): number => Math.min(10, Math.max(3, 40 / Math.max(1, others)))
+
+/** Drawn this far behind the newest packet, so there is always one on either side. */
+const DELAY = 0.22
+const FORGET = 4
+
+/** Somebody else's kite, smoothed from packets. */
+export class Peer implements FlightView {
+  readonly tip = new Vector3()
+  readonly start = new Vector3()
+  readonly render: RenderState = {
+    position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, nodes: new Float32Array(NODES * 3),
+  }
+  time = 0
+  flying = 12
+  out = 12
+  max = 120
+  tension = 0
+  strain = 0
+  cut = false
+  held = false
+  carrying = false
+  hand: 'left' | 'right' = 'right'
+  readonly lean = 0
+  readonly spool = 0
+  kite = KITE_ORDER[0]!
+  private readonly packets: { at: number; data: Packet }[] = []
+  private readonly a = new Quaternion()
+  private readonly b = new Quaternion()
+  private heard = -Infinity
+  /** Smallest seen difference between our clock and the sender's stamps. */
+  private skew = Infinity
+
+  constructor(readonly wind: WindField, private readonly parent: { readonly root: Object3D | null }) {}
+
+  get root(): Object3D | null { return this.parent.root }
+
+  /** `stamp` is the sender's time and `now` ours, both in seconds. */
+  push(data: Packet, stamp: number, now: number): void {
+    this.heard = now
+    const skew = now - stamp
+    // Forget an old best slowly, in case one of the clocks is corrected.
+    this.skew = skew < this.skew || skew - this.skew > 2 ? skew : this.skew + 0.002
+    const last = this.packets[this.packets.length - 1]
+    if (last && stamp <= last.at) return
+    this.packets.push({ at: stamp, data })
+    if (this.packets.length > 20) this.packets.shift()
+    this.kite = KITE_ORDER[data[1]!]!
+  }
+
+  gone(now: number): boolean {
+    return now - this.heard > FORGET
+  }
+
+  update(now: number, bridle: { x: number; y: number; z: number }): boolean {
+    const { packets } = this
+    if (packets.length === 0) return false
+    const at = now - this.skew - DELAY
+    while (packets.length > 2 && packets[1]!.at <= at) packets.shift()
+    const from = packets[0]!, to = packets[1] ?? from
+    const t = to === from ? 0 : Math.min(1.5, Math.max(0, (at - from.at) / (to.at - from.at)))
+    const mix = (i: number) => from.data[i]! + (to.data[i]! - from.data[i]!) * t
+    const flags = to.data[2]!
+    this.time = now
+    this.held = (flags & HELD) !== 0
+    this.cut = (flags & CUT) !== 0
+    this.carrying = (flags & CARRIED) !== 0
+    this.hand = flags & LEFT ? 'left' : 'right'
+    this.tip.set(mix(3), mix(4), mix(5))
+    this.start.set(mix(6), mix(7), mix(8))
+    const { position: p, quaternion: q } = this.render
+    p.x = mix(9); p.y = Math.max(0, mix(10)); p.z = mix(11)
+    this.a.fromArray(from.data as number[], 12).normalize()
+    this.b.fromArray(to.data as number[], 12).normalize()
+    this.a.slerp(this.b, Math.min(1, t))
+    q.x = this.a.x; q.y = this.a.y; q.z = this.a.z; q.w = this.a.w
+    this.flying = mix(16); this.out = mix(17); this.tension = mix(18); this.strain = mix(19); this.max = mix(20)
+    this.layLine(bridle)
+    return true
+  }
+
+  /** The line itself is not sent: hang one of the same length between the same two ends. */
+  private layLine(bridle: { x: number; y: number; z: number }): void {
+    const { nodes, position: p } = this.render
+    const s = this.start
+    const end = s.clone().set(bridle.x, bridle.y, bridle.z).applyQuaternion(this.a)
+    end.x += p.x; end.y += p.y; end.z += p.z
+    const span = Math.max(0.01, end.distanceTo(s))
+    const slack = Math.max(0, this.flying - span)
+    // Parabola of the given length; a taut line still sags a little under its weight.
+    const sag = Math.min(span * 0.5, Math.sqrt(0.375 * span * slack) + 0.0006 * span * span / (1 + this.tension))
+    for (let i = 0; i < NODES; i += 1) {
+      const t = i / (NODES - 1)
+      nodes[i * 3] = s.x + (end.x - s.x) * t
+      nodes[i * 3 + 1] = Math.max(0.02, s.y + (end.y - s.y) * t - 4 * sag * t * (1 - t))
+      nodes[i * 3 + 2] = s.z + (end.z - s.z) * t
+    }
+  }
+}

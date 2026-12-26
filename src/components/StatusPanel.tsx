@@ -39,7 +39,7 @@ export function StatusPanel({ rig, withHints = false, overlay = false }: {
     rig.wind.sample(x, y + 1, z, session.sim.time, temp.air)
     const device = rig.inVR ? 'vr' : detectFlatDevice()
     const next = {
-      main: `高さ ${session.height.toFixed(0)}m　糸 ${session.sim.lineLength.toFixed(0)}m　風 ${Math.hypot(temp.air.x, temp.air.z).toFixed(0)}m/s`,
+      main: `高さ ${session.height.toFixed(0)}m　糸 ${session.lineOut.toFixed(0)}m　風 ${Math.hypot(temp.air.x, temp.air.z).toFixed(0)}m/s`,
       reel: reelLabel(session),
       hint: withHints ? temp.holder.next(hintFor(session, CONTROL_WORDS[device], coaches(rig)), session.sim.time) : '',
     }
