@@ -1,149 +1,93 @@
-import { add, cloneVec, length, scale, vec3, type Vec3 } from './math.js';
-import type { Wind } from './types.js';
+import type { Vec3, WindField } from './types.js';
 
-export class ConstantWind implements Wind {
-  readonly velocity: Vec3;
-
-  constructor(velocity: Vec3 = vec3()) {
-    if (![velocity.x, velocity.y, velocity.z].every(Number.isFinite)) {
-      throw new TypeError('ConstantWind velocity must be finite');
-    }
-    this.velocity = cloneVec(velocity);
-  }
-
-  sample(_position: Vec3, _time: number): Vec3 {
-    return cloneVec(this.velocity);
-  }
+export interface WindConfig {
+  /** Mean speed at 10 m, m/s. */
+  speed: number;
+  /** Direction the air moves toward, radians about +y; 0 = toward -z. */
+  heading: number;
+  /** Power-law exponent of the height profile (open grass ≈ 0.14–0.16). */
+  shear: number;
+  /** Slow gust / lull amplitude as a fraction of mean speed. */
+  gust: number;
+  /** Fast turbulence amplitude as a fraction of mean speed. */
+  turbulence: number;
+  /** Slow direction swing, radians. */
+  swing: number;
+  seed: number;
 }
 
-export interface ProfileWindConfig {
-  /** Speed at referenceHeight before gust/turbulence, in m/s. */
-  baseSpeed: number;
-  /** Horizontal direction toward which the air moves. */
-  direction: Vec3;
-  referenceHeight: number;
-  /** Altitude power-law exponent: speed ∝ (height / referenceHeight)^exponent. */
-  shearExponent: number;
-  /** Right-handed rotation about world +y per metre above reference height. */
-  veerRadiansPerMeter: number;
-  /** Fractional periodic gust amplitude; zero disables gusts. */
-  gustAmplitude: number;
-  /** Gust period in seconds; zero disables the periodic term. */
-  gustPeriodSeconds: number;
-  gustPhaseRadians: number;
-  /** Turbulence RMS-like amplitude as a fraction of local mean speed. */
-  turbulenceIntensity: number;
-  turbulenceSeed: number;
-  turbulenceLengthScale: number;
-  turbulenceTimeScale: number;
-}
+const GUST_CARRY_SPEED = 5.5;
 
-export function createDefaultProfileWindConfig(): ProfileWindConfig {
-  return {
-    baseSpeed: 5,
-    // Air moves west; the default kite faces east into the relative wind.
-    direction: vec3(-1, 0, 0),
-    referenceHeight: 10,
-    shearExponent: 0.14,
-    veerRadiansPerMeter: 0.002,
-    gustAmplitude: 0.12,
-    gustPeriodSeconds: 7,
-    gustPhaseRadians: 0,
-    turbulenceIntensity: 0.08,
-    turbulenceSeed: 0x4b504531,
-    turbulenceLengthScale: 8,
-    turbulenceTimeScale: 3,
-  };
-}
+export const DEFAULT_WIND: Readonly<WindConfig> = Object.freeze({
+  speed: 5.5,
+  heading: 0,
+  shear: 0.15,
+  gust: 0.24,
+  turbulence: 0.09,
+  swing: 0.16,
+  seed: 7,
+});
 
 /**
- * Deterministic altitude shear, direction veer, periodic gusts, and seeded
- * trilinear value-noise turbulence. Sampling is pure: no random generator
- * state advances, so rewinding time or repeating a reset reproduces exactly.
+ * Height-sheared wind with travelling gusts and lulls. Gusts are carried
+ * downwind (frozen turbulence), so what reaches the flyer
+ * reaches the kite a few seconds later. Pure function of position and time.
  */
-export class ProfileWind implements Wind {
-  readonly config: ProfileWindConfig;
-  private readonly horizontalDirection: Vec3;
+export class GustyWind implements WindField {
+  readonly config: WindConfig;
 
-  constructor(overrides: Partial<ProfileWindConfig> = {}) {
-    this.config = { ...createDefaultProfileWindConfig(), ...overrides };
-    const c = this.config;
-    const numbers = [
-      c.baseSpeed, c.referenceHeight, c.shearExponent, c.veerRadiansPerMeter,
-      c.gustAmplitude, c.gustPeriodSeconds, c.gustPhaseRadians,
-      c.turbulenceIntensity, c.turbulenceSeed, c.turbulenceLengthScale,
-      c.turbulenceTimeScale, c.direction.x, c.direction.y, c.direction.z,
-    ];
-    if (!numbers.every(Number.isFinite)) throw new TypeError('ProfileWind config must be finite');
-    if (c.baseSpeed < 0 || c.referenceHeight <= 0 || c.gustPeriodSeconds < 0 ||
-        c.turbulenceIntensity < 0 || c.turbulenceLengthScale <= 0 || c.turbulenceTimeScale <= 0) {
-      throw new RangeError('Invalid ProfileWind speed, height, period, intensity, or scale');
+  constructor(overrides: Partial<WindConfig> = {}) {
+    this.config = { ...DEFAULT_WIND, ...overrides };
+    if (!Object.values(this.config).every(Number.isFinite) || this.config.speed < 0) {
+      throw new RangeError('Invalid wind configuration');
     }
-    const horizontal = vec3(c.direction.x, 0, c.direction.z);
-    if (length(horizontal) <= 1e-12) throw new RangeError('ProfileWind direction needs a horizontal component');
-    this.horizontalDirection = scale(horizontal, 1 / length(horizontal));
   }
 
-  sample(position: Vec3, time: number): Vec3 {
+  get heading(): number {
+    return this.config.heading;
+  }
+
+  sample(x: number, y: number, z: number, time: number, out: Vec3): Vec3 {
     const c = this.config;
-    const altitude = Math.max(0, position.y);
-    const height = Math.max(0.1, altitude);
-    const meanSpeed = c.baseSpeed * Math.pow(height / c.referenceHeight, c.shearExponent);
-    const veer = c.veerRadiansPerMeter * (altitude - c.referenceHeight);
-    const cosine = Math.cos(veer);
-    const sine = Math.sin(veer);
-    const d = this.horizontalDirection;
-    const veered = vec3(
-      cosine * d.x + sine * d.z,
-      0,
-      -sine * d.x + cosine * d.z,
-    );
-    const gust = c.gustPeriodSeconds > 0
-      ? 1 + c.gustAmplitude * Math.sin(2 * Math.PI * time / c.gustPeriodSeconds + c.gustPhaseRadians)
-      : 1;
-    const mean = scale(veered, meanSpeed * gust);
-    if (c.turbulenceIntensity === 0 || meanSpeed === 0) return mean;
-
-    const spatial = 1 / c.turbulenceLengthScale;
-    const temporal = time / c.turbulenceTimeScale;
-    const seed = c.turbulenceSeed | 0;
-    const turbulence = vec3(
-      valueNoise(position.x * spatial + temporal + 17.17, position.y * spatial - temporal * 0.31, position.z * spatial + 3.1, seed),
-      0.35 * valueNoise(position.x * spatial - temporal * 0.47 + 41.41, position.y * spatial + temporal + 7.7, position.z * spatial - 9.2, seed ^ 0x9e3779b9),
-      valueNoise(position.x * spatial + temporal * 0.73 - 23.23, position.y * spatial + temporal * 0.29 - 5.5, position.z * spatial + temporal + 29.29, seed ^ 0x85ebca6b),
-    );
-    return add(mean, scale(turbulence, meanSpeed * c.turbulenceIntensity));
+    const mean = c.speed * Math.pow(Math.max(0.3, y) / 10, c.shear);
+    const hx = -Math.sin(c.heading);
+    const hz = -Math.cos(c.heading);
+    // Distance travelled by the frozen field at this point. The carrying speed is a
+    // constant so that changing `speed` mid-flight does not jump to another gust.
+    const s = GUST_CARRY_SPEED * time - (x * hx + z * hz);
+    const slow = 0.7 * noise(s / 38, 0.5, c.seed) + 0.3 * noise(s / 14, 3.5, c.seed);
+    const cross = x * hz - z * hx;
+    const f1 = noise(s / 6, cross / 9 + y / 11, c.seed + 11);
+    const f2 = noise(s / 7, cross / 9 - y / 10, c.seed + 23);
+    const f3 = noise(s / 6, cross / 8 + y / 8, c.seed + 37);
+    const speed = mean * Math.max(0.1, 1 + c.gust * 1.5 * slow + c.turbulence * 1.5 * f1);
+    const angle = c.heading + c.swing * 1.5 * noise(time / 13, 9.5, c.seed + 5) + c.turbulence * 1.5 * f2;
+    out.x = -Math.sin(angle) * speed;
+    out.y = mean * c.turbulence * 0.8 * f3 * Math.min(1, y / 6);
+    out.z = -Math.cos(angle) * speed;
+    return out;
   }
 }
 
-function smooth(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
-function mix(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function hash(ix: number, iy: number, iz: number, seed: number): number {
-  let h = Math.imul(ix, 0x1f123bb5) ^ Math.imul(iy, 0x5f356495) ^
-    Math.imul(iz, 0x6c8e9cf5) ^ Math.imul(seed, 0x27d4eb2d);
+function hash(ix: number, iy: number, seed: number): number {
+  let h = Math.imul(ix, 0x1f123bb5) ^ Math.imul(iy, 0x5f356495) ^ Math.imul(seed, 0x27d4eb2d);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   h ^= h >>> 16;
   return ((h >>> 0) / 0xffffffff) * 2 - 1;
 }
 
-function valueNoise(x: number, y: number, z: number, seed: number): number {
+/** Smooth 2D value noise in [-1, 1]. */
+function noise(x: number, y: number, seed: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
-  const iz = Math.floor(z);
-  const fx = smooth(x - ix);
-  const fy = smooth(y - iy);
-  const fz = smooth(z - iz);
-
-  const x00 = mix(hash(ix, iy, iz, seed), hash(ix + 1, iy, iz, seed), fx);
-  const x10 = mix(hash(ix, iy + 1, iz, seed), hash(ix + 1, iy + 1, iz, seed), fx);
-  const x01 = mix(hash(ix, iy, iz + 1, seed), hash(ix + 1, iy, iz + 1, seed), fx);
-  const x11 = mix(hash(ix, iy + 1, iz + 1, seed), hash(ix + 1, iy + 1, iz + 1, seed), fx);
-  return mix(mix(x00, x10, fy), mix(x01, x11, fy), fz);
+  let fx = x - ix;
+  let fy = y - iy;
+  fx = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  fy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+  const a = hash(ix, iy, seed);
+  const b = hash(ix + 1, iy, seed);
+  const c = hash(ix, iy + 1, seed);
+  const d = hash(ix + 1, iy + 1, seed);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }

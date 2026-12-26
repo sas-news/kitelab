@@ -13,13 +13,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_FILES = [
-    "src/World.tsx",
-    "src/components/TelemetryPanel.tsx",
-    "src/components/WindFieldView.tsx",
-    "src/platform/controls.ts",
-    "src/platform/selftest.ts",
-]
+SOURCE_FILES = sorted(p.relative_to(ROOT) for p in (ROOT / "src").rglob("*.ts*"))
 
 
 def main() -> None:

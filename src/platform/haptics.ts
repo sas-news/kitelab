@@ -1,120 +1,51 @@
-export interface HapticPhysicsState {
-  tensionN: number
-  gustSpeed: number
-  angularSpeed: number
-  slack: boolean
-  paused: boolean
+interface PulseActuator { pulse?: (intensity: number, durationMs: number) => Promise<unknown> }
+interface RumbleActuator {
+  playEffect?: (type: 'dual-rumble', params: {
+    duration: number; startDelay: number; strongMagnitude: number; weakMagnitude: number
+  }) => Promise<unknown>
+}
+export interface HapticGamepad {
+  hapticActuators?: readonly PulseActuator[]
+  vibrationActuator?: RumbleActuator | null
 }
 
-interface HapticActuatorLike {
-  pulse?: (intensity: number, durationMs: number) => Promise<boolean>
-}
-
-interface VibrationActuatorLike {
-  effects?: readonly string[]
-  playEffect?: (
-    type: 'dual-rumble',
-    params: {
-      duration: number
-      startDelay: number
-      strongMagnitude: number
-      weakMagnitude: number
-    },
-  ) => Promise<unknown>
-}
-
-export interface HapticGamepadLike {
-  hapticActuators?: readonly HapticActuatorLike[]
-  vibrationActuator?: VibrationActuatorLike
-}
-
-export type HapticResult =
-  | 'unavailable'
-  | 'muted'
-  | 'idle'
-  | 'rate-limited'
-  | 'dual-rumble'
-  | 'legacy-pulse'
-  | 'error'
-
-const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
+const INTERVAL_MS = 80
 
 /**
- * Maps physics state to short vibration pulses. This is tactile feedback, not
- * force feedback: it cannot reproduce the actual force or impedance of a reel.
- * Standard dual-rumble is preferred; legacy pulse() is only a capability-detected
- * fallback because MDN marks it non-standard and deprecated.
+ * Turns line pull into vibration. A steady pull is a faint hum, a sudden tug
+ * is a thump, and line running over the spool ticks. A vibration motor cannot
+ * pull on the hand, so changes are exaggerated and steady force is kept quiet.
  */
-export class PhysicsHaptics {
-  private lastPulseAt = -Infinity
-  private wasSlack = false
-  private lastResult: HapticResult = 'unavailable'
+export class LineHaptics {
+  private last = -Infinity
+  private slowTension = 0
+  private lineTicks = 0
 
-  get result(): HapticResult {
-    return this.lastResult
+  /** Pure mapping, separated so that it can be tested. */
+  intensity(tension: number, lineLength: number): number {
+    const tug = Math.max(0, tension - this.slowTension)
+    this.slowTension += (tension - this.slowTension) * 0.12
+    const ticks = Math.floor(lineLength / 0.25)
+    const ticked = ticks !== this.lineTicks
+    this.lineTicks = ticks
+    if (tension < 0.5 && !ticked) return 0
+    const value = Math.min(0.22, tension * 0.006) + Math.min(0.7, tug * 0.06) + (ticked ? 0.15 : 0)
+    return Math.min(1, value)
   }
 
-  reset(): void {
-    this.lastPulseAt = -Infinity
-    this.wasSlack = false
-    this.lastResult = 'unavailable'
-  }
-
-  update(gamepad: HapticGamepadLike | null, state: HapticPhysicsState, nowMs: number): HapticResult {
-    if (state.paused) {
-      this.lastResult = 'muted'
-      return this.lastResult
+  update(gamepad: HapticGamepad | null | undefined, tension: number, lineLength: number, now: number): void {
+    if (now - this.last < INTERVAL_MS) return
+    this.last = now
+    const strength = this.intensity(tension, lineLength)
+    if (!gamepad || strength < 0.03) return
+    const pulse = gamepad.hapticActuators?.[0]
+    // Quest Browser exposes hapticActuators; call through the object to keep `this`.
+    if (typeof pulse?.pulse === 'function') {
+      void pulse.pulse(strength, INTERVAL_MS).catch(() => undefined)
+    } else if (typeof gamepad.vibrationActuator?.playEffect === 'function') {
+      void gamepad.vibrationActuator.playEffect('dual-rumble', {
+        duration: INTERVAL_MS, startDelay: 0, strongMagnitude: strength * 0.7, weakMagnitude: strength,
+      }).catch(() => undefined)
     }
-    if (!gamepad) {
-      this.lastResult = 'unavailable'
-      return this.lastResult
-    }
-
-    const slackEdge = state.slack && !this.wasSlack
-    this.wasSlack = state.slack
-    if (nowMs - this.lastPulseAt < 90) {
-      this.lastResult = 'rate-limited'
-      return this.lastResult
-    }
-
-    const tension = clamp01(state.tensionN / 30)
-    const gust = clamp01(state.gustSpeed / 8)
-    const instability = clamp01(state.angularSpeed / 6)
-    let intensity = Math.min(1, tension * 0.6 + gust * 0.25 + instability * 0.25)
-    if (state.slack) intensity *= 0.12
-    if (slackEdge) intensity = Math.max(intensity, 0.22)
-    if (intensity < 0.025) {
-      this.lastResult = 'idle'
-      return this.lastResult
-    }
-
-    const duration = slackEdge ? 55 : Math.round(65 + intensity * 65)
-    const actuator = gamepad.vibrationActuator
-    const supportsDualRumble =
-      typeof actuator?.playEffect === 'function' &&
-      (!actuator.effects || actuator.effects.includes('dual-rumble'))
-    const legacyPulse = gamepad.hapticActuators?.[0]?.pulse
-
-    try {
-      if (supportsDualRumble && actuator?.playEffect) {
-        void actuator.playEffect('dual-rumble', {
-          duration,
-          startDelay: 0,
-          strongMagnitude: intensity * 0.85,
-          weakMagnitude: intensity,
-        }).catch(() => undefined)
-        this.lastResult = 'dual-rumble'
-      } else if (legacyPulse) {
-        void legacyPulse(intensity, duration).catch(() => undefined)
-        this.lastResult = 'legacy-pulse'
-      } else {
-        this.lastResult = 'unavailable'
-        return this.lastResult
-      }
-      this.lastPulseAt = nowMs
-    } catch {
-      this.lastResult = 'error'
-    }
-    return this.lastResult
   }
 }

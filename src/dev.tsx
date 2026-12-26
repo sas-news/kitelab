@@ -22,6 +22,20 @@ const worldConfig = xriftConfig.world as {
   outputBufferType?: string
 }
 
+/**
+ * DevEnvironment's walking code (0.77.4) stops every key event on window before its own
+ * grab handler hears G, so nothing can be picked up locally on a PC. Let G through.
+ * Registered here, before DevEnvironment mounts, so that it runs first. Not in production.
+ */
+window.addEventListener('keydown', (event) => {
+  if (event.key.toLowerCase() !== 'g') return
+  event.stopPropagation = () => {}
+  event.stopImmediatePropagation = () => {}
+}, { capture: true })
+
+/** Lets tests/e2e read the flight; dev entry only. */
+const exposeRig = (rig: unknown) => { (window as unknown as { kitelab: unknown }).kitelab = rig }
+
 /** DevEnvironment supplies '/'; preserve its interaction set but honor Vite's base. */
 function DevWorld() {
   const context = useXRift()
@@ -31,7 +45,7 @@ function DevWorld() {
   }), [context])
   return (
     <XRiftContext.Provider value={value}>
-      <World />
+      <World onRig={exposeRig} />
     </XRiftContext.Provider>
   )
 }

@@ -1,0 +1,74 @@
+/** Wind, line hum and spool clicks, all made from one noise buffer (no assets). */
+export class KiteAudio {
+  private readonly wind: GainNode
+  private readonly hum: GainNode
+  private readonly humTone: BiquadFilterNode
+  private readonly noise: AudioBuffer
+  private readonly sources: AudioBufferSourceNode[] = []
+  private clicks = 0
+  private lastClick = 0
+
+  constructor(private readonly context: AudioContext, private readonly output: AudioNode) {
+    this.noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate)
+    const data = this.noise.getChannelData(0)
+    let seed = 1
+    for (let i = 0; i < data.length; i += 1) {
+      seed = (Math.imul(seed, 48271) >>> 0) % 0x7fffffff
+      data[i] = (seed / 0x7fffffff) * 2 - 1
+    }
+    this.wind = this.voice('lowpass', 420, 0.4).gain
+    const hum = this.voice('bandpass', 500, 14)
+    this.hum = hum.gain
+    this.humTone = hum.filter
+  }
+
+  update(windSpeed: number, tension: number, lineLength: number): void {
+    const now = this.context.currentTime
+    this.wind.gain.setTargetAtTime(Math.min(0.22, 0.0035 * windSpeed * windSpeed), now, 0.25)
+    this.hum.gain.setTargetAtTime(Math.min(0.5, tension * 0.012), now, 0.08)
+    this.humTone.frequency.setTargetAtTime(260 + 90 * Math.sqrt(Math.max(0, tension)), now, 0.08)
+    const clicks = Math.floor(lineLength / 0.2)
+    if (clicks !== this.clicks && now - this.lastClick > 0.045) {
+      this.lastClick = now
+      this.click(now)
+    }
+    this.clicks = clicks
+  }
+
+  dispose(): void {
+    for (const source of this.sources) { source.stop(); source.disconnect() }
+    this.wind.disconnect()
+    this.hum.disconnect()
+  }
+
+  private click(now: number): void {
+    const source = this.context.createBufferSource()
+    source.buffer = this.noise
+    const filter = this.context.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = 2600
+    filter.Q.value = 3
+    const gain = this.context.createGain()
+    gain.gain.setValueAtTime(0.25, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03)
+    source.connect(filter).connect(gain).connect(this.output)
+    source.onended = () => gain.disconnect()
+    source.start(now, (now * 7) % 2, 0.04)
+  }
+
+  private voice(type: BiquadFilterType, frequency: number, q: number) {
+    const source = this.context.createBufferSource()
+    source.buffer = this.noise
+    source.loop = true
+    const filter = this.context.createBiquadFilter()
+    filter.type = type
+    filter.frequency.value = frequency
+    filter.Q.value = q
+    const gain = this.context.createGain()
+    gain.gain.value = 0
+    source.connect(filter).connect(gain).connect(this.output)
+    source.start()
+    this.sources.push(source)
+    return { gain, filter }
+  }
+}

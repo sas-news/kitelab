@@ -1,0 +1,168 @@
+import { Text, useFBO } from '@react-three/drei'
+import { useFrame } from '@react-three/fiber'
+import { useXRift } from '@xrift/world-components'
+import { Suspense, useMemo, useRef, useState } from 'react'
+import {
+  type Group, MathUtils, Matrix4, type Mesh, PerspectiveCamera, Quaternion, Vector3,
+} from 'three'
+import { FONT_PATH } from '../constants'
+import { hintFor } from '../hints'
+import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
+import { REEL_TIP, type Rig } from '../rig'
+import { ReelModel } from './ReelModel'
+import { StatusPanel } from './StatusPanel'
+
+const FORWARD = new Vector3(0, 0, -1)
+/** The kite counts as visible while it is this far inside the screen edge (NDC). */
+const SHOW_AT = 0.97
+const HIDE_AT = 0.82
+
+/**
+ * Flat-screen first person only (VR players just look up):
+ * - the reel, held low in the corner instead of over the crosshair;
+ * - a telescope window that always shows the kite while it is off screen, so a
+ *   phone player can walk with one thumb and still watch it fly.
+ *
+ * It is ordinary 3D geometry parented to the view, as XRift worlds may not use DOM.
+ */
+export function FlatHud({ rig }: { rig: Rig }) {
+  const { baseUrl } = useXRift()
+  const hud = useRef<Group>(null)
+  const reel = useRef<Group>(null)
+  const scope = useRef<Group>(null)
+  const arrow = useRef<Mesh>(null)
+  const status = useRef<Group>(null)
+  const hintGroup = useRef<Group>(null)
+  const [hint, setHint] = useState('')
+  const target = useFBO(384, 384, { samples: 4, depthBuffer: true })
+  const t = useMemo(() => ({
+    lens: new PerspectiveCamera(10, 1, 1, 1500),
+    inverse: new Matrix4(), eye: new Vector3(), kite: new Vector3(), view: new Vector3(), ndc: new Vector3(),
+    dir: new Vector3(), aim: new Quaternion(), frame: 0, open: 0, wanted: false, pulled: 0,
+  }), [])
+
+  useFrame((state, delta) => {
+    const group = hud.current
+    if (!group || !rig.root) return
+    group.visible = rig.viewModel
+    if (!rig.viewModel) { t.open = 0; return }
+    const camera = state.camera as PerspectiveCamera
+    camera.updateWorldMatrix(true, false)
+    rig.root.updateWorldMatrix(true, false)
+    group.matrix.copy(t.inverse.copy(rig.root.matrixWorld).invert()).multiply(camera.matrixWorld)
+    group.matrixWorldNeedsUpdate = true
+
+    // Screen half extents at one metre; everything below is laid out in these.
+    const halfH = Math.tan(MathUtils.degToRad(camera.fov / 2))
+    const halfW = halfH * camera.aspect
+    const unit = Math.min(halfH, halfW * 1.25)
+
+    const p = rig.render.position
+    t.kite.set(p.x, p.y, p.z)
+    rig.root.localToWorld(t.kite)
+    t.eye.setFromMatrixPosition(camera.matrixWorld)
+    t.view.copy(t.kite).applyMatrix4(camera.matrixWorldInverse.copy(camera.matrixWorld).invert())
+    t.ndc.copy(t.view).applyMatrix4(camera.projectionMatrix)
+    const edge = t.view.z > -0.1 ? 9 : Math.max(Math.abs(t.ndc.x), Math.abs(t.ndc.y))
+    t.wanted = t.wanted ? edge > HIDE_AT : edge > SHOW_AT
+    t.open += ((t.wanted ? 1 : 0) - t.open) * (1 - Math.exp(-delta * 12))
+
+    if (reel.current) {
+      const n = rig.render.nodes
+      t.dir.set(n[3]!, n[4]!, n[5]!)
+      rig.root.localToWorld(t.dir).applyMatrix4(camera.matrixWorldInverse).sub(reel.current.position)
+      // Point down the line, but never back into the player's face.
+      t.dir.z = Math.min(t.dir.z, -0.6 * Math.hypot(t.dir.x, t.dir.y) - 0.01)
+      t.aim.setFromUnitVectors(FORWARD, t.dir.normalize())
+      reel.current.quaternion.slerp(t.aim, 1 - Math.exp(-delta * 10))
+      t.pulled += ((rig.session.reel === 'in' ? 1 : 0) - t.pulled) * (1 - Math.exp(-delta * 9))
+      const size = MathUtils.clamp(halfW / 0.8, 0.45, 0.8)
+      reel.current.scale.setScalar(size)
+      reel.current.position.set(halfW * 0.34, -halfH * 0.46 - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
+      t.dir.copy(REEL_TIP).multiplyScalar(size).applyQuaternion(reel.current.quaternion).add(reel.current.position)
+      rig.tip.copy(t.dir.applyMatrix4(group.matrix))
+    }
+
+    // Upright phone: top centre, clear of both thumbs. Wide screen: top left, clear of the crosshair.
+    const wide = camera.aspect > 1
+    const radius = Math.min(halfW * 0.42, halfH * (wide ? 0.25 : 0.27))
+    const scopeY = halfH * (wide ? 0.9 : 0.84) - radius
+    const scopeX = wide ? radius * 1.4 - halfW : 0
+    if (scope.current) {
+      scope.current.visible = t.open > 0.02
+      scope.current.position.set(scopeX, scopeY, -1)
+      scope.current.scale.setScalar(radius * t.open)
+    }
+    if (arrow.current) {
+      // Which way to look to find it. Behind the player, point to the shorter side.
+      const angle = t.view.z > 0
+        ? (t.view.x >= 0 ? 0 : Math.PI)
+        : Math.atan2(t.view.y, t.view.x)
+      arrow.current.position.set(Math.cos(angle) * 1.2, Math.sin(angle) * 1.2, 0)
+      arrow.current.rotation.z = angle - Math.PI / 2
+    }
+    const statusSize = wide ? radius * 2 : unit * 0.72
+    status.current?.position.set(scopeX, scopeY - radius - (wide ? statusSize * 0.24 : unit * 0.2), -1)
+    status.current?.scale.setScalar(statusSize)
+    const next = hintFor(rig.session, CONTROL_WORDS[detectFlatDevice()])
+    // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
+    hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : scopeY - radius - unit * 0.4, -1)
+    hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))
+    if (next !== hint) setHint(next)
+
+    // Every other frame is plenty for a small window.
+    t.frame += 1
+    if (t.open > 0.02 && t.frame % 2 === 0) {
+      const distance = t.eye.distanceTo(t.kite)
+      t.lens.position.copy(t.eye)
+      t.lens.fov = MathUtils.clamp(MathUtils.radToDeg(2 * Math.atan(1.8 / Math.max(1, distance))), 4, 60)
+      t.lens.updateProjectionMatrix()
+      t.lens.lookAt(t.kite)
+      const { gl, scene } = state
+      const previous = gl.getRenderTarget()
+      const shadows = gl.shadowMap.autoUpdate
+      group.visible = false
+      gl.shadowMap.autoUpdate = false
+      gl.setRenderTarget(target)
+      gl.clear()
+      gl.render(scene, t.lens)
+      gl.setRenderTarget(previous)
+      gl.shadowMap.autoUpdate = shadows
+      group.visible = true
+    }
+  })
+
+  const flat = { depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false }
+  return (
+    <group ref={hud} matrixAutoUpdate={false} visible={false}>
+      <group ref={reel}><ReelModel rig={rig} /></group>
+      <group ref={scope}>
+        <mesh renderOrder={1000}>
+          <circleGeometry args={[1.05, 48]} />
+          <meshBasicMaterial color="#fdf8ec" {...flat} />
+        </mesh>
+        <mesh renderOrder={1001}>
+          <circleGeometry args={[1, 48]} />
+          <meshBasicMaterial map={target.texture} {...flat} />
+        </mesh>
+        <mesh ref={arrow} renderOrder={1001}>
+          <circleGeometry args={[0.13, 3, Math.PI / 2]} />
+          <meshBasicMaterial color="#f7b733" {...flat} />
+        </mesh>
+      </group>
+      {/* Only text waits for the font; suspending the whole HUD would mount it after Simulate. */}
+      <group ref={status}><Suspense fallback={null}><StatusPanel rig={rig} overlay /></Suspense></group>
+      <group ref={hintGroup}><Suspense fallback={null}>
+        <mesh renderOrder={1001} visible={hint !== ''}>
+          <planeGeometry args={[hint.length + 1.2, 1.9]} />
+          <meshBasicMaterial color="#22313a" opacity={0.55} {...flat} />
+        </mesh>
+        <Text
+          font={`${baseUrl}${FONT_PATH}`} fontSize={1} color="#ffe49a" outlineColor="#22313a" outlineWidth="9%"
+          anchorX="center" anchorY="middle" renderOrder={1002}
+          material-depthTest={false} material-fog={false} material-toneMapped={false}
+        >{hint}</Text>
+      </Suspense></group>
+    </group>
+  )
+}

@@ -2,7 +2,7 @@
   "name": "@kitelab/kpe",
   "version": "0.1.0",
   "private": true,
-  "description": "XRift-independent deterministic kite physics engine",
+  "description": "Renderer-independent single-line kite physics and flight session",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -10,12 +10,10 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "benchmark": "tsx src/benchmark.ts"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "tsx": "^4.20.0",
     "typescript": "^5.6.2",
     "vitest": "^4.0.0"
   }

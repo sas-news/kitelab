@@ -1,0 +1,268 @@
+import { useFrame } from '@react-three/fiber'
+import { RigidBody } from '@react-three/rapier'
+import { useEffect, useMemo, useRef } from 'react'
+import {
+  BackSide, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
+  Float32BufferAttribute, type Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
+  MeshLambertMaterial, Quaternion, SphereGeometry, Vector3,
+} from 'three'
+import { COLORS } from '../constants'
+import type { Rig } from '../rig'
+
+function random(seed: number): () => number {
+  let state = seed
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const UP = new Vector3(0, 1, 0)
+
+/** Static instanced props share one helper: `place` fills position, scale and turn. */
+function scatter(
+  geometry: BufferGeometry, material: Material, count: number,
+  place: (i: number, position: Vector3, scale: Vector3) => number,
+): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, count)
+  const m = new Matrix4(), p = new Vector3(), s = new Vector3(), q = new Quaternion()
+  for (let i = 0; i < count; i += 1) {
+    s.set(1, 1, 1)
+    q.setFromAxisAngle(UP, place(i, p, s))
+    mesh.setMatrixAt(i, m.compose(p, q, s))
+  }
+  mesh.frustumCulled = false
+  return mesh
+}
+
+function createSky(): BufferGeometry {
+  const geometry = new SphereGeometry(950, 24, 16)
+  const top = new Color(COLORS.skyTop), low = new Color(COLORS.horizon), c = new Color()
+  const position = geometry.getAttribute('position')
+  const colors: number[] = []
+  for (let i = 0; i < position.count; i += 1) {
+    const h = Math.max(0, position.getY(i) / 950)
+    c.lerpColors(low, top, Math.pow(h, 0.55))
+    colors.push(c.r, c.g, c.b)
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  return geometry
+}
+
+function createMeadow(): BufferGeometry {
+  const next = random(3)
+  // A grid that widens outward: soft patches near the player, few triangles far away.
+  const cells = 56
+  const positions: number[] = [], colors: number[] = [], index: number[] = []
+  const a = new Color('#6fa24a'), b = new Color('#8fbb5a'), c = new Color()
+  const at = (i: number) => { const u = i / cells * 2 - 1; return Math.sign(u) * (30 * Math.abs(u) + 820 * Math.abs(u) ** 5) }
+  const row = cells + 1
+  for (let i = 0; i < row; i += 1) {
+    for (let k = 0; k < row; k += 1) {
+      positions.push(at(k), 0, at(i))
+      c.lerpColors(a, b, next())
+      colors.push(c.r, c.g, c.b)
+      if (i < cells && k < cells) {
+        const p = i * row + k
+        index.push(p, p + row, p + 1, p + 1, p + row, p + row + 1)
+      }
+    }
+  }
+  const meadow = new BufferGeometry()
+  meadow.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  meadow.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  meadow.setIndex(index)
+  meadow.computeVertexNormals()
+  return meadow
+}
+
+/** Five leaning blades, dark at the root and lit at the tip. */
+function createTuft(): BufferGeometry {
+  const positions: number[] = [], colors: number[] = []
+  const root = new Color('#6d9c46'), tip = new Color('#a9cf6b')
+  for (let i = 0; i < 5; i += 1) {
+    const angle = i * 1.257, x = Math.cos(angle), z = Math.sin(angle), h = 0.13 + (i % 3) * 0.045
+    positions.push(x * 0.03 - z * 0.012, 0, z * 0.03 + x * 0.012, x * 0.03 + z * 0.012, 0, z * 0.03 - x * 0.012, x * 0.1, h, z * 0.1)
+    colors.push(root.r, root.g, root.b, root.r, root.g, root.b, tip.r, tip.g, tip.b)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  return geometry
+}
+
+function createProps(): InstancedMesh[] {
+  const next = random(11)
+  const ring = (min: number, max: number, p: Vector3) => {
+    const angle = next() * Math.PI * 2
+    const r = Math.sqrt(min * min + next() * (max * max - min * min))
+    p.set(Math.cos(angle) * r, 0, Math.sin(angle) * r)
+  }
+  const grass = scatter(createTuft(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), 2000, (_, p, s) => {
+    ring(1.2, 38, p)
+    s.setScalar(0.6 + next() * 0.9)
+    return next() * 6.28
+  })
+  const flowers = scatter(new IcosahedronGeometry(0.045, 0), new MeshLambertMaterial({ color: '#fff3c4' }), 160, (_, p) => {
+    ring(3, 34, p)
+    p.y = 0.2
+    return 0
+  })
+  const spots = Array.from({ length: 80 }, () => {
+    const p = new Vector3()
+    ring(135, 260, p)
+    return { p, size: 5 + next() * 6 }
+  })
+  const trunks = scatter(new CylinderGeometry(0.05, 0.07, 0.5, 5).translate(0, 0.25, 0), new MeshLambertMaterial({ color: '#6b4d33' }), 80, (i, p, s) => {
+    p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return 0
+  })
+  const crowns = scatter(new IcosahedronGeometry(0.42, 1).translate(0, 0.72, 0), new MeshLambertMaterial({ color: '#3f7440', flatShading: true }), 80, (i, p, s) => {
+    p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return i
+  })
+  const hills = scatter(new SphereGeometry(1, 20, 8), new MeshLambertMaterial({ color: '#7fa88a' }), 16, (i, p, s) => {
+    const angle = i / 16 * Math.PI * 2 + next() * 0.3
+    p.set(Math.cos(angle) * 520, -12, Math.sin(angle) * 520)
+    s.set(110 + next() * 80, 40 + next() * 50, 110 + next() * 80)
+    return 0
+  })
+  return [grass, flowers, trunks, crowns, hills]
+}
+
+function createClouds(): InstancedMesh {
+  const next = random(29)
+  const centre = new Vector3()
+  return scatter(new IcosahedronGeometry(1, 2), new MeshBasicMaterial({ color: '#ffffff', fog: false, transparent: true, opacity: 0.88 }), 75, (i, p, s) => {
+    if (i % 5 === 0) centre.set((next() - 0.5) * 1100, 120 + next() * 90, (next() - 0.5) * 1100)
+    p.copy(centre)
+    p.x += (i % 5 - 2) * 15
+    p.y += next() * 6
+    p.z += (next() - 0.5) * 16
+    const size = 16 - Math.abs(i % 5 - 2) * 4
+    s.set(size, size * 0.5, size * 0.8)
+    return 0
+  })
+}
+
+export function Scenery({ rig }: { rig: Rig }) {
+  const clouds = useRef<Group>(null)
+  const objects = useMemo(() => ({
+    sky: createSky(), meadow: createMeadow(), props: createProps(), clouds: createClouds(),
+  }), [])
+  useEffect(() => () => {
+    objects.sky.dispose()
+    objects.meadow.dispose()
+    for (const mesh of [...objects.props, objects.clouds]) {
+      mesh.geometry.dispose()
+      ;(mesh.material as Material).dispose()
+      mesh.dispose()
+    }
+  }, [objects])
+
+  useFrame(() => {
+    // Clouds ride the same wind; wrap long before they run out.
+    if (clouds.current) clouds.current.position.z = 200 - (rig.session.sim.time * 2.5) % 400
+  })
+
+  return (
+    <>
+      <fog attach="fog" args={[COLORS.horizon, 120, 780]} />
+      <hemisphereLight args={['#dcefff', '#87a35f', 1.7]} />
+      <directionalLight position={[60, 90, 50]} intensity={1.9} color="#fff3dc" />
+      <mesh geometry={objects.sky} renderOrder={-10}>
+        <meshBasicMaterial vertexColors side={BackSide} fog={false} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <RigidBody type="fixed" colliders="cuboid" friction={0.8}>
+        <mesh position={[0, -0.55, 0]}>
+          <boxGeometry args={[600, 1, 600]} />
+          <meshLambertMaterial color="#6fa24a" />
+        </mesh>
+      </RigidBody>
+      <mesh geometry={objects.meadow}><meshLambertMaterial vertexColors /></mesh>
+      {objects.props.map((mesh, i) => <primitive key={i} object={mesh} />)}
+      <group ref={clouds}><primitive object={objects.clouds} /></group>
+      <WindStreaks rig={rig} />
+      <Windsock rig={rig} />
+    </>
+  )
+}
+
+const STREAKS = 48
+
+/** Bits of fluff carried by the simulated wind: gusts and lulls can be seen arriving. */
+function WindStreaks({ rig }: { rig: Rig }) {
+  const state = useMemo(() => {
+    const next = random(5)
+    const mesh = new InstancedMesh(
+      new CylinderGeometry(0.008, 0.008, 1, 4, 1, true),
+      new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false }), STREAKS)
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    mesh.frustumCulled = false
+    return {
+      mesh, next,
+      points: Array.from({ length: STREAKS }, () => new Vector3((next() - 0.5) * 36, 0.4 + next() * 14, 10 - next() * 46)),
+      air: { x: 0, y: 0, z: 0 }, dir: new Vector3(), q: new Quaternion(), s: new Vector3(), m: new Matrix4(),
+    }
+  }, [])
+  useEffect(() => () => { state.mesh.geometry.dispose(); (state.mesh.material as Material).dispose(); state.mesh.dispose() }, [state])
+  useFrame((_, delta) => {
+    const { mesh, next, points, air, dir, q, s, m } = state
+    const { tip } = rig
+    points.forEach((p, i) => {
+      rig.wind.sample(p.x, p.y, p.z, rig.session.sim.time, air)
+      dir.set(air.x, air.y, air.z)
+      const speed = dir.length()
+      p.addScaledVector(dir, Math.min(delta, 0.1))
+      if (p.z < tip.z - 38 || Math.abs(p.x - tip.x) > 20 || p.z > tip.z + 14) {
+        p.set(tip.x + (next() - 0.5) * 36, 0.4 + next() * 14, tip.z + 8 + next() * 5)
+      }
+      q.setFromUnitVectors(UP, dir.multiplyScalar(1 / Math.max(speed, 1e-6)))
+      // One right in front of the eyes would look like a pole.
+      const near = Math.min(1, Math.max(0, (p.distanceTo(tip) - 3) / 3))
+      mesh.setMatrixAt(i, m.compose(p, q, s.set(near, near * speed * speed / 75, near)))
+    })
+    mesh.instanceMatrix.needsUpdate = true
+  })
+  return <primitive object={state.mesh} />
+}
+
+const SOCK_PARTS = 5
+
+function Windsock({ rig }: { rig: Rig }) {
+  const joints = useRef<(Group | null)[]>([])
+  const yaw = useRef<Group>(null)
+  const air = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
+  useFrame((_, delta) => {
+    const time = rig.session.sim.time
+    rig.wind.sample(4, 4, -4, time, air)
+    const speed = Math.hypot(air.x, air.z)
+    const ease = 1 - Math.exp(-delta * 4)
+    if (yaw.current) yaw.current.rotation.y += (Math.atan2(-air.x, -air.z) - yaw.current.rotation.y) * ease
+    // Hangs in still air, straight out by about 8 m/s.
+    const droop = Math.max(0, 1 - speed / 8)
+    joints.current.forEach((joint, i) => {
+      if (!joint) return
+      const bend = -droop * 0.42 + Math.sin(time * 7 - i) * 0.05
+      joint.rotation.x += (bend - joint.rotation.x) * ease
+    })
+  })
+  const part = (i: number): React.ReactNode => i >= SOCK_PARTS ? null : (
+    <group ref={(node) => { joints.current[i] = node }} position={[0, 0, i === 0 ? 0 : -0.32]}>
+      <mesh position={[0, 0, -0.16]} rotation={[-Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.2 - (i + 1) * 0.022, 0.2 - i * 0.022, 0.32, 12, 1, true]} />
+        <meshLambertMaterial color={i % 2 ? '#ffffff' : COLORS.red} side={DoubleSide} />
+      </mesh>
+      {part(i + 1)}
+    </group>
+  )
+  return (
+    <group position={[4, 0, -4]}>
+      <mesh position={[0, 2, 0]}>
+        <cylinderGeometry args={[0.03, 0.04, 4, 8]} />
+        <meshLambertMaterial color="#e8edf0" />
+      </mesh>
+      <group ref={yaw} position={[0, 3.95, 0]}>{part(0)}</group>
+    </group>
+  )
+}
