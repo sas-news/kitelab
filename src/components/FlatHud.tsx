@@ -101,10 +101,15 @@ export function FlatHud({ rig }: { rig: Rig }) {
       rig.tip.copy(t.dir.applyMatrix4(group.matrix))
     }
 
-    // Upright phone: top centre, clear of both thumbs. Wide screen: top left, clear of the crosshair.
+    // The figures are always there, so they take the edge; the window, there only while the
+    // kite is out of view, comes below them. Upright phone: centred, clear of both thumbs.
+    // Wide screen: top left, clear of the crosshair.
     const wide = camera.aspect > 1
     const radius = Math.min(halfW * 0.42, halfH * (wide ? 0.25 : 0.27))
-    const scopeY = halfH * (wide ? 0.9 : 0.84) - radius
+    const statusSize = wide ? radius * 2.3 : unit * 0.72
+    // Below the platform's own buttons on a phone.
+    const statusY = halfH * (wide ? 0.95 : 0.83) - statusSize * 0.12
+    const scopeY = statusY - statusSize * 0.17 - radius * 1.32
     const scopeX = wide ? radius * 1.4 - halfW : 0
     if (scope.current) {
       scope.current.visible = t.open > 0.02
@@ -119,15 +124,14 @@ export function FlatHud({ rig }: { rig: Rig }) {
       arrow.current.position.set(Math.cos(angle) * 1.2, Math.sin(angle) * 1.2, 0)
       arrow.current.rotation.z = angle - Math.PI / 2
     }
-    const statusSize = wide ? radius * 2.3 : unit * 0.72
-    status.current?.position.set(scopeX, scopeY - radius - (wide ? statusSize * 0.24 : unit * 0.2), -1)
+    status.current?.position.set(scopeX, statusY, -1)
     status.current?.scale.setScalar(statusSize)
     if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
     const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
     const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : held
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
-    hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : scopeY - radius - unit * 0.4, -1)
+    hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))
     if (next !== hint) setHint(next)
 

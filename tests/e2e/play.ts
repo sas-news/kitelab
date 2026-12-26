@@ -220,7 +220,12 @@ await fairWeather()
 const tap = async () => {
   // Down and up in one go: at a few frames a second, two round trips would be a long press.
   if (device === 'desktop') await page.mouse.click(400, 230)
-  else { await press(); await release() }
+  else {
+    await press()
+    // Controllers are polled once a frame: let the pull be seen before it ends.
+    if (device === 'vr') await page.waitForFunction('window.kitelab.session.pressed', undefined, { timeout: 5000 }).catch(() => undefined)
+    await release()
+  }
 }
 await sim(3)
 await tap()
