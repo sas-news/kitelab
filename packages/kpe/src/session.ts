@@ -216,6 +216,11 @@ export class FlightSession {
     return true;
   }
 
+  /** The hand on the line has gone this far from the reel, which gives more line if it must. */
+  drawOff(distance: number): void {
+    if (this.pinned > 0) this.pinned = Math.max(this.pinned, Math.min(distance, this.sim.line.maxLength - this.sim.lineLength));
+  }
+
   unpinch(): void {
     this.sim.lineLength += this.pinned;
     this.pinned = 0;
@@ -228,8 +233,10 @@ export class FlightSession {
   /** The player has the kite itself in hand. Call every frame; end with `throwKite`. */
   carryKite(position: Readonly<Vec3>, turn: Readonly<Quat>): void {
     if (!Number.isFinite(position.x + position.y + position.z + turn.x + turn.y + turn.z + turn.w)) return;
-    Object.assign(this.carriedAt, position);
-    Object.assign(this.carriedTurn, turn);
+    // Field by field: three's quaternions keep theirs behind getters, which Object.assign skips.
+    const at = this.carriedAt, to = this.carriedTurn;
+    at.x = position.x; at.y = position.y; at.z = position.z;
+    to.x = turn.x; to.y = turn.y; to.z = turn.z; to.w = turn.w;
     if (this.phase !== 'carried') {
       Object.assign(this.lastCarried, position);
       this.swing.x = 0; this.swing.y = 0; this.swing.z = 0;

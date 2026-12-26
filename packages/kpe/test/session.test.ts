@@ -182,6 +182,38 @@ describe('FlightSession', () => {
     expect(s.height).toBeGreaterThan(4);
   });
 
+  it('walking off with the line draws it from the reel', () => {
+    const s = make();
+    s.take();
+    run(s, 40);
+    const line = s.lineOut;
+    s.pinch(0.8);
+    s.drawOff(0.5);
+    expect(s.lineOut).toBeCloseTo(line, 6);
+    s.drawOff(3);
+    expect(s.lineOut).toBeCloseTo(line + 2.2, 6);
+    s.drawOff(1e6);
+    expect(s.lineOut).toBeLessThanOrEqual(s.sim.line.maxLength + 1e-6);
+  });
+
+  it('a kite thrown any way up stays sane, and flies from a rough hold', () => {
+    // Leaning back 0.6 as a hand would hold it, then turned or tipped; the last is back to front.
+    const flies = [[0, 0], [1, 0], [0, 0.8], [0, -0.8], [Math.PI, 0]].map(([yaw, roll]) => {
+      const s = make();
+      s.assist = false;
+      const [sy, cy, sx, cx, sz, cz] = [yaw! / 2, 0.3, roll! / 2].flatMap((a) => [Math.sin(a), Math.cos(a)]) as [number, number, number, number, number, number];
+      // yaw · lean · roll
+      const a = { x: cy * sx, y: sy * cx, z: -sy * sx, w: cy * cx };
+      const turn = { x: a.x * cz + a.y * sz, y: a.y * cz - a.x * sz, z: a.z * cz + a.w * sz, w: a.w * cz - a.z * sz };
+      for (let i = 0; i < 40; i += 1) { s.carryKite({ x: 0, y: 2, z: -12 }, turn); s.update(1 / 60); }
+      s.throwKite();
+      run(s, 15);
+      expect(Number.isFinite(s.height + s.sim.tension)).toBe(true);
+      return s.phase === 'flying' && s.height > 3;
+    });
+    expect(flies.slice(0, 4)).toEqual([true, true, true, true]);
+  });
+
   it('pressing gently winds slowly', () => {
     const wound = (pace: number) => {
       const s = make();

@@ -6,14 +6,14 @@ import { type Group, Matrix4, Quaternion, Vector3 } from 'three'
 import type { Rig } from '../rig'
 
 type Transform = GrabbableProps['transform']
-const UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0)
-/** The hand points at the flyer and has the kite by the spine, nose up and leaning into the wind. */
-const IN_HAND = new Quaternion().setFromAxisAngle(UP, Math.PI).multiply(new Quaternion().setFromAxisAngle(RIGHT, 0.35))
+/** Within an arm's length the kite stays where it was taken; from afar it comes to the hand. */
+const ARM = 0.7
 /** A flying kite may be caught, but only when it is really within reach. */
 const CATCH = 2.5
 
 /**
  * Lets the player take the kite itself: carry it downwind, let go, and it flies.
+ * It keeps the attitude it was taken in and turns with the hand from there, any way up.
  * Only an invisible target lives here; the kite is drawn from the simulation as ever.
  */
 export function KiteGrab({ rig }: { rig: Rig }) {
@@ -24,7 +24,9 @@ export function KiteGrab({ rig }: { rig: Rig }) {
   const [near, setNear] = useState(true)
   const t = useMemo(() => ({
     since: 0, m: new Matrix4(), root: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), one: new Vector3(1, 1, 1),
-    turn: new Quaternion(), side: new Vector3(), hold: new Vector3(),
+    turn: new Quaternion(), hold: new Vector3(),
+    /** The kite seen from the hand, settled when it is taken. */
+    frames: 0, grip: new Quaternion(), offset: new Vector3(), taken: new Quaternion(),
   }), [])
   const k = KITES[rig.kite]
   const span = Math.max(...k.wings.map((w) => w.x[1])) * 1.6, tall = (k.noseY - k.tailY) * 0.8
@@ -35,23 +37,29 @@ export function KiteGrab({ rig }: { rig: Rig }) {
     rig.root.updateWorldMatrix(true, false)
     t.root.copy(rig.root.matrixWorld).invert()
     if (rig.carrying) {
-      if (!rig.inVR && getViewpoint() === 'first-person') {
-        // At arm's length to the right, so that the way ahead stays in view.
-        camera.updateWorldMatrix(true, false)
-        t.m.multiplyMatrices(t.root, camera.matrixWorld).decompose(t.p, t.q, t.s)
-        t.side.set(0, 0, -1).applyQuaternion(t.q)
-        t.turn.setFromAxisAngle(UP, Math.atan2(-t.side.x, -t.side.z))
-        t.p.add(t.side.set(0.62, -0.12, -1.05).applyQuaternion(t.turn))
-      } else {
-        holder.updateWorldMatrix(true, false)
-        t.m.multiplyMatrices(t.root, holder.matrixWorld).decompose(t.p, t.turn, t.s)
+      const { position: at, quaternion: q } = rig.render
+      const flat = !rig.inVR && getViewpoint() === 'first-person'
+      const hand = flat ? camera : holder
+      hand.updateWorldMatrix(true, false)
+      t.m.multiplyMatrices(t.root, hand.matrixWorld).decompose(t.p, t.turn, t.s)
+      // Held up to the right, out of the slow air above the grass and clear of the way ahead.
+      if (flat) t.p.add(t.hold.set(0.66, 0.22, -1.05).applyQuaternion(t.turn))
+      // The platform needs a frame or two to bring its own pose to the hand.
+      t.frames += 1
+      if (t.frames < 3) return
+      if (t.frames === 3) {
+        t.q.copy(t.turn).invert()
+        t.grip.set(q.x, q.y, q.z, q.w).premultiply(t.q)
+        t.offset.set(at.x, at.y, at.z).sub(t.p)
+        if (flat || t.offset.length() > ARM) t.offset.set(0, (k.noseY + k.tailY) * -0.5, 0.02).applyQuaternion(t.taken.set(q.x, q.y, q.z, q.w))
+        t.offset.applyQuaternion(t.q)
       }
-      t.q.copy(t.turn).multiply(IN_HAND)
-      // The palm is behind the sail, on the spine.
-      t.p.add(t.hold.set(0, (k.noseY + k.tailY) * -0.5, 0.02).applyQuaternion(t.q))
+      t.q.copy(t.turn).multiply(t.grip)
+      t.p.add(t.hold.copy(t.offset).applyQuaternion(t.turn))
       session.carryKite(t.p, t.q)
       return
     }
+    t.frames = 0
     const { position: p, quaternion: q } = rig.render
     // Follow the kite, wherever the platform has our own origin.
     holder.updateWorldMatrix(true, false)
@@ -63,7 +71,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
     if (t.since < 0.25) return
     t.since = 0
     const eye = rig.root.worldToLocal(camera.getWorldPosition(t.hold))
-    const reachable = session.phase !== 'lost' && (session.phase !== 'flying' || eye.distanceTo(t.p) < CATCH)
+    const reachable = session.phase !== 'lost' && !rig.busy && (session.phase !== 'flying' || eye.distanceTo(t.p) < CATCH)
     if (reachable !== near) setNear(reachable)
     // The platform measures the distance to our origin: keep it at the kite.
     if (reachable && Math.hypot(home.position.x - p.x, home.position.y - p.y, home.position.z - p.z) > 0.3) {

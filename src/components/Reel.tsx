@@ -27,6 +27,8 @@ export function Reel({ rig }: { rig: Rig }) {
   const { session } = rig
   const [waiting, setWaiting] = useState(session.assist)
   const [loose, setLoose] = useState(true)
+  const [windable, setWindable] = useState(false)
+  const [free, setFree] = useState(true)
 
   const onMove = useCallback((next: { position: { x: number; z: number } }) => {
     const { x, z } = next.position
@@ -37,6 +39,7 @@ export function Reel({ rig }: { rig: Rig }) {
   }, [])
   // `enabled` only hides the prompt in the preview, so the rule is repeated here.
   const launch = useCallback(() => { if (session.assist && !rig.held) session.launch() }, [rig, session])
+  const wind = useCallback(() => { if (!rig.held) session.windIn(session.reel !== 'in') }, [rig, session])
   const handlers = useMemo(() => ({
     onGrab: ({ isMine }: { isMine: boolean }) => {
       if (!isMine) return
@@ -62,6 +65,9 @@ export function Reel({ rig }: { rig: Rig }) {
   useFrame(() => {
     const idle = session.phase === 'ready' && !rig.held && session.assist
     if (idle !== waiting) setWaiting(idle)
+    const turns = session.phase === 'flying' && !rig.held
+    if (turns !== windable) setWindable(turns)
+    if (free === rig.busy) setFree(!rig.busy)
     if (loose === rig.held) setLoose(!rig.held)
     if (body.current) body.current.visible = !rig.viewModel
     if (pole.current) pole.current.visible = !rig.held
@@ -69,7 +75,7 @@ export function Reel({ rig }: { rig: Rig }) {
   })
 
   return (
-    <Grabbable id="kitelab-reel" transform={transform} onMove={onMove} sync={false} {...handlers}>
+    <Grabbable id="kitelab-reel" transform={transform} onMove={onMove} sync={false} enabled={free} {...handlers}>
       <group ref={(node) => { rig.reel = node }}>
         <group ref={body}>
           <ReelModel view={rig} />
@@ -82,8 +88,12 @@ export function Reel({ rig }: { rig: Rig }) {
         {/* Generous invisible target, down to the ground: a VR controller held naturally
             points several degrees off to its side, and phones have no crosshair to aim. A plain
             click launches too, for anyone who has not found the grab control yet. */}
-        <Interactable id="kitelab-reel-launch" onInteract={launch} interactionText="凧を揚げる" enabled={waiting}>
-          <mesh position={[0, -0.4, 0]}>
+        <Interactable
+          id="kitelab-reel-launch" onInteract={windable ? wind : launch} enabled={waiting || windable}
+          interactionText={windable ? '糸を巻く／止める' : '凧を揚げる'}
+        >
+          {/* Slimmer once the kite is up, so that the line beside it can be aimed at. */}
+          <mesh position={[0, -0.4, 0]} scale={[windable ? 0.5 : 1, 1, windable ? 0.5 : 1]}>
             <capsuleGeometry args={[0.5, 0.9, 4, 12]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
           </mesh>

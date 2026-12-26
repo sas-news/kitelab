@@ -13,7 +13,10 @@ const SLIP = 0.45
 
 export type Grip = 'crank' | 'line' | null
 
-/** What the hand that does not hold the reel is doing: turning the crank, or pulling the line. */
+/**
+ * What a hand without the reel is doing: turning the crank, or pulling the line. While the
+ * reel stands on its pole both hands are free, and each has one of these.
+ */
 export class OffHand {
   mode: Grip = null
   /** Within reach but not taken: shown to the player. */
@@ -22,6 +25,8 @@ export class OffHand {
   readonly spot = new Vector3()
   /** Turned since the last click, radians; for the ticking felt in the hand. */
   turned = 0
+  /** This hand is about to work the reel, so gripping must not pick the reel up. */
+  claims = false
   private wasGrip = false
   private angle = 0
   private along = 0
@@ -31,12 +36,13 @@ export class OffHand {
   private readonly b = new Vector3()
 
   /** Before the session update. `hand` is null when there is no free hand. */
-  update(rig: Rig, hand: Hand | null): void {
+  update(rig: Rig, hand: Hand | null, fellow: OffHand): void {
     const { session } = rig
-    const active = hand?.tracked && rig.held && rig.reel && rig.root
-    if (!active) { this.end(rig); this.near = null; this.wasGrip = false; return }
-    const pressed = hand.grip && !this.wasGrip
-    this.wasGrip = hand.grip
+    const active = hand?.tracked && rig.reel && rig.root
+    // A fist closed on something else must open before it can take hold here.
+    const pressed = Boolean(hand?.grip) && !this.wasGrip
+    this.wasGrip = !hand || hand.grip
+    if (!active) { this.end(rig); this.near = null; this.claims = false; return }
     if (this.mode && !hand.grip) this.end(rig)
     if (this.mode === 'line' && !session.pinching) this.mode = null
 
@@ -59,17 +65,21 @@ export class OffHand {
     }
     if (this.mode === 'line') {
       rig.root!.worldToLocal(rig.start.copy(hand.position))
+      if (!rig.held) session.drawOff(rig.start.distanceTo(rig.tip))
       return
     }
 
     const side = rig.hand === 'right' ? -1 : 1
     const turn = rig.spool - rig.out / LINE_PER_RADIAN
     this.a.set(side * CRANK_OUT, Math.cos(turn) * CRANK_ARM, Math.sin(turn) * CRANK_ARM)
-    const crank = this.a.distanceTo(this.local)
-    const line = this.nearestOnLine(rig, hand)
+    const crank = fellow.mode === 'crank' ? Infinity : this.a.distanceTo(this.local)
+    const line = fellow.mode === 'line' ? Infinity : this.nearestOnLine(rig, hand)
     const usable = session.phase === 'flying' || session.phase === 'fallen'
     this.near = !usable ? null : crank < CRANK_REACH * 2 && crank <= line ? 'crank' : line < LINE_REACH * 2 ? 'line' : null
-    if (!pressed || !usable) return
+    // On the pole, a fist closer to the grip than to crank and line wants the reel itself.
+    const mine = rig.held || Math.min(crank, line) < hand.position.distanceTo(rig.reel!.getWorldPosition(this.b))
+    this.claims = usable && mine && Math.min(crank / CRANK_REACH, line / LINE_REACH) < 1.25
+    if (!pressed || !usable || !mine) return
     if (crank < CRANK_REACH && crank <= line) {
       this.mode = 'crank'
       this.angle = angle

@@ -2,8 +2,8 @@ import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
 import {
-  BackSide, CircleGeometry, Color, type DirectionalLight, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry,
-  LinearFilter, Mesh, MeshLambertMaterial, type MeshStandardMaterial, PMREMGenerator, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry,
+  BackSide, CircleGeometry, Color, DataTexture, type DirectionalLight, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry,
+  LinearFilter, MathUtils, Mesh, MeshLambertMaterial, type MeshStandardMaterial, PMREMGenerator, RedFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry,
   SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3,
 } from 'three'
 import { HOURS, sunOf, useLook } from '../graphics'
@@ -26,12 +26,37 @@ float fbm2(vec2 p) {
   return s;
 }`
 
+/** Shadows of the clouds, crossing the field with the wind. 1 is full sun. The same in both languages. */
+const CLOUD_SHADOW = /* glsl */`
+uniform vec2 uDrift;
+float sunAt(vec2 at) {
+  vec2 p = at - uDrift;
+  return 1.0 - smoothstep(0.47, 0.62, noise2(p * 0.011) * 0.75 + noise2(p * 0.037) * 0.25);
+}`
+const fract = (v: number) => v - Math.floor(v)
+function hash21(i: number, j: number): number {
+  let x = fract(i * 123.34), y = fract(j * 345.45)
+  const d = x * (x + 34.345) + y * (y + 34.345)
+  x += d; y += d
+  return fract(x * y)
+}
+function noise2(x: number, y: number): number {
+  const i = Math.floor(x), j = Math.floor(y)
+  let u = x - i, v = y - j
+  u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v)
+  const a = MathUtils.lerp(hash21(i, j), hash21(i + 1, j), u), b = MathUtils.lerp(hash21(i, j + 1), hash21(i + 1, j + 1), u)
+  return MathUtils.lerp(a, b, v)
+}
+function sunAt(x: number, y: number): number {
+  return 1 - MathUtils.smoothstep(noise2(x * 0.011, y * 0.011) * 0.75 + noise2(x * 0.037, y * 0.037) * 0.25, 0.47, 0.62)
+}
+
 /**
  * The photographs already contain their light. So what continues them is not lit
  * again: three's light sums are used only to find out what lies in shadow.
  */
-const lit = (color: string, alpha: string) => /* glsl */`
-  float open = clamp(reflectedLight.directDiffuse.g / uFull, 0.0, 1.0);
+const lit = (color: string, alpha: string, sun: string) => /* glsl */`
+  float open = clamp(reflectedLight.directDiffuse.g / uFull, 0.0, 1.0) * ${sun};
   gl_FragColor = vec4(${color} * mix(uShade, 1.0, open), ${alpha});`
 
 function hash(i: number, j: number): number {
@@ -43,19 +68,48 @@ function hash(i: number, j: number): number {
 function createSky(): ShaderMaterial {
   return new ShaderMaterial({
     side: BackSide, depthWrite: false, fog: false, toneMapped: false,
-    uniforms: { uPhoto: { value: null }, uTurn: { value: 0 }, uGround: { value: new Vector3() } },
+    uniforms: { uPhoto: { value: null }, uTurn: { value: 0 }, uGround: { value: new Vector3() },
+      uSkyline: { value: null }, uSun: { value: new Vector3(0, 1, 0) }, uPhase: { value: 0 }, uWay: { value: new Vector2(0, -1) },
+      uDrift: { value: new Vector2() }, uEye: { value: new Vector3() }, uShade: { value: 1 },
+    },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */`
       varying vec3 vDir;
-      uniform sampler2D uPhoto; uniform float uTurn; uniform vec3 uGround;
+      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade; uniform vec3 uGround, uSun, uEye; uniform vec2 uWay;
+      ${NOISE}
+      ${CLOUD_SHADOW}
+      float across(vec3 d) { return (atan(d.x, -d.z) - uTurn) / 6.2831853 + 0.5; }
+      float up(vec3 d) { return asin(clamp(d.y, -1.0, 1.0)); }
+      // Trees and hills reach this high, radians.
+      float land(float u) { return texture2D(uSkyline, vec2(u, 0.5)).r * 255.0 * 0.5 * 0.01745329; }
+      // The picture covers the top 9/16 of the sphere.
+      float below(float e) { return (0.5 - e / 3.14159265) / 0.5625; }
+      vec3 photo(float u, float e) { return texture2D(uPhoto, vec2(u, 1.0 - min(below(e), 0.995))).rgb; }
+      // The clouds are a flat ceiling: moving along it, they hurry overhead and creep near the horizon.
+      vec3 cloud(vec2 at) {
+        vec3 s = normalize(vec3(at.x, 1.0, at.y));
+        float u = across(s);
+        return photo(u, max(up(s), land(u) + 0.01));
+      }
       void main() {
         vec3 d = normalize(vDir);
-        float round = atan(d.x, -d.z) - uTurn;
-        // The picture covers the top 9/16 of the sphere.
-        float down = (0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159265) / 0.5625;
-        vec3 c = texture2D(uPhoto, vec2(round / 6.2831853 + 0.5, 1.0 - min(down, 0.995))).rgb;
+        float u = across(d), e = up(d), down = below(e);
+        vec3 c = photo(u, e);
+        // Neither the land nor the sun itself may drift away.
+        float free = smoothstep(0.0, 0.12, e - land(u)) * smoothstep(0.1, 0.45, acos(clamp(dot(d, uSun), -1.0, 1.0)));
+        if (free > 0.0) {
+          // Two copies take turns: each travels a stretch and jumps back while the other is shown.
+          vec2 at = d.xz / max(d.y, 0.03);
+          float t = uPhase + 0.35 * noise2(at * 0.5 + 40.0);
+          float one = fract(t), two = fract(t + 0.5);
+          c = mix(cloud(at - uWay * (one - 0.5) * free), cloud(at - uWay * (two - 0.5) * free), abs(2.0 * one - 1.0));
+        }
+        if (d.y < 0.0) {
+          float away = 1.6 / max(-d.y, 0.002);
+          c *= mix(mix(uShade, 1.0, sunAt(uEye.xz + d.xz * away)), 1.0, smoothstep(250.0, 800.0, away));
+        }
         gl_FragColor = vec4(mix(c, uGround, smoothstep(0.96, 1.0, down)), 1.0);
         #include <colorspace_fragment>
       }`,
@@ -64,12 +118,14 @@ function createSky(): ShaderMaterial {
 
 interface GroundUniforms {
   uTurf: { value: Texture | null }; uNear: { value: Vector3 }; uFar: { value: Vector3 }; uEye: { value: Vector3 }; uShade: { value: number }; uFull: { value: number }
+  uDrift: { value: Vector2 }
 }
 
 /** Turf round the player: detail from a photographed lawn, colour from the panorama. */
 function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; uniforms: GroundUniforms } {
   const uniforms: GroundUniforms = {
     uTurf: { value: null }, uNear: { value: new Vector3() }, uFar: { value: new Vector3() }, uEye: { value: new Vector3() }, uShade: { value: 1 }, uFull: { value: 1 },
+    uDrift: { value: new Vector2() },
   }
   const material = new MeshLambertMaterial({ transparent: true, depthWrite: false, toneMapped: false, fog: false })
   material.onBeforeCompile = (shader) => {
@@ -78,7 +134,7 @@ function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; unif
       .replace('#include <common>', '#include <common>\nvarying vec2 vField;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvField = (modelMatrix * vec4(position, 1.0)).xz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vField;\nuniform sampler2D uTurf; uniform vec3 uNear, uFar, uEye; uniform float uShade, uFull;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vField;\nuniform sampler2D uTurf; uniform vec3 uNear, uFar, uEye; uniform float uShade, uFull;\n${NOISE}${CLOUD_SHADOW}`)
       .replace('#include <opaque_fragment>', /* glsl */`
         float away = distance(vField, uEye.xz);
         // Two sizes, one turned, so that the tiles do not show.
@@ -91,7 +147,7 @@ function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; unif
         field *= mix(0.78 + 0.44 * patches, 1.0, smoothstep(20.0, 60.0, away));
         // Trodden bare round the pole.
         field = mix(field, vec3(0.13, 0.1, 0.062) * turf, 0.55 * smoothstep(1.1, 0.2, length(vField) + 0.5 * noise2(vField * 5.0)));
-        ${lit('field', `1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, away)`)}`)
+        ${lit('field', `1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, away)`, 'sunAt(vField)')}`)
   }
   const mesh = new Mesh(new CircleGeometry(FADE[1] + 4, 48).rotateX(-Math.PI / 2), material)
   mesh.receiveShadow = true
@@ -101,7 +157,7 @@ function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; unif
 }
 
 interface GrassUniforms {
-  uTime: { value: number }; uCentre: { value: Vector3 }; uWind: { value: Vector2 }; uNear: { value: Vector3 }; uFar: { value: Vector3 }; uShade: { value: number }; uFull: { value: number }
+  uTime: { value: number }; uDrift: { value: Vector2 }; uCentre: { value: Vector3 }; uWind: { value: Vector2 }; uNear: { value: Vector3 }; uFar: { value: Vector3 }; uShade: { value: number }; uFull: { value: number }
 }
 
 /**
@@ -133,6 +189,7 @@ function createGrass(count: number): { mesh: Mesh<InstancedBufferGeometry, MeshL
   const uniforms: GrassUniforms = {
     uTime: { value: 0 }, uCentre: { value: new Vector3() }, uWind: { value: new Vector2() }, 
     uNear: { value: new Vector3() }, uFar: { value: new Vector3() }, uShade: { value: 0.5 }, uFull: { value: 1 },
+    uDrift: { value: new Vector2() },
   }
   const material = new MeshLambertMaterial({ side: DoubleSide, toneMapped: false })
   material.onBeforeCompile = (shader) => {
@@ -141,8 +198,8 @@ function createGrass(count: number): { mesh: Mesh<InstancedBufferGeometry, MeshL
       .replace('#include <common>', /* glsl */`#include <common>
         attribute vec4 aSeed;
         uniform float uTime; uniform vec3 uCentre, uNear, uFar; uniform vec2 uWind;
-        varying vec3 vBlade;
-        ${NOISE}`)
+        varying vec3 vBlade; varying float vSun;
+        ${NOISE}${CLOUD_SHADOW}`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
         float turnA = aSeed.z * 6.2832;
         mat2 turn = mat2(cos(turnA), sin(turnA), -sin(turnA), cos(turnA));
@@ -166,13 +223,14 @@ function createGrass(count: number): { mesh: Mesh<InstancedBufferGeometry, MeshL
         // The photograph's own green, varied from tuft to tuft, with a dry blade here and there.
         vec3 tint = mix(uNear, uFar, 0.25 + 0.5 * noise2(root * 0.23)) * (0.65 + 0.7 * aSeed.z);
         tint = mix(tint, vec3(dot(tint, vec3(0.5))) * vec3(1.7, 1.45, 0.75), step(0.86, fract(aSeed.w * 7.3 + aSeed.z)) * 0.8);
+        vSun = sunAt(root);
         vBlade = mix(tint * 0.5, tint * 1.9, t);`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBlade; uniform float uShade, uFull;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBlade; varying float vSun; uniform float uShade, uFull;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vec3(1.0);')
       // Both faces are lit alike: a blade is thin enough for light to pass through.
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
-      .replace('#include <opaque_fragment>', lit('vBlade', '1.0'))
+      .replace('#include <opaque_fragment>', lit('vBlade', '1.0', 'vSun'))
   }
   const mesh = new Mesh(geometry, material)
   mesh.frustumCulled = false
@@ -195,10 +253,10 @@ export function RealScenery({ rig }: { rig: Rig }) {
       sky: new Mesh(new SphereGeometry(950, 32, 24), createSky()),
       ground: createGround(),
       grass: createGrass(blades),
-      sun: new Vector3(),
+      sun: new Vector3(), drift: new Vector2(),
     }
   }, [gl])
-  const temp = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, eye: new Vector3(), frame: 0, slow: 1 / 60, sinceMark: 0 }), [])
+  const temp = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, eye: new Vector3(), frame: 0, slow: 1 / 60, sinceMark: 0, sunny: 1, full: 1 }), [])
 
   useEffect(() => {
     objects.sky.renderOrder = -10
@@ -229,15 +287,24 @@ export function RealScenery({ rig }: { rig: Rig }) {
     u.uTurn!.value = hour.turn
     ;(u.uGround!.value as Vector3).set(...hour.near)
     objects.sun.set(...sunOf(hour))
+    const skyline = new DataTexture(Uint8Array.from(hour.skyline, (c) => c.charCodeAt(0) - 48), hour.skyline.length, 1, RedFormat)
+    skyline.wrapS = RepeatWrapping
+    skyline.magFilter = LinearFilter
+    skyline.needsUpdate = true
+    u.uSkyline!.value = skyline
+    ;(u.uSun!.value as Vector3).copy(objects.sun)
+    u.uShade!.value = hour.shade
+    u.uDrift!.value = objects.drift
     const g = objects.ground.uniforms
     g.uTurf.value = turf
     for (const part of [g, objects.grass.uniforms]) {
       part.uNear.value.set(...hour.near)
       part.uFar.value.set(...hour.far)
       part.uShade.value = hour.shade
-      // What flat ground gets from an unshaded sun (white, so /π).
-      part.uFull.value = new Color(hour.sunColor).g * hour.sunPower * objects.sun.y / Math.PI
+      part.uDrift.value = objects.drift
     }
+    // What flat ground gets from an unshaded sun (white, so /π).
+    temp.full = new Color(hour.sunColor).g * hour.sunPower * objects.sun.y / Math.PI
     const before = { environment: scene.environment, intensity: scene.environmentIntensity }
     const generator = new PMREMGenerator(gl)
     const box = new Scene()
@@ -250,8 +317,9 @@ export function RealScenery({ rig }: { rig: Rig }) {
       scene.environment = before.environment
       scene.environmentIntensity = before.intensity
       map.dispose()
+      skyline.dispose()
     }
-  }, [gl, scene, hour, objects, photo, turf])
+  }, [gl, scene, hour, objects, photo, turf, temp])
 
   useFrame(({ camera }, delta) => {
     const { sim } = rig.session
@@ -262,6 +330,19 @@ export function RealScenery({ rig }: { rig: Rig }) {
     objects.ground.mesh.position.set(eye.x, 0, eye.z)
     camera.getWorldPosition(objects.ground.uniforms.uEye.value)
     rig.wind.sample(eye.x, 1.5, eye.z, sim.time, air)
+    // Clouds go where the wind blows, faster up there than down here.
+    const { heading } = rig.wind, speed = 3 + 1.4 * rig.goal.speed
+    const wx = -Math.sin(heading), wz = -Math.cos(heading)
+    const sky = objects.sky.material.uniforms
+    sky.uPhase!.value = (sky.uPhase!.value + delta * speed * 0.0028) % 1
+    ;(sky.uWay!.value as Vector2).set(wx, wz)
+    ;(sky.uEye!.value as Vector3).copy(objects.ground.uniforms.uEye.value)
+    objects.drift.x += wx * speed * delta
+    objects.drift.y += wz * speed * delta
+    const world = objects.ground.uniforms.uEye.value
+    temp.sunny = 0.25 + 0.75 * sunAt(world.x - objects.drift.x, world.z - objects.drift.y)
+    objects.ground.uniforms.uFull.value = objects.grass.uniforms.uFull.value = temp.full * temp.sunny
+
     const g = objects.grass.uniforms
     g.uTime.value = sim.time
     g.uCentre.value.copy(eye)
@@ -269,6 +350,7 @@ export function RealScenery({ rig }: { rig: Rig }) {
     g.uWind.value.lerp({ x: air.x, y: air.z } as Vector2, 1 - Math.exp(-delta * 3))
 
     if (light.current) {
+      light.current.intensity = hour.sunPower * temp.sunny
       // Whole-metre steps keep shadow edges from crawling as the player walks.
       const x = Math.round(eye.x), z = Math.round(eye.z)
       light.current.position.set(x, 0, z).addScaledVector(objects.sun, 60)

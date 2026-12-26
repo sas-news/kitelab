@@ -1,3 +1,4 @@
+import { Euler, Quaternion, Vector3 } from 'three'
 import { readFileSync, readdirSync } from 'node:fs'
 import { FlightSession, GustyWind, KITES } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
@@ -98,6 +99,16 @@ describe('settings', () => {
     for (let i = 0; i < 60 * 15; i += 1) easeWeather(rig, 1 / 60)
     expect(rig.custom).toBe(true)
     expect(rig.wind.config.whirl).toBeCloseTo(rig.goal.whirl, 1)
+  })
+})
+
+describe('the kite in the hand', () => {
+  it('takes the attitude of the hand, given in three’s own types', () => {
+    const { session } = createRig('calm', 5.5), turn = new Quaternion().setFromEuler(new Euler(0.4, 1, -2))
+    session.carryKite(new Vector3(0, 1.6, -9), turn)
+    session.update(1 / 60)
+    const q = session.sim.getRenderState().quaternion
+    expect(Math.abs(turn.dot(new Quaternion(q.x, q.y, q.z, q.w)))).toBeCloseTo(1, 4)
   })
 })
 

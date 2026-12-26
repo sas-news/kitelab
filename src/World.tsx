@@ -6,6 +6,7 @@ import { Kite } from './components/Kite'
 import { KiteRack } from './components/KiteRack'
 import { KiteGrab } from './components/KiteGrab'
 import { KiteLine } from './components/KiteLine'
+import { LineGrab } from './components/LineGrab'
 import { OffHandGuide } from './components/OffHandGuide'
 import { Others } from './components/Others'
 import { Reel } from './components/Reel'
@@ -37,6 +38,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       {/* Order matters: the HUD poses the reel, the simulation reads it, the rest draws. */}
       <SharedSky rig={rig} />
       <KiteGrab key={kite} rig={rig} />
+      <LineGrab rig={rig} />
       <FlatHud rig={rig} />
       <Simulate rig={rig} />
       <Scenery rig={rig} />

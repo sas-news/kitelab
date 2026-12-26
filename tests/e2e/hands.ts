@@ -1,7 +1,7 @@
 /**
  * Both hands in VR: carrying the kite, turning the crank, pulling the line.
- *   tsx tests/e2e/hands.ts [kite|crank|line]
- * The three parts can run side by side.
+ *   tsx tests/e2e/hands.ts [kite|crank|line|stand]
+ * The parts can run side by side.
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
 
@@ -47,7 +47,16 @@ if (wants('kite')) {
   }
   check('the kite can be taken in the hand', await get('r.carrying && s.phase === "carried"'), await get('[r.carrying, s.phase]'))
   await sim(page, 0.4)
-  const gap = await get<number>('Math.hypot(...["x","y","z"].map((k) => r.root.worldToLocal(r.hands.right.position.clone())[k] - r.render.position[k]))')
+  // Turn the hand over: nothing holds the kite upright.
+const up = () => get<number[]>('(() => { const q = r.render.quaternion, v = r.tip.clone().set(0, 1, 0).applyQuaternion({ x: q.x, y: q.y, z: q.z, w: q.w }); return v.toArray() })()')
+const before = await up()
+await page.evaluate(`(() => { const c = window.headset.controllers.right.quaternion; window.oldQ = [c.x, c.y, c.z, c.w]; c.set(c.w, c.z, -c.y, -c.x) })()`)
+await sim(page, 0.4)
+const after = await up()
+check('it turns over with the hand', before[1]! > 0.5 && after[1]! < -0.3, [before, after])
+await page.evaluate('window.headset.controllers.right.quaternion.set(...window.oldQ)')
+await sim(page, 0.4)
+const gap = await get<number>('Math.hypot(...["x","y","z"].map((k) => r.root.worldToLocal(r.hands.right.position.clone())[k] - r.render.position[k]))')
   check('and stays in it', gap < 0.35, gap)
   await page.screenshot({ path: `${out}/hands-1-kite.png` }).catch(() => undefined)
   await button('right', 'squeeze', 0)
@@ -80,11 +89,11 @@ if (wants('crank') || wants('line')) {
 
   if (wants('crank')) {
     await reach('left', crankAt(0))
-    check('the crank shows itself to a hand nearby', await get('r.offHand.near') === 'crank', await get('r.offHand.near'))
+    check('the crank shows itself to a hand nearby', await get('r.offHands.left.near') === 'crank', await get('r.offHands.left.near'))
     const start = await get<number>('r.out')
     await button('left', 'squeeze', 1)
     await page.waitForTimeout(400)
-    check('the other hand takes the crank', await get('r.offHand.mode') === 'crank', await get('r.offHand.mode'))
+    check('the other hand takes the crank', await get('r.offHands.left.mode') === 'crank', await get('r.offHands.left.mode'))
     for (let i = 1; i <= 8; i += 1) await reach('left', crankAt(i * Math.PI / 4))
     await page.screenshot({ path: `${out}/hands-2-crank.png` }).catch(() => undefined)
     const wound = start - await get<number>('r.out')
@@ -99,7 +108,7 @@ if (wants('crank') || wants('line')) {
     await reach('left', '(r, V) => { const n = r.render.nodes, a = r.tip.clone(), b = new V(n[6], n[7], n[8]); return r.root.localToWorld(a.add(b.sub(a).setLength(0.45))) }')
     await button('left', 'squeeze', 1)
     await page.waitForTimeout(500)
-    check('the other hand takes the line', await get('r.offHand.mode === "line" && s.pinching'), await get('[r.offHand.mode, r.offHand.near]'))
+    check('the other hand takes the line', await get('r.offHands.left.mode === "line" && s.pinching'), await get('[r.offHands.left.mode, r.offHands.left.near]'))
     await reach('left', '(r, V) => r.reel.localToWorld(new V(-0.3, 0.1, 0.35))')
     await sim(page, 0.4)
     check('and pulls it', await get<number>('r.root.worldToLocal(r.hands.left.position.clone()).distanceTo(s.sim.getAnchor())') < 0.12, await get('s.sim.getAnchor()'))
@@ -111,6 +120,33 @@ if (wants('crank') || wants('line')) {
   await button('right', 'squeeze', 0)
   await sim(page, 0.6)
   check('the kite is still up', await get('s.phase') === 'flying', await get('s.phase'))
+}
+// The reel left standing on its pole, both hands free.
+if (wants('stand')) {
+  await get('s.launch()')
+  await sim(page, 3)
+  await page.waitForFunction('window.kitelab.session.reel !== "out"', undefined, { timeout: 40_000 })
+  const from = await get<number>('r.out')
+  await reach('left', crankAt(0))
+  await button('left', 'squeeze', 1)
+  await page.waitForTimeout(500)
+  check('the standing reel can be cranked', await get('r.offHands.left.mode === "crank" && !r.held'), await get('[r.offHands.left.mode, r.held, r.busy]'))
+  for (let i = 1; i <= 8; i += 1) await reach('left', crankAt(i * Math.PI / 4))
+  const wound = from - await get<number>('r.out')
+  check('which winds the line in', Math.abs(wound - 1.57) < 0.35, wound)
+  await reach('right', '(r, V) => { const n = r.render.nodes, a = r.tip.clone(), b = new V(n[6], n[7], n[8]); return r.root.localToWorld(a.add(b.sub(a).setLength(0.5))) }')
+  await button('right', 'squeeze', 1)
+  await page.waitForTimeout(500)
+  check('while the other hand has the line', await get('r.offHands.right.mode === "line" && r.offHands.left.mode === "crank" && !r.held'), await get('[r.offHands.right.mode, r.offHands.left.mode, r.held]'))
+  await button('left', 'squeeze', 0)
+  await button('right', 'squeeze', 0)
+  await page.waitForTimeout(500)
+  check('and both let go', await get('!s.pinching && r.offHands.left.mode === null && s.phase === "flying"'), await get('[s.pinching, s.phase]'))
+  await reach('right', '(r, V) => r.reel.getWorldPosition(new V())')
+  for (let i = 0; i < 4 && !(await get('r.held')); i += 1) {
+    await button('right', 'squeeze', 0); await page.waitForTimeout(300); await button('right', 'squeeze', 1); await page.waitForTimeout(600)
+  }
+  check('taking the grip still picks the reel up', await get('r.held'))
 }
 check('no errors', errors.length === 0, errors.slice(0, 5))
 await browser.close()

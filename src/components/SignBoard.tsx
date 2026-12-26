@@ -126,7 +126,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           {graphics([0, 0.85])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.55, 0.85], [0.52, 0.13])}
           <Text font={font} fontSize={0.038} lineHeight={1.35} textAlign="center" color={GREY} position={[0, 0.713, 0.01]} anchorY="middle">
-            {`${device === 'vr' ? 'リールを持っていない手で押せます' : 'リールを持ったままでも押せます'}。空と風はみんなで同じです\n凧も手で持てます。リールの風下で離すと飛びます`}
+            {`${device === 'vr' ? 'リールを持っていない手で押せます' : 'リールを持ったままでも押せます'}。空と風はみんなで同じです\n凧、糸、置いたリールも手で動かせます。凧は風下で離すと飛びます`}
           </Text>
         </group>
       ) : (

@@ -61,8 +61,10 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (!group || !rig.root) return
     // With the kite itself in hand there is no reel to show, only what to do next.
     const carrying = rig.carrying && !rig.inVR
-    group.visible = rig.viewModel || carrying
-    for (const part of [reel, scope, status]) if (part.current) part.current.visible = rig.viewModel
+    const watching = rig.viewModel || rig.lineHold !== null
+    group.visible = watching || carrying
+    if (reel.current) reel.current.visible = rig.viewModel
+    if (status.current) status.current.visible = watching
     if (!group.visible) { t.open = 0; rig.aimed = null; return }
     const camera = state.camera as PerspectiveCamera
     camera.updateWorldMatrix(true, false)
@@ -114,7 +116,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const scopeY = statusY - statusSize * 0.17 - radius * 1.32
     const scopeX = wide ? radius * 1.7 - halfW : 0
     if (scope.current) {
-      scope.current.visible = t.open > 0.02 && rig.viewModel
+      scope.current.visible = t.open > 0.02 && watching
       scope.current.position.set(scopeX, scopeY, -1)
       scope.current.scale.setScalar(radius * t.open)
     }
@@ -128,11 +130,11 @@ export function FlatHud({ rig }: { rig: Rig }) {
     }
     status.current?.position.set(scopeX, statusY, -1)
     status.current?.scale.setScalar(statusSize)
-    if (carrying) rig.aimed = null
+    if (!rig.viewModel) rig.aimed = null
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
     const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
-    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : held
+    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : rig.lineHold && held === '' ? `見上げると糸を引く　${words.drop}：はなす` : held
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))

@@ -70,7 +70,11 @@ export interface Rig extends FlightView {
   lean: number
   spool: number
   readonly hands: Hands
-  readonly offHand: OffHand
+  readonly offHands: Readonly<Record<Side, OffHand>>
+  /** A hand is at the crank or the line of the standing reel. */
+  busy: boolean
+  /** On a flat screen: where the hand is that has hold of the line. */
+  lineHold: Vector3 | null
   /** The kite itself is in the player's hand. */
   carrying: boolean
   kite: KiteId
@@ -102,7 +106,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
   const rig: Rig = {
     wind, session, root: null, reel: null, held: false, viewModel: false, inVR: false,
     tip, start: tip.clone(), render: session.sim.getRenderState(), sky, aimed: null,
-    hand: 'right', lean: 0, spool: 0, hands: new Hands(), offHand: new OffHand(), carrying: false, kite: 'diamond',
+    hand: 'right', lean: 0, spool: 0, hands: new Hands(), offHands: { left: new OffHand(), right: new OffHand() }, busy: false, lineHold: null, carrying: false, kite: 'diamond',
     others: 0, publish: null, revision: 0,
     get time() { return session.sim.time },
     get flying() { return session.sim.lineLength },
