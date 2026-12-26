@@ -31,7 +31,13 @@ export function Simulate({ rig }: { rig: Rig }) {
     easeWeather(rig, delta)
     session.moveHand(rig.tip)
     const wasLost = session.phase === 'lost'
-    session.update(delta)
+    try {
+      session.update(delta)
+    } catch (error) {
+      // Extreme hand-made weather must never stop the world: take a fresh kite.
+      console.warn('[KiteLab] flight restarted', error)
+      session.changeKite(session.sim.kite)
+    }
     if (session.phase === 'lost' && !wasLost) audio.current?.snap()
     rig.render = session.sim.getRenderState()
 

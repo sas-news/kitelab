@@ -8,6 +8,9 @@ import {
 } from 'three'
 import { COLORS } from '../constants'
 import type { Rig } from '../rig'
+import { useLook } from '../graphics'
+import { RealScenery } from './RealScenery'
+import { Surface } from './Surface'
 
 function random(seed: number): () => number {
   let state = seed
@@ -145,7 +148,26 @@ function createClouds(): InstancedMesh {
   })
 }
 
+/** The field: one collider and one wind for both looks; only the drawing differs. */
 export function Scenery({ rig }: { rig: Rig }) {
+  const real = useLook().graphics === 'real'
+  return (
+    <>
+      <RigidBody type="fixed" colliders="cuboid" friction={0.8}>
+        <mesh position={[0, -0.55, 0]} visible={!real}>
+          <boxGeometry args={[600, 1, 600]} />
+          <meshLambertMaterial color="#6fa24a" />
+        </mesh>
+      </RigidBody>
+      {real ? <RealScenery rig={rig} /> : <SimpleScenery rig={rig} />}
+      <WindStreaks rig={rig} />
+      <Windsock rig={rig} />
+      <DustDevil rig={rig} />
+    </>
+  )
+}
+
+function SimpleScenery({ rig }: { rig: Rig }) {
   const clouds = useRef<Group>(null)
   const objects = useMemo(() => ({
     sky: createSky(), meadow: createMeadow(), props: createProps(), clouds: createClouds(),
@@ -173,18 +195,9 @@ export function Scenery({ rig }: { rig: Rig }) {
       <mesh geometry={objects.sky} renderOrder={-10}>
         <meshBasicMaterial vertexColors side={BackSide} fog={false} depthWrite={false} toneMapped={false} />
       </mesh>
-      <RigidBody type="fixed" colliders="cuboid" friction={0.8}>
-        <mesh position={[0, -0.55, 0]}>
-          <boxGeometry args={[600, 1, 600]} />
-          <meshLambertMaterial color="#6fa24a" />
-        </mesh>
-      </RigidBody>
       <mesh geometry={objects.meadow}><meshLambertMaterial vertexColors /></mesh>
       {objects.props.map((mesh, i) => <primitive key={i} object={mesh} />)}
       <group ref={clouds}><primitive object={objects.clouds} /></group>
-      <WindStreaks rig={rig} />
-      <Windsock rig={rig} />
-      <DustDevil rig={rig} />
     </>
   )
 }
@@ -255,7 +268,7 @@ function Windsock({ rig }: { rig: Rig }) {
     <group ref={(node) => { joints.current[i] = node }} position={[0, 0, i === 0 ? 0 : -0.32]}>
       <mesh position={[0, 0, -0.16]} rotation={[-Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[0.2 - (i + 1) * 0.022, 0.2 - i * 0.022, 0.32, 12, 1, true]} />
-        <meshLambertMaterial color={i % 2 ? '#ffffff' : COLORS.red} side={DoubleSide} />
+        <Surface color={i % 2 ? '#ffffff' : COLORS.red} kind="cloth" side={DoubleSide} />
       </mesh>
       {part(i + 1)}
     </group>
@@ -264,7 +277,7 @@ function Windsock({ rig }: { rig: Rig }) {
     <group position={[4, 0, -4]}>
       <mesh position={[0, 2, 0]}>
         <cylinderGeometry args={[0.03, 0.04, 4, 8]} />
-        <meshLambertMaterial color="#e8edf0" />
+        <Surface color="#e8edf0" />
       </mesh>
       <group ref={yaw} position={[0, 3.95, 0]}>{part(0)}</group>
     </group>

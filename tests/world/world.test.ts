@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { hintFor, reelLabel } from '../../src/hints'
 import { createPainting, createSail, KITE_ORDER } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
+import { createRig, easeWeather, neverSnaps, setSky } from '../../src/rig'
+import { resetSettings, SETTINGS } from '../../src/settings'
 import { LineHaptics } from '../../src/platform/haptics'
 
 const run = (s: FlightSession, seconds: number) => { for (let i = 0; i < seconds * 60; i += 1) s.update(1 / 60) }
@@ -58,6 +60,43 @@ describe('kite paintings', () => {
     const data = createPainting(id, 32).image.data as Uint8Array
     const colours = new Set(Array.from({ length: 1024 }, (_, i) => data.slice(i * 4, i * 4 + 3).join()))
     expect(colours.size).toBeGreaterThan(2)
+  })
+})
+
+describe('settings', () => {
+  it('keeps the promise of each sky about the line until the player chooses', () => {
+    const rig = createRig('calm', 5.5)
+    expect(neverSnaps(rig)).toBe(true)
+    setSky(rig, 'hard')
+    easeWeather(rig, 1 / 60)
+    expect(rig.session.strength).toBeCloseTo(0.9)
+    rig.unbreakable = true
+    setSky(rig, 'wild')
+    easeWeather(rig, 1 / 60)
+    expect(rig.session.strength).toBe(Infinity)
+  })
+
+  it('stays within bounds however often a button is pressed, and resets', () => {
+    const rig = createRig('normal', 5.5)
+    const before = SETTINGS.map((s) => s.show(rig))
+    for (const direction of [1, -1] as const) {
+      for (const s of SETTINGS) for (let i = 0; i < 60; i += 1) s.step(rig, direction)
+      for (const value of Object.values(rig.goal)) expect(Number.isFinite(value)).toBe(true)
+      expect(rig.goal.period).toBeGreaterThanOrEqual(20)
+      expect(rig.goal.speed).toBeGreaterThan(0)
+      expect(rig.lineScale).toBeGreaterThan(0)
+      expect(rig.session.sim.line.maxLength).toBeGreaterThanOrEqual(60)
+    }
+    resetSettings(rig)
+    expect(SETTINGS.map((s) => s.show(rig))).toEqual(before)
+  })
+
+  it('weather follows an adjusted goal', () => {
+    const rig = createRig('normal', 5.5)
+    SETTINGS.find((s) => s.id === 'whirl')!.step(rig, 1)
+    for (let i = 0; i < 60 * 15; i += 1) easeWeather(rig, 1 / 60)
+    expect(rig.custom).toBe(true)
+    expect(rig.wind.config.whirl).toBeCloseTo(rig.goal.whirl, 1)
   })
 })
 

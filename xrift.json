@@ -2,7 +2,7 @@
   "world": {
     "distDir": "./dist",
     "title": "KiteLab — 凧あげ",
-    "description": "風を読んで凧を揚げつづける、物理シミュレーションの凧あげワールド。凧5種、空もよう4段階。PC・スマホ・VR対応。",
+    "description": "風を読んで凧を揚げつづける、物理シミュレーションの凧あげワールド。凧5種、空もよう4段階、風と糸の細かい調整、リアル画質β。PC・スマホ・VR対応。",
     "thumbnailPath": "thumbnail.png",
     "buildCommand": "npm run build",
     "ignore": [

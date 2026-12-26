@@ -1,14 +1,15 @@
 import { Text, useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { useXRift } from '@xrift/world-components'
+import { LAYERS, useXRift } from '@xrift/world-components'
 import { Suspense, useMemo, useRef, useState } from 'react'
 import {
-  type Group, MathUtils, Matrix4, type Mesh, PerspectiveCamera, Quaternion, Vector3,
+  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3,
 } from 'three'
 import { FONT_PATH } from '../constants'
+import { useLook } from '../graphics'
 import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
-import { REEL_TIP, type Rig } from '../rig'
+import { coaches, REEL_TIP, type Rig } from '../rig'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
 
@@ -16,6 +17,19 @@ const FORWARD = new Vector3(0, 0, -1)
 /** The kite counts as visible while it is this far inside the screen edge (NDC). */
 const SHOW_AT = 0.97
 const HIDE_AT = 0.82
+
+/** Same reach as the platform's own crosshair. */
+const REACH = 3.5
+const CENTRE = new Vector2(0, 0)
+
+function aimAt(ray: Raycaster, camera: PerspectiveCamera, objects: Iterable<Object3D>): Object3D | null {
+  ray.layers.set(LAYERS.INTERACTABLE)
+  ray.far = REACH
+  ray.setFromCamera(CENTRE, camera)
+  let node: Object3D | null = ray.intersectObjects([...objects], true)[0]?.object ?? null
+  while (node && typeof node.userData.onInteract !== 'function') node = node.parent
+  return node && node.userData.enabled !== false ? node : null
+}
 
 /**
  * Flat-screen first person only (VR players just look up):
@@ -26,7 +40,8 @@ const HIDE_AT = 0.82
  * It is ordinary 3D geometry parented to the view, as XRift worlds may not use DOM.
  */
 export function FlatHud({ rig }: { rig: Rig }) {
-  const { baseUrl } = useXRift()
+  const { baseUrl, interactableObjects } = useXRift()
+  const real = useLook().graphics === 'real'
   const hud = useRef<Group>(null)
   const reel = useRef<Group>(null)
   const scope = useRef<Group>(null)
@@ -34,9 +49,9 @@ export function FlatHud({ rig }: { rig: Rig }) {
   const status = useRef<Group>(null)
   const hintGroup = useRef<Group>(null)
   const [hint, setHint] = useState('')
-  const target = useFBO(384, 384, { samples: 4, depthBuffer: true })
+  const target = useFBO(384, 384, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const t = useMemo(() => ({
-    lens: new PerspectiveCamera(10, 1, 1, 1500),
+    ray: new Raycaster(), lens: new PerspectiveCamera(10, 1, 1, 1500),
     inverse: new Matrix4(), eye: new Vector3(), kite: new Vector3(), view: new Vector3(), ndc: new Vector3(),
     dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), open: 0, wanted: false, pulled: 0,
   }), [])
@@ -45,7 +60,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const group = hud.current
     if (!group || !rig.root) return
     group.visible = rig.viewModel
-    if (!rig.viewModel) { t.open = 0; return }
+    if (!rig.viewModel) { t.open = 0; rig.aimed = null; return }
     const camera = state.camera as PerspectiveCamera
     camera.updateWorldMatrix(true, false)
     rig.root.updateWorldMatrix(true, false)
@@ -107,8 +122,10 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const statusSize = wide ? radius * 2.3 : unit * 0.72
     status.current?.position.set(scopeX, scopeY - radius - (wide ? statusSize * 0.24 : unit * 0.2), -1)
     status.current?.scale.setScalar(statusSize)
-    const next = t.holder.next(
-      hintFor(rig.session, CONTROL_WORDS[detectFlatDevice()], rig.sky === 'calm' || rig.sky === 'normal'), rig.session.sim.time)
+    if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
+    const words = CONTROL_WORDS[detectFlatDevice()]
+    const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
+    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : held
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : scopeY - radius - unit * 0.4, -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))
@@ -147,7 +164,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
         </mesh>
         <mesh renderOrder={1001}>
           <circleGeometry args={[1, 48]} />
-          <meshBasicMaterial map={target.texture} {...flat} />
+          <meshBasicMaterial map={target.texture} {...flat} toneMapped={real} />
         </mesh>
         <mesh ref={arrow} renderOrder={1001}>
           <circleGeometry args={[0.13, 3, Math.PI / 2]} />

@@ -10,6 +10,7 @@ import { Scenery } from './components/Scenery'
 import { SignBoard } from './components/SignBoard'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
+import { LookContext, type Look } from './graphics'
 import { createRig, DEFAULT_WIND, setKite, type Rig } from './rig'
 
 export interface WorldProps {
@@ -22,9 +23,11 @@ export interface WorldProps {
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
   const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
   const [kite, setKiteId] = useState<KiteId>('diamond')
+  const [look, setLook] = useState<Look>({ graphics: 'normal', hour: 'noon' })
   const pick = useCallback((id: KiteId) => { setKite(rig, id); setKiteId(id) }, [rig])
   useEffect(() => onRig?.(rig), [onRig, rig])
   return (
+    <LookContext.Provider value={look}>
     <group ref={(node) => { rig.root = node }} position={position} scale={scale}>
       <SpawnPoint position={SPAWN} yaw={0} />
       {/* Order matters: the HUD poses the reel, the simulation reads it, the rest draws. */}
@@ -34,8 +37,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Reel rig={rig} />
       <Kite rig={rig} id={kite} />
       <KiteLine rig={rig} />
-      <Suspense fallback={null}><SignBoard rig={rig} /></Suspense>
+      <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}><KiteRack kite={kite} onPick={pick} /></Suspense>
     </group>
+    </LookContext.Provider>
   )
 }

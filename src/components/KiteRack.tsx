@@ -5,6 +5,7 @@ import { useCallback } from 'react'
 import { COLORS, FONT_PATH } from '../constants'
 import { KITE_LOOKS, KITE_ORDER } from '../kites'
 import { KiteModel } from './KiteModel'
+import { Surface } from './Surface'
 
 /** The five kites, hung up in front of the player: touch one to fly it. */
 export function KiteRack({ kite, onPick }: { kite: KiteId; onPick: (id: KiteId) => void }) {
@@ -16,12 +17,12 @@ export function KiteRack({ kite, onPick }: { kite: KiteId; onPick: (id: KiteId) 
       {[-0.8, 0.8].map((x) => (
         <mesh key={x} position={[x, 0.95, -0.05]}>
           <cylinderGeometry args={[0.03, 0.035, 1.9, 8]} />
-          <meshLambertMaterial color="#7a5232" />
+          <Surface color="#7a5232" kind="wood" />
         </mesh>
       ))}
       <mesh position={[0, 1.36, -0.05]}>
         <boxGeometry args={[1.7, 1.2, 0.03]} />
-        <meshLambertMaterial color="#cfa878" />
+        <Surface color="#cfa878" kind="wood" glow={0.7} />
       </mesh>
       <Text font={font} fontSize={0.075} color={COLORS.ink} position={[0, 1.89, -0.02]} anchorY="middle">凧をえらぶ</Text>
       {KITE_ORDER.map((id, i) => {

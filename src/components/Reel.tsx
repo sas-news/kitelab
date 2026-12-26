@@ -8,6 +8,7 @@ import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Rig } from '../rig'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
+import { Surface } from './Surface'
 
 type Transform = GrabbableProps['transform']
 
@@ -47,7 +48,12 @@ export function Reel({ rig }: { rig: Rig }) {
       rig.held = false
       session.putDown()
     },
-    onUseStart: () => session.press(),
+    onUseStart: () => {
+      // XRift keeps clicks for the held object, so pass them on when a button is aimed at.
+      const press = rig.aimed?.userData as { id?: string; onInteract?: (id: string) => void } | undefined
+      if (press?.onInteract) press.onInteract(press.id ?? '')
+      else session.press()
+    },
     onUseEnd: () => session.release(),
   }), [rig, session])
 
@@ -68,7 +74,7 @@ export function Reel({ rig }: { rig: Rig }) {
           <group ref={pole}>
             <mesh position={[0, -REEL_POLE_HEIGHT / 2 - 0.05, 0]}>
               <cylinderGeometry args={[0.022, 0.03, REEL_POLE_HEIGHT - 0.1, 8]} />
-              <meshLambertMaterial color="#7a5232" />
+              <Surface color="#7a5232" kind="wood" />
             </mesh>
           </group>
           <group ref={panel} position={[0, 0.2, -0.08]} rotation={[-0.6, 0, 0]} scale={0.17}>

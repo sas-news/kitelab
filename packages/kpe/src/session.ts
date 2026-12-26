@@ -185,6 +185,8 @@ export class FlightSession {
 
     const sim = this.sim;
     sim.line.strength = this.strength * sim.kite.lineStrength;
+    // A line that never snaps may be pulled far harder; give it the stiffness to match.
+    sim.line.stiffness = this.strength === Infinity ? 8000 : 1800;
     sim.reelSpeed = 0;
     if (this.phase === 'ready') {
       this.moveToward(sim.position, this.launchSpot(), 1 - Math.exp(-6 * dt));

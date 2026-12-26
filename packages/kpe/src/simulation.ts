@@ -10,6 +10,7 @@ const GRAVITY = 9.81;
 const AIR_DENSITY = 1.225;
 const MAX_FRAME = 0.1;
 const SLACK_SWEEPS = 40;
+const MAX_ROUNDS = 16;
 
 const NOSE: Readonly<Vec3> = { x: 0, y: 1, z: 0 };
 const SPAN: Readonly<Vec3> = { x: 1, y: 0, z: 0 };
@@ -44,7 +45,7 @@ export interface RenderState {
  *   dihedral righting and rate damping therefore emerge from geometry.
  * - A chain of distance constraints is a tridiagonal system, so a taut line is
  *   solved exactly in one O(n) pass and the reported tension is the converged
- *   one. Segments can only pull; slack ones are settled iteratively.
+ *   one. Segments can only pull.
  */
 export class KiteSimulation {
   kite!: KiteConfig;
@@ -91,9 +92,12 @@ export class KiteSimulation {
   private readonly rhs: Float64Array;
   private readonly gap: Float64Array;
   private readonly pivot: Float64Array;
+  private readonly taut: Uint8Array;
+  private readonly flip: Uint8Array;
   private readonly anchor: Vec3 = { x: 0, y: 1, z: 0 };
   private readonly anchorTarget: Vec3 = { x: 0, y: 1, z: 0 };
   private accumulator = 0;
+  private peak = 0;
   private readonly prevPosition: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly prevQuaternion: Quat = { x: 0, y: 0, z: 0, w: 1 };
   private readonly prevNodes: Float64Array;
@@ -127,6 +131,8 @@ export class KiteSimulation {
     this.rhs = new Float64Array(this.n);
     this.gap = new Float64Array(this.n);
     this.pivot = new Float64Array(this.n);
+    this.taut = new Uint8Array(this.n);
+    this.flip = new Uint8Array(this.n);
     this.render = {
       position: { x: 0, y: 0, z: 0 },
       quaternion: { x: 0, y: 0, z: 0, w: 1 },
@@ -283,6 +289,10 @@ export class KiteSimulation {
       x.x += v.x * h; x.y += v.y * h; x.z += v.z * h;
       turn(q, omega.x * h, omega.y * h, omega.z * h);
     }
+    // Sustained pull only: a single jerk must not make the line heavy.
+    let pull = 0;
+    for (let i = 0; i < this.n; i += 1) pull = Math.max(pull, this.lambda[i]! / (h * h));
+    this.peak += (pull - this.peak) * (1 - Math.exp(-h / 0.03));
     this.integrateNodes(h);
     this.solveLine(h);
     if (!this.held) this.collideKite(h);
@@ -354,11 +364,23 @@ export class KiteSimulation {
     addForceAt(f, t, r, drag * ux, drag * uy - k.tailMass * GRAVITY, drag * uz);
   }
 
+  /**
+   * Inertia of one line node. A light node on a short, hard-pulled segment swings
+   * sideways faster than the step can follow and would rattle from side to side,
+   * so its inertia (never its weight or drag) has a floor that grows with the pull.
+   */
+  private nodeMass(h: number): number {
+    const rest = this.lineLength / this.n;
+    const floor = Math.min(3 * this.peak * h * h / rest, 0.3 * this.kite.mass / this.n);
+    return Math.max(this.line.density * rest, floor);
+  }
+
   private integrateNodes(h: number): void {
     const { p, q, v, n, line, nodeAir } = this;
     const first = this.cut ? 0 : 1;
     const seg = this.lineLength / n;
-    const mass = line.density * seg;
+    const mass = this.nodeMass(h);
+    const fall = GRAVITY * h * line.density * seg / mass;
     const dragScale = 0.5 * AIR_DENSITY * line.dragCoefficient * line.diameter * seg / mass;
     q.set(p);
     for (let i = first; i < n; i += 1) {
@@ -373,7 +395,7 @@ export class KiteSimulation {
       // Implicit in the drag rate so a very light line stays stable in strong wind.
       const g = h * rate / (1 + h * rate);
       v[j] = v[j]! + g * ux;
-      v[j + 1] = v[j + 1]! + g * uy - GRAVITY * h;
+      v[j + 1] = v[j + 1]! + g * uy - fall;
       v[j + 2] = v[j + 2]! + g * uz;
       p[j] = p[j]! + v[j]! * h;
       p[j + 1] = p[j + 1]! + v[j + 1]! * h;
@@ -384,13 +406,13 @@ export class KiteSimulation {
 
   /**
    * Pull-only distance chain, including the kite's rotation. A taut line is one
-   * exact tridiagonal solve. If some segments would have to push, that solution
-   * seeds projected Gauss–Seidel sweeps, which settle which segments are slack.
+   * exact tridiagonal solve; with slack in it, every taut run is one, and an
+   * active-set loop settles which segments those are.
    */
   private solveLine(h: number): void {
     const { p, q, v, n, dir, lambda, diag, off, rhs, gap, pivot, kite: k, position: x, quaternion: quat } = this;
     const rest = this.lineLength / n;
-    const nodeW = 1 / (this.line.density * rest);
+    const nodeW = 1 / this.nodeMass(h);
     const handW = this.cut ? nodeW : 0;
     const compliance = rest / this.line.stiffness / (h * h);
     const kiteW = this.held ? 0 : 1 / (k.mass + k.addedMass);
@@ -425,19 +447,38 @@ export class KiteSimulation {
         ? -nodeW * (dir[j]! * dir[j + 3]! + dir[j + 1]! * dir[j + 4]! + dir[j + 2]! * dir[j + 5]!)
         : 0;
     }
-    pivot[0] = diag[0]!;
-    rhs[0] = gap[0]!;
-    for (let i = 1; i < n; i += 1) {
-      const m = off[i - 1]! / pivot[i - 1]!;
-      pivot[i] = diag[i]! - m * off[i - 1]!;
-      rhs[i] = gap[i]! - m * rhs[i - 1]!;
+    // Which segments pull is part of the answer: solve for a guess, drop those that would
+    // have to push, take back those that would be overstretched, until the guess holds.
+    const { taut } = this;
+    taut.fill(1);
+    let settled = false;
+    for (let round = 0; round < MAX_ROUNDS && !settled; round += 1) {
+      for (let i = 0; i < n; i += 1) {
+        if (!taut[i]) { pivot[i] = 1; rhs[i] = 0; continue; }
+        const m = i > 0 && taut[i - 1] ? off[i - 1]! / pivot[i - 1]! : 0;
+        pivot[i] = diag[i]! - (m === 0 ? 0 : m * off[i - 1]!);
+        rhs[i] = gap[i]! - (m === 0 ? 0 : m * rhs[i - 1]!);
+      }
+      for (let i = n - 1; i >= 0; i -= 1) {
+        lambda[i] = taut[i]
+          ? (rhs[i]! - (i < n - 1 && taut[i + 1] ? off[i]! * lambda[i + 1]! : 0)) / pivot[i]!
+          : 0;
+      }
+      settled = true;
+      for (let i = 0; i < n; i += 1) {
+        let pulls = lambda[i]! > 0;
+        if (!taut[i]) {
+          let need = gap[i]!;
+          if (i > 0) need -= off[i - 1]! * lambda[i - 1]!;
+          if (i < n - 1) need -= off[i]! * lambda[i + 1]!;
+          pulls = need > 1e-9;
+        }
+        if (pulls !== (taut[i] === 1)) { this.flip[i] = 1; settled = false; } else this.flip[i] = 0;
+      }
+      if (!settled) for (let i = 0; i < n; i += 1) if (this.flip[i]) taut[i] = taut[i] ? 0 : 1;
     }
-    let slack = false;
-    for (let i = n - 1; i >= 0; i -= 1) {
-      lambda[i] = (rhs[i]! - (i < n - 1 ? off[i]! * lambda[i + 1]! : 0)) / pivot[i]!;
-      if (lambda[i]! < 0) slack = true;
-    }
-    if (slack) {
+    if (!settled) {
+      // A sharply folded line can cycle; relax the last guess instead.
       for (let i = 0; i < n; i += 1) lambda[i] = Math.max(0, lambda[i]!);
       for (let sweep = 0; sweep < SLACK_SWEEPS; sweep += 1) {
         let change = 0;
@@ -549,6 +590,7 @@ export class KiteSimulation {
     }
     v.fill(0);
     this.lambda.fill(0);
+    this.peak = 0;
   }
 
   private savePrevious(): void {

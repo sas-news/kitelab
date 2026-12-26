@@ -112,8 +112,31 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
   },
 }
 
+/** Join equal corners, so that normals run smoothly over the cloth. */
+function mergeVertices(source: BufferGeometry): BufferGeometry {
+  const p = source.getAttribute('position'), t = source.getAttribute('uv')
+  const seen = new Map<string, number>()
+  const position: number[] = [], uv: number[] = [], index: number[] = []
+  for (let i = 0; i < p.count; i += 1) {
+    const key = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`
+    let at = seen.get(key)
+    if (at === undefined) {
+      at = seen.size
+      seen.set(key, at)
+      position.push(p.getX(i), p.getY(i), p.getZ(i))
+      uv.push(t.getX(i), t.getY(i))
+    }
+    index.push(at)
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  geometry.setIndex(index)
+  return geometry
+}
+
 /** The cloth: exactly the surfaces the physics uses, with the painting laid over them. */
-export function createSail(id: KiteId): BufferGeometry {
+export function createSail(id: KiteId, cuts = 1): BufferGeometry {
   const { wings, noseY, tailY } = KITES[id]
   const half = Math.max(...wings.map((w) => w.x[1]))
   const position: number[] = [], uv: number[] = [], color: number[] = []
@@ -123,10 +146,23 @@ export function createSail(id: KiteId): BufferGeometry {
       const a = corner(0, w.top[0]), b = corner(0, w.bottom[0]), c = corner(1, w.top[1]), d = corner(1, w.bottom[1])
       // A little fixed shade per panel keeps the folds readable without lighting.
       const shade = (side > 0 ? 0.93 : 1) * (w.z[0] < -0.1 ? 0.78 : 1)
-      for (const p of [a, b, c, c, b, d]) {
-        position.push(...p)
-        uv.push((p[0]! + half) / (2 * half), (p[1]! - tailY) / (noseY - tailY))
-        color.push(shade, shade, shade)
+      // Cut finely, the cloth can belly out between its sticks.
+      const belly = 0.11 * Math.abs(w.x[1] - w.x[0])
+      const at = (u: number, v: number): number[] => {
+        const p = [0, 1, 2].map((k) => (a[k]! * (1 - v) + b[k]! * v) * (1 - u) + (c[k]! * (1 - v) + d[k]! * v) * u)
+        if (cuts > 1) p[2]! -= belly * 4 * u * (1 - u) * Math.min(1, 5 * v * (1 - v) + 0.15)
+        return p
+      }
+      for (let i = 0; i < cuts; i += 1) {
+        for (let j = 0; j < cuts; j += 1) {
+          const u = i / cuts, v = j / cuts, s = 1 / cuts
+          const quad = [at(u, v), at(u, v + s), at(u + s, v), at(u + s, v), at(u, v + s), at(u + s, v + s)]
+          for (const p of side > 0 ? quad : [quad[0]!, quad[2]!, quad[1]!, quad[3]!, quad[5]!, quad[4]!]) {
+            position.push(...p)
+            uv.push((p[0]! + half) / (2 * half), (p[1]! - tailY) / (noseY - tailY))
+            color.push(shade, shade, shade)
+          }
+        }
       }
     }
   }
@@ -134,7 +170,12 @@ export function createSail(id: KiteId): BufferGeometry {
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(color, 3))
-  return geometry
+  if (cuts === 1) return geometry
+  geometry.deleteAttribute('color')
+  const smooth = mergeVertices(geometry)
+  geometry.dispose()
+  smooth.computeVertexNormals()
+  return smooth
 }
 
 /** Paints the face into a texture, 3×3 samples per texel. */

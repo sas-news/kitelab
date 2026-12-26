@@ -1,12 +1,14 @@
 /**
  * Plays the world the way a person would, on one device per run:
- *   tsx tests/e2e/play.ts desktop|mobile|vr
+ *   tsx tests/e2e/play.ts desktop|mobile|vr [flight|board]
+ * The two parts, flying and the sign board (with the beta graphics), can run side by side.
  * Needs `npm run dev` (KITELAB_URL) and a Chromium (CHROME_PATH, or Playwright's own).
  */
 import { mkdir, readFile } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
 
 const device = process.argv[2] ?? 'desktop'
+const part = process.argv[3]
 const url = process.env.KITELAB_URL ?? 'http://127.0.0.1:5173/'
 const out = process.env.SHOTS ?? 'test-results'
 await mkdir(out, { recursive: true })
@@ -33,7 +35,9 @@ const state = (p: Page = page) => p.evaluate(`(() => {
   return { phase: s.phase, reel: s.reel, held: r.held, height: s.height, line: s.sim.lineLength,
     tension: s.sim.tension, inVR: r.inVR, time: s.sim.time, tip: r.tip.toArray(), kite: [k.x, k.y, k.z] }
 })()`) as Promise<State>
+/** Pictures are for people to look at; a machine too busy to take one has not failed the test. */
 const shot = (name: string) => page.screenshot({ path: `${out}/${device}-${name}.png` })
+  .catch(() => console.log(`     ${device}: no picture of ${name}`))
 /** Software rendering is slow, so wait in simulated seconds. */
 async function sim(seconds: number): Promise<State> {
   const start = (await state()).time
@@ -42,7 +46,7 @@ async function sim(seconds: number): Promise<State> {
 }
 const travelled = (a: State, b: State) => Math.hypot(b.tip[0]! - a.tip[0]!, b.tip[2]! - a.tip[2]!)
 function check(name: string, ok: boolean, detail: unknown = ''): void {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${device}: ${name}`, detail)
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${device}: ${name}`, ok ? '' : detail)
   if (!ok) process.exitCode = 1
 }
 
@@ -115,8 +119,104 @@ await page.waitForFunction('window.kitelab.held', undefined, { timeout: 5000 }).
 check('grab picks the reel up', (await state()).held)
 
 check('the helper waits for the word', (await state()).phase === 'ready')
-// Fair weather for the rest, so that the outcome depends on the controls alone.
-await page.evaluate("window.kitelab.sky = 'calm'")
+
+/** Press a board button through the handler the platform calls. */
+const push = (id: string) => page.evaluate(`(() => {
+  let top = window.kitelab.root; while (top.parent) top = top.parent
+  let hit; top.traverse((o) => { if (o.userData.id === '${id}') hit = o })
+  hit.userData.onInteract('${id}')
+})()`)
+/** Fair weather, so that the outcome depends on the controls alone; no helper. */
+async function fairWeather(): Promise<void> {
+  for (let i = 0; i < 4 && await page.evaluate('window.kitelab.sky') !== 'calm'; i += 1) {
+    await push('kitelab-sky')
+    await page.waitForTimeout(300)
+  }
+  await page.evaluate('window.kitelab.session.assist = false')
+}
+
+if (part !== 'flight') {
+/** Where a board button is: direction error from the crosshair in pixels of turn, and its pose. */
+const find = (id: string) => page.evaluate(`(() => {
+  const r = window.kitelab; let top = r.root; while (top.parent) top = top.parent
+  let hit; top.traverse((o) => { if (o.userData.id === '${id}') hit = o })
+  const s = r.root.__r3f.root.getState(), at = r.tip.clone(), eye = r.tip.clone()
+  hit.updateWorldMatrix(true, false)
+  at.setFromMatrixPosition(hit.matrixWorld); s.camera.getWorldPosition(eye)
+  const local = s.camera.worldToLocal(at.clone())
+  return { yaw: Math.atan2(local.x, -local.z), pitch: Math.atan2(local.y, Math.hypot(local.x, local.z)),
+    at: at.toArray(), eye: eye.toArray(), aimed: r.aimed?.userData.id ?? null }
+})()`) as Promise<{ yaw: number; pitch: number; at: number[]; eye: number[]; aimed: string | null }>
+const lineChoice = () => page.evaluate('window.kitelab.unbreakable') as Promise<boolean | null>
+if (device === 'desktop') {
+  // Headless pointer lock reports positions rather than movements, so send the movement itself.
+  const turnTo = async (yaw: number, pitch: number) => {
+    await page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: ${yaw * 300}, movementY: ${-pitch * 300} }))`)
+    await page.waitForTimeout(400)
+  }
+  let target = await find('kitelab-line')
+  for (let i = 0; i < 14 && target.aimed !== 'kitelab-line'; i += 1) {
+    await turnTo(target.yaw, target.pitch)
+    target = await find('kitelab-line')
+    if (process.env.VERBOSE) console.log(target.yaw, target.pitch, target.aimed)
+  }
+  check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-line', target)
+  await shot('1b-aiming')
+  await page.mouse.click(400, 230)
+  await page.waitForTimeout(600)
+  check('a click then presses it, not the reel', await lineChoice() === true && (await state()).phase === 'ready', await lineChoice())
+  // Look back up at the kite's side of the field.
+  const kite = await find('kitelab-kite-diamond')
+  await turnTo(kite.yaw - 0.45, 0.35)
+  await page.waitForTimeout(600)
+  check('looking away gives clicks back to the reel', (await find('kitelab-line')).aimed === null)
+}
+if (device === 'vr') {
+  // The free hand: put the left controller right in front of the button, facing it.
+  const target = await find('kitelab-line')
+  await page.evaluate(`(() => {
+    const c = window.headset.controllers.left, h = window.headset.position
+    const at = ${JSON.stringify(target.at)}, eye = ${JSON.stringify(target.eye)}
+    const d = [0, 1, 2].map((i) => at[i] - eye[i]), k = 0.55, down = d[1] * k + 0.1
+    c.position.set(h.x + d[0] * k, h.y + d[1] * k, h.z + d[2] * k)
+    const yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]))
+    const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2)
+    c.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp)
+  })()`)
+  await page.waitForTimeout(1200)
+  for (let i = 0; i < 4 && await lineChoice() === null; i += 1) {
+    await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
+    await page.waitForTimeout(700)
+    await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
+    await page.waitForTimeout(500)
+  }
+  check('the free hand presses the board while the other holds the reel', await lineChoice() === true && (await state()).held, await lineChoice())
+}
+{
+  await fairWeather()
+  await push('kitelab-launch')
+  await push('kitelab-graphics')
+  await page.waitForTimeout(1500)
+  let s = await sim(1.5)
+  check('the beta graphics come up in flight', s.phase === 'flying', s)
+  await shot('5b-real')
+  await push('kitelab-page')
+  await page.waitForTimeout(500)
+  await push('kitelab-speed.up')
+  check('the settings page works', await page.evaluate('window.kitelab.goal.speed') === 6, await page.evaluate('window.kitelab.goal.speed'))
+  await push('kitelab-graphics')
+  await page.waitForTimeout(800)
+  s = await sim(0.5)
+  check('and go again', s.phase === 'flying', s)
+}
+}
+if (part === 'board') {
+  check('no errors', errors.length === 0, errors.slice(0, 6))
+  await browser.close()
+  process.exit()
+}
+if (part !== 'flight') { await push('kitelab-launch'); await page.waitForTimeout(500) }
+await fairWeather()
 const tap = async () => {
   // Down and up in one go: at a few frames a second, two round trips would be a long press.
   if (device === 'desktop') await page.mouse.click(400, 230)

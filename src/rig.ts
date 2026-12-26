@@ -1,4 +1,4 @@
-import { FlightSession, KITES, SKIES, Weather, type KiteId, type RenderState, type SkyId } from '@kitelab/kpe'
+import { FlightSession, KITES, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId } from '@kitelab/kpe'
 import { Object3D, Vector3 } from 'three'
 import { REEL_POLE_HEIGHT, WIND_LEVELS } from './constants'
 
@@ -21,18 +21,26 @@ export interface Rig {
   readonly tip: Vector3
   render: RenderState
   sky: SkyId
-  /** Chosen mean wind; the actual one eases toward it. */
-  windTarget: number
+  /** What the weather eases toward: a sky as it comes, or as adjusted by hand. */
+  goal: Sky['weather'] & { speed: number }
+  /** The goal has been adjusted by hand. */
+  custom: boolean
+  /** The player's choice about the line, kept across skies; null leaves it to the sky. */
+  unbreakable: boolean | null
+  lineScale: number
+  /** Button under the crosshair while the reel is in hand. */
+  aimed: Object3D | null
 }
 
-export function createRig(sky: SkyId, windTarget: number): Rig {
+export function createRig(sky: SkyId, speed: number): Rig {
   const seed = 1 + Math.floor(Math.random() * 1e6)
-  const wind = new Weather({ speed: windTarget, seed, ...SKIES[sky].weather })
+  const wind = new Weather({ speed, seed, ...SKIES[sky].weather })
   const tip = new Vector3(0, REEL_POLE_HEIGHT, 0).add(REEL_TIP)
   const session = new FlightSession(wind, tip)
   const rig: Rig = {
     wind, session, root: null, reel: null, held: false, viewModel: false, inVR: false,
-    tip, render: session.sim.getRenderState(), sky, windTarget,
+    tip, render: session.sim.getRenderState(), sky, aimed: null,
+    goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
   }
   setSky(rig, sky)
   return rig
@@ -40,11 +48,29 @@ export function createRig(sky: SkyId, windTarget: number): Rig {
 
 export function setSky(rig: Rig, sky: SkyId): void {
   rig.sky = sky
-  // Event timing depends on the period, so it switches at once while events are faded out.
-  Object.assign(rig.wind.config, { period: SKIES[sky].weather.period, calm: 0, squall: 0, shift: 0, whirl: 0 })
+  rig.goal = { ...SKIES[sky].weather, speed: rig.goal.speed }
+  rig.custom = false
+  restartEvents(rig)
   rig.session.assist = SKIES[sky].assist
-  rig.session.strength = SKIES[sky].strength
+  // Stays a usable number even where the line does not break by default.
+  rig.lineScale = Math.min(1, SKIES[sky].strength)
 }
+
+export const neverSnaps = (rig: Rig): boolean => rig.unbreakable ?? SKIES[rig.sky].strength === Infinity
+
+export function setGoal(rig: Rig, key: keyof Rig['goal'], value: number): void {
+  rig.goal[key] = value
+  if (key === 'period') restartEvents(rig)
+  if (key !== 'speed') rig.custom = true
+}
+
+/** Event timing depends on the period, so it switches at once while events are faded out. */
+function restartEvents(rig: Rig): void {
+  Object.assign(rig.wind.config, { period: rig.goal.period, calm: 0, squall: 0, shift: 0, whirl: 0 })
+}
+
+/** Whether to tell the player what to do about trouble. */
+export const coaches = (rig: Rig) => rig.custom || rig.sky === 'calm' || rig.sky === 'normal'
 
 export function setKite(rig: Rig, kite: KiteId): void {
   rig.session.changeKite(KITES[kite])
@@ -54,7 +80,8 @@ export function setKite(rig: Rig, kite: KiteId): void {
 /** Ease the weather toward the chosen sky and strength, so nothing snaps in flight. */
 export function easeWeather(rig: Rig, delta: number): void {
   const { config } = rig.wind
-  const goal = { ...SKIES[rig.sky].weather, speed: rig.windTarget }
+  const { goal } = rig
+  rig.session.strength = neverSnaps(rig) ? Infinity : rig.lineScale
   const t = 1 - Math.exp(-delta / 1.5)
   for (const key of Object.keys(goal) as (keyof typeof goal)[]) config[key] += (goal[key] - config[key]) * t
   rig.wind.centre.x = rig.tip.x

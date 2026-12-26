@@ -76,6 +76,21 @@ describe('KiteSimulation', () => {
     }
   });
 
+  it('does not rattle or stretch on a short line in a violent squall', () => {
+    const sim = fly(9, 5, 1);
+    sim.lineLength = 16;
+    (sim.wind as GustyWind).config.speed = 24;
+    let worst = 0;
+    for (let i = 0; i < 60 * 15; i += 1) {
+      sim.advance(1 / 60);
+      if (i < 60) continue;
+      const a = sim.getAnchor(), p = sim.position;
+      worst = Math.max(worst, Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z) / sim.lineLength);
+    }
+    expect(sim.time).toBeGreaterThan(10);
+    expect(worst).toBeLessThan(1.35);
+  });
+
   it.each([[4.5, 1], [5.5, 2], [5.5, 9], [7.5, 3], [9, 4]])(
     'stays up, nose up, for 60 s in %d m/s wind (seed %d)', (speed, seed) => {
       const sim = fly(speed, seed, 10);
