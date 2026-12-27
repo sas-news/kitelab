@@ -22,8 +22,11 @@ async function reach(side: 'left' | 'right', target: string): Promise<void> {
       const parent = r.root.__r3f.root.getState().camera.parent
       const d = parent.worldToLocal(to.clone()).sub(parent.worldToLocal(hand.position.clone()))
       const p = window.headset.controllers.${side}.position; p.set(p.x + d.x, p.y + d.y, p.z + d.z)
+      window.moved = r.root.__r3f.root.getState().gl.info.render.frame
     })()`)
-    await page.waitForTimeout(250)
+    // Not before the hand is seen where it has been put: corrected twice, it would overshoot.
+    await page.waitForFunction('window.kitelab.root.__r3f.root.getState().gl.info.render.frame > window.moved + 3', undefined, { timeout: 5000 }).catch(() => undefined)
+    await page.waitForTimeout(150)
   }
 }
 /** A point in the reel's own space: \`side\` −1/1, angle of the crank. */
@@ -55,7 +58,7 @@ await sim(page, 0.4)
 const after = await up()
 check('it turns over with the hand', before[1]! > 0.5 && after[1]! < -0.3, [before, after])
 await page.evaluate('window.headset.controllers.right.quaternion.set(...window.oldQ)')
-await sim(page, 0.4)
+await sim(page, 0.8)
 const gap = await get<number>('Math.hypot(...["x","y","z"].map((k) => r.root.worldToLocal(r.hands.right.position.clone())[k] - r.render.position[k]))')
   check('and stays in it', gap < 0.35, gap)
   await page.screenshot({ path: `${out}/hands-1-kite.png` }).catch(() => undefined)

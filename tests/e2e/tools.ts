@@ -1,6 +1,6 @@
 /**
  * Things other than the reel: binoculars, the camera on the line and its transmitter, and putting it all back.
- *   tsx tests/e2e/tools.ts [glasses|camera|sights|home|wheel|vr]
+ *   tsx tests/e2e/tools.ts [glasses|camera|contest|edge|home|wheel|vr]
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
 
@@ -25,13 +25,18 @@ const waiting = async (tool: string) => (await all(tool)).pop()!
 const place = (id: string) => get<number[]>(`${find(id)}.getWorldPosition(r.tip.clone()).toArray()`)
 const eye = () => get<number[]>(`${camera}.getWorldPosition(r.tip.clone()).toArray()`)
 const turn = (dx: number, dy: number) => page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { movementX: ${dx}, movementY: ${dy}, bubbles: true }))`)
+/** Until it is so, or for good if it never is: a fixed wait says more about the machine than about the world. */
+const until = (what: string, timeout = 8000) => page.waitForFunction(`(() => { const r = window.kitelab; return ${what} })()`, undefined, { timeout }).then(() => true, () => false)
+/** Two whole frames drawn. */
+const drawn = () => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
 async function face(at: number[]): Promise<void> {
   for (let j = 0; j < 16; j += 1) {
     const a = await get<{ x: number; y: number; behind: boolean }>(`(() => { const cam = ${camera}, w = r.tip.clone().set(${at.join()})
       const behind = w.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; w.project(cam); return { x: w.x, y: w.y, behind } })()`)
     if (!a.behind && Math.hypot(a.x, a.y) < 0.02) return
     await turn(a.behind ? 300 : Math.round(Math.max(-1.5, Math.min(1.5, a.x)) * 180), a.behind ? 0 : Math.round(-Math.max(-1.5, Math.min(1.5, a.y)) * 110))
-    await page.waitForTimeout(110)
+    await drawn()
+    await page.waitForTimeout(60)
   }
 }
 async function take(tool: string, kind = tool): Promise<void> {
@@ -133,19 +138,19 @@ if (part === 'camera') {
   check('and that took no photograph', shots === 0, shots)
   // Down and up in one go; see play.ts.
   await page.mouse.click(320, 180)
-  await page.waitForTimeout(500)
+  await until(`r.shots > ${shots}`)
   check('a click takes a photograph', await get<number>('r.shots') === shots + 1, await get('r.shots'))
   await face(await place('kitelab-kap-zoom'))
   await page.waitForTimeout(400)
   await page.mouse.click(320, 180)
-  await sim(page, 1.5)
+  await until(`r.kap.fov < ${wide} - 2`)
   const zoomOf = (fov: number) => Math.tan(Math.PI / 6) / Math.tan(fov * Math.PI / 360)
   check('a tap on the zoom goes a step closer, and takes no photograph', zoomOf(await get<number>('r.kap.fov')) - zoomOf(wide) > 0.05 && await get('r.shots') === shots + 1, [wide, await get('r.kap.fov')])
   // As XRift draws the player: headless for their own eyes, whole for everybody else's.
   const head = await get<number>(`(() => { const lens = { layers: null }; const gl = r.root.__r3f.root.getState().gl, draw = gl.render
     let seen = -1; gl.render = function (scene, camera) { if (camera !== ${camera} && Math.abs(camera.aspect - 16 / 9) < 0.01) seen = camera.layers.mask; return draw.call(this, scene, camera) }
     window.seenBy = () => { gl.render = draw; return seen }; return 0 })()`)
-  await page.waitForTimeout(700)
+  await drawn(); await page.waitForTimeout(2500)
   const mask = await page.evaluate('window.seenBy()') as number
   check('players have their heads in its picture', head === 0 && (mask & (1 << 10)) !== 0 && (mask & (1 << 9)) === 0, mask)
   // A second kite with a camera: two clicks go from one to the other, and take no photograph.
@@ -154,15 +159,16 @@ if (part === 'camera') {
   await push(page, 'kitelab-kap-mount')
   await page.waitForFunction('window.kitelab.cameras === 2', undefined, { timeout: 5000 }).catch(() => undefined)
   await turn(0, -200)
-  await page.waitForTimeout(400)
+  await drawn(); await page.waitForTimeout(400)
   const owner = () => get<string>(`(() => { let t = r.root, hit = ''; t.traverse((o) => { if (typeof o.text === 'string' && /^じぶん \\dつめ$/.test(o.text)) hit = o.text }); return hit })()`)
-  await page.waitForFunction('true')
+  const reads = (n: number) => until(`(() => { let t = r.root, hit = false; t.traverse((o) => { hit ||= o.text === 'じぶん ${n}つめ' }); return hit })()`)
+  await reads(2)
   const showing = await owner()
   await page.mouse.click(320, 180); await page.mouse.click(320, 180)
-  await page.waitForTimeout(1200)
+  await reads(1); await page.waitForTimeout(1200)
   check('two clicks go to the other camera', showing === 'じぶん 2つめ' && await owner() === 'じぶん 1つめ' && await get('r.shots') === shots + 1, [showing, await owner(), await get('r.shots')])
   await page.mouse.click(320, 180)
-  await page.waitForTimeout(1200)
+  await until(`r.shots > ${shots + 1}`)
   check('one still takes a photograph', await get('r.shots') === shots + 2, await get('r.shots'))
   await push(page, 'kitelab-kite-which')
   await page.keyboard.press('g')
@@ -172,27 +178,45 @@ if (part === 'camera') {
   check('it can be taken off in flight', await get('r.design.camera === "none" && s.phase === "flying" && !r.kap.out'), await get('[r.design.camera, s.phase]'))
 }
 
-if (part === 'sights') {
+if (part === 'contest') {
+  await page.waitForFunction('window.kitelab.land', undefined, { timeout: 30_000 })
   await hoist()
-  const board = (words: string) => page.waitForFunction(`(() => { let t = window.kitelab.root, hit = false; while (t.parent) t = t.parent
-    t.traverse((o) => { hit ||= typeof o.text === 'string' && o.text.includes('${words}') }); return hit })()`, undefined, { timeout: 8000 }).then(() => true, () => false)
-  check('the board says what there is to look for', await board('見つけた景色 0／8'))
-  // Up on a hundred metres of line, as it would be after a few minutes.
-  await get(`(() => { const nodes = new Float32Array(75), to = [0, 80, -60]; for (let i = 0; i < 25; i += 1) for (let k = 0; k < 3; k += 1) nodes[i * 3 + k] = r.tip.getComponent(k) + (to[k] - r.tip.getComponent(k)) * i / 24
-    s.adopt({ position: { x: 0, y: 80, z: -60 }, quaternion: { ...r.render.quaternion }, velocity: { x: 0, y: 0, z: 0 }, nodes, length: 100 }) })()`)
+  const board = (words: string, wait = 8000) => page.waitForFunction(`(() => { let t = window.kitelab.root, hit = false; while (t.parent) t = t.parent
+    t.traverse((o) => { hit ||= typeof o.text === 'string' && o.text.includes('${words}') }); return hit })()`, undefined, { timeout: wait }).then(() => true, () => false)
+  await push(page, 'kitelab-kap-game')
+  check('a contest is announced', await board('ではじまります') && await get('r.tasks.length === 3'))
   await push(page, 'kitelab-kap-mode')
-  // Towards the whale, some way to the right of straight ahead.
-  const aim = () => get(`Object.assign(r.kap.goal, { mode: 'free', pan: -0.36, tilt: -0.22, fov: 45 })`)
-  await aim(); await sim(page, 1.5); await aim(); await sim(page, 1.5)
-  check('the camera is high up', await get<number>('r.kap.position.y') > 45, await get('r.kap.position.toArray()'))
+  // Up where the first picture was taken from, more or less, as it would be after some minutes.
+  await get(`(() => { const p = r.tasks[0].position, k = p.length() / (p.length() + 2.2), nodes = new Float32Array(75), to = [p.x / k, p.y / k, p.z / k]
+    for (let i = 0; i < 25; i += 1) for (let n = 0; n < 3; n += 1) nodes[i * 3 + n] = r.tip.getComponent(n) + (to[n] - r.tip.getComponent(n)) * i / 24
+    s.adopt({ position: { x: to[0], y: to[1], z: to[2] }, quaternion: { ...r.render.quaternion }, velocity: { x: 0, y: 0, z: 0 }, nodes, length: Math.hypot(to[0], to[1], to[2]) }) })()`)
+  await take('camera')
+  check('it begins', await board('1問め／3', 30_000))
+  const aim = () => get(`Object.assign(r.kap.goal, { mode: 'free', pan: r.tasks[0].pan, tilt: r.tasks[0].tilt, fov: r.tasks[0].fov })`)
+  await aim(); await sim(page, 1.2); await aim(); await sim(page, 0.8)
   await push(page, 'kitelab-kap-shoot')
-  check('a photograph of a sight counts as found', await board('見つけた景色 1／8'), await get('[r.kap.position.toArray(), r.kap.pan, r.kap.tilt, r.kap.fov]'))
-  await page.waitForTimeout(700)
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: `${out}/tools-8-contest.png` })
+  const points = await get<number>(`(() => { let t = r.root, hit = -1; while (t.parent) t = t.parent; t.traverse((o) => { const m = typeof o.text === 'string' && /この問 (\\d+)点/.exec(o.text); if (m) hit = Number(m[1]) }); return hit })()`)
+  check('a picture much like it gets many points', points > 40, [points, await get('[r.kap.position.toArray(), r.tasks[0]]')])
+  await get(`Object.assign(r.kap.goal, { pan: r.tasks[0].pan + 2 })`); await sim(page, 2)
   await push(page, 'kitelab-kap-shoot')
-  check('but only once', await board('くじらの地上絵') && await board('見つけた景色 1／8'))
-  await face(await place('kitelab-kap-shoot'))
-  await page.waitForTimeout(600)
-  await page.screenshot({ path: `${out}/tools-8-sights.png` })
+  check('and a worse one takes none away', await board(`最高 ${points}点`))
+  await get(`Object.assign(r.kap.goal, { pan: r.tasks[0].pan })`)
+  await page.mouse.down(); await sim(page, 2)
+  await page.screenshot({ path: `${out}/tools-9-whole.png` })
+  check('held down, its picture fills the view', await get<boolean>(`(() => { let t = r.root, wide = 0; while (t.parent) t = t.parent; const cam = ${camera}; t.traverse((o) => { if (o.isMesh && o.renderOrder === 995) { let on = true; for (let q = o; q; q = q.parent) on &&= q.visible; if (on) wide = Math.max(wide, o.getWorldScale(r.tip.clone()).x) } }); return wide >= 2 * Math.tan(cam.fov * Math.PI / 360) * cam.aspect * 0.98 })()`))
+  await page.mouse.up()
+}
+
+if (part === 'edge') {
+  // Walking on and on: the hollow ends somewhere, and nobody falls off or looks over its rim.
+  await page.keyboard.down('Shift'); await page.keyboard.down('w')
+  let far = 0, still = 0
+  for (let i = 0; i < 900 && still < 12; i += 1) { await page.waitForTimeout(100); const [x, , z] = await eye(), now = Math.hypot(x!, z!); still = now > 100 && now - far < 0.05 ? still + 1 : 0; far = Math.max(far, now) }
+  await page.keyboard.up('w'); await page.keyboard.up('Shift')
+  check('the field has an end', far > 190 && far < 224, far)
+  await page.screenshot({ path: `${out}/tools-10-edge.png` })
 }
 
 if (part === 'home') {
@@ -295,5 +319,6 @@ if (part === 'vr') {
   check('binoculars work held to the eyes', await get('r.tool === "glasses"'), await get('r.tool'))
   await page.screenshot({ path: `${out}/tools-6-vr-glasses.png` }).catch(() => undefined)
 }
+{ const [, high] = await eye(); check('the player still stands on the ground', high! > 0.9 && high! < 2.4, high) }
 check('no errors', errors.length === 0, errors.slice(0, 5))
 await browser.close()

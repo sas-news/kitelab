@@ -1,4 +1,4 @@
-import type { Fog, Camera, Object3D, Scene, WebGLRenderer, WebGLRenderTarget } from 'three'
+import type { PerspectiveCamera, Camera, Object3D, Scene, WebGLRenderer, WebGLRenderTarget } from 'three'
 
 /** Things only the player's own eyes should see: view models, figures, and every screen showing a lens's picture. */
 export const eyesOnly = new Set<Object3D>()
@@ -7,6 +7,9 @@ export const forEyesOnly = (node: Object3D | null): (() => void) | undefined => 
   eyesOnly.add(node)
   return () => { eyesOnly.delete(node) }
 }
+
+/** Puts up what only a lens sees, for that lens; with null it is taken down again. */
+export const lensOnly = new Set<(lens: PerspectiveCamera | null) => void>()
 
 const hidden: Object3D[] = []
 
@@ -19,11 +22,9 @@ export function renderView(gl: WebGLRenderer, scene: Scene, lens: Camera, target
   gl.shadowMap.autoUpdate = false
   gl.setRenderTarget(target)
   gl.clear()
-  // The haze lies low: from up there one sees a good deal further.
-  const fog = scene.fog as Fog | null, far = fog?.far ?? 0
-  if (fog && far) fog.far = far + Math.max(0, lens.matrixWorld.elements[13]! - 10) * 14
+  for (const show of lensOnly) show(lens as PerspectiveCamera)
   gl.render(scene, lens)
-  if (fog && far) fog.far = far
+  for (const show of lensOnly) show(null)
   gl.setRenderTarget(previous)
   gl.shadowMap.autoUpdate = shadows
   gl.xr.enabled = xr

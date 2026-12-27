@@ -3,6 +3,8 @@ import type { Peer } from './net'
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
 import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
+import type { Task } from './contest'
+import type { Land } from './land'
 import type { Knot } from './tangles'
 import { Euler, type Object3D, Vector3, Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
@@ -166,6 +168,10 @@ export interface Rig extends OfFlight {
   busy: boolean
   /** On a flat screen: where the hand is that has hold of the line. */
   lineHold: Vector3 | null
+  /** The land beyond the rim, once it has been loaded. */
+  land: Land | null
+  /** What is to be photographed in the contest that is on. */
+  tasks: readonly Task[]
   /** Somebody else's line in the player's hands: which, how far from its reel, and where the hand is. */
   readonly pulls: Map<Side | 'flat', Pull>
   readonly kite: KiteId
@@ -216,7 +222,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
   const wind = new Weather({ speed, seed: SEED, ...SKIES[sky].weather })
   const state = {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
-    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, pulls: new Map<Side | 'flat', Pull>(),
+    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, land: null, tasks: [], pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
     inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,

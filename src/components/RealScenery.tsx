@@ -1,14 +1,15 @@
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, CircleGeometry, Color, DataTexture, type DirectionalLight, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry,
-  LinearFilter, MathUtils, Mesh, MeshLambertMaterial, type MeshStandardMaterial, PMREMGenerator, RGFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry,
+  LinearFilter, LinearMipmapLinearFilter, MathUtils, Mesh, MeshLambertMaterial, type MeshStandardMaterial, PMREMGenerator, RGFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry,
   SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3,
 } from 'three'
-import { HOURS, sunOf, useLook } from '../graphics'
+import { clearOf, HOURS, sunOf, useLook } from '../graphics'
 import { detectFlatDevice } from '../platform/device'
 import type { Rig } from '../rig'
+import { Landscape } from './Landscape'
 
 const GRASS_PATCH = 34
 /** Our own ground gives way to the photographed field between these distances. */
@@ -72,7 +73,7 @@ function createSky(): ShaderMaterial {
     uniforms: { uPhoto: { value: null }, uTurn: { value: 0 }, uGround: { value: new Vector3() },
       uSkyline: { value: null }, uSun: { value: new Vector3(0, 1, 0) }, uPhase: { value: 0 }, uWay: { value: new Vector2(0, -1) },
       uDrift: { value: new Vector2() }, uShade: { value: 1 }, uClear: { value: 0 },
-      uTime: { value: 0 }, uForce: { value: 0 }, uFar: { value: 100 },
+      uTime: { value: 0 }, uForce: { value: 0 }, uFar: { value: 100 }, uLow: { value: 0 },
     },
     vertexShader: /* glsl */`
       varying vec3 vDir;
@@ -83,7 +84,7 @@ function createSky(): ShaderMaterial {
       }`,
     fragmentShader: /* glsl */`
       varying vec3 vDir;
-      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade, uTime, uForce, uFar; uniform vec3 uGround, uSun; uniform vec2 uWay;
+      uniform sampler2D uPhoto, uSkyline; uniform float uTurn, uPhase, uShade, uTime, uForce, uFar, uLow; uniform vec3 uGround, uSun; uniform vec2 uWay;
       ${NOISE}
       ${CLOUD_SHADOW}
       float across(vec3 d) { return (atan(d.x, -d.z) - uTurn) / 6.2831853 + 0.5; }
@@ -101,7 +102,7 @@ function createSky(): ShaderMaterial {
         vec2 leaves = vec2(noise2(vec2(u * 900.0 + uTime * 2.2, e * 170.0)), noise2(vec2(u * 900.0, e * 170.0 - uTime * 2.6))) - 0.5;
         return tree * uForce * gust * (vec2(bend * 0.0024 * smoothstep(0.0, 0.3, top) + 0.0002, 0.0) + leaves * vec2(0.0016, 0.006));
       }
-      vec3 photo(float u, float e) { return texture2D(uPhoto, vec2(u, 1.0 - min(below(e), 0.995))).rgb; }
+      vec3 photo(float u, float e) { return textureLod(uPhoto, vec2(u, 1.0 - min(below(e), 0.995)), 0.0).rgb; }
       // The clouds are a flat ceiling: moving along it, they hurry overhead and creep near the horizon.
       vec3 cloud(vec2 at) {
         vec3 s = normalize(vec3(at.x, 1.0, at.y));
@@ -114,11 +115,9 @@ function createSky(): ShaderMaterial {
         // The land is not infinitely far: a round wall of trees and the ground up to it,
         // looked at from where the player really stands.
         vec3 eye = cameraPosition;
-        // From high up one sees beyond the nearest trees: the plain goes on.
-        float reach = mix(uFar, 900.0, smoothstep(6.0, 40.0, eye.y));
-        eye.xz *= min(1.0, 0.75 * reach / max(length(eye.xz), 0.001));
+        eye.xz *= min(1.0, 0.75 * uFar / max(length(eye.xz), 0.001));
         float a = max(dot(d.xz, d.xz), 1e-6), b = dot(eye.xz, d.xz);
-        float far = (-b + sqrt(max(0.0, b * b - a * (dot(eye.xz, eye.xz) - reach * reach)))) / a;
+        float far = (-b + sqrt(max(0.0, b * b - a * (dot(eye.xz, eye.xz) - uFar * uFar)))) / a;
         float wall = far;
         if (d.y < 0.0) far = min(far, eye.y / -d.y);
         vec3 s = normalize(eye + d * far - vec3(0.0, 1.6, 0.0));
@@ -134,7 +133,9 @@ function createSky(): ShaderMaterial {
         }
         // Neither the land nor the sun itself may drift away.
         float free = smoothstep(0.0, 0.12, up(d) - land(across(d))) * smoothstep(0.1, 0.45, acos(clamp(dot(d, uSun), -1.0, 1.0)));
-        float sky = smoothstep(0.0, 0.05, e - land(u));
+        // Above the rim the real land takes the place of the photographed one: only its sky is left.
+        float rise = smoothstep(7.0, 16.0, cameraPosition.y);
+        float sky = max(smoothstep(0.0, 0.05, e - land(u)), rise);
         if (uClear > 0.5) {
           // Stars and moon keep their places; thin clouds pass before them, lit by the moon.
           vec2 at = d.xz / max(d.y, 0.05) - uDrift * 0.004;
@@ -150,11 +151,17 @@ function createSky(): ShaderMaterial {
           vec3 clouds = mix(cloud(at - uWay * (one - 0.5) * free), cloud(at - uWay * (two - 0.5) * free), abs(2.0 * one - 1.0));
           c = mix(c, clouds, sky);
         }
-        if (d.y < 0.0) {
+        if (d.y < 0.0 && rise < 1.0) {
           float away = max(0.1, cameraPosition.y) / max(-d.y, 0.002);
           c *= mix(mix(uShade, 1.0, sunAt(cameraPosition.xz + d.xz * away)), 1.0, smoothstep(50.0, 130.0, away));
         }
-        gl_FragColor = vec4(mix(c, uGround, smoothstep(0.96, 1.0, down)), 1.0);
+        // The photograph from above its trees up, spread over the whole of the sky.
+        if (rise > 0.0) {
+          float v = across(d), q = max(0.0, up(d));
+          vec3 haze = textureLod(uPhoto, vec2(v, 1.0 - below(uLow + 0.07)), 5.0).rgb;
+          c = mix(c, mix(haze, photo(v, uLow + q * (1.0 - uLow / 1.5708)), smoothstep(0.005, 0.12, q)), rise);
+        }
+        gl_FragColor = vec4(mix(c, uGround, smoothstep(0.96, 1.0, down) * (1.0 - rise)), 1.0);
         #include <colorspace_fragment>
       }`,
   })
@@ -316,10 +323,10 @@ export function RealScenery({ rig }: { rig: Rig }) {
   // Light everything by the very photograph that is shown, and hand the scene back unchanged.
   useEffect(() => {
     photo.colorSpace = SRGBColorSpace
-    // Wraps round; no mipmaps, which would draw a seam where it does.
+    // Wraps round. Only ever read at a size that is asked for, as one worked out would draw a seam there; the small ones colour the haze.
     photo.wrapS = RepeatWrapping
-    photo.minFilter = LinearFilter
-    photo.generateMipmaps = false
+    photo.minFilter = LinearMipmapLinearFilter
+    photo.generateMipmaps = true
     photo.needsUpdate = true
     turf.colorSpace = SRGBColorSpace
     turf.wrapS = RepeatWrapping
@@ -343,6 +350,7 @@ export function RealScenery({ rig }: { rig: Rig }) {
     u.uShade!.value = hour.shade
     u.uFar!.value = hour.distance
     u.uClear!.value = hour.night ? 1 : 0
+    u.uLow!.value = clearOf(hour)
     u.uDrift!.value = objects.drift
     const g = objects.ground.uniforms
     g.uTurf.value = turf
@@ -440,6 +448,7 @@ export function RealScenery({ rig }: { rig: Rig }) {
         shadow-camera-near={1} shadow-camera-far={140}
       />
       <primitive object={objects.sky} />
+      <Suspense fallback={null}><Landscape rig={rig} photo={photo} /></Suspense>
       <primitive object={objects.ground.mesh} />
       <primitive object={objects.grass.mesh} />
     </>

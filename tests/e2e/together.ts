@@ -71,7 +71,7 @@ async function lock(p: Player): Promise<void> {
   await p.page.waitForFunction('document.pointerLockElement', undefined, { timeout: 5000 }).catch(() => undefined)
   await p.page.waitForTimeout(300)
 }
-const tag = await get<number>(one, 'r.active.tag'), high = await get<number>(one, 's.height')
+const tag = await get<number>(one, 'r.active.tag')
 /** Take somebody else's reel by looking at it and pressing G, as with one's own. */
 async function takeIt(p: Player): Promise<void> {
   await lock(p)
@@ -84,7 +84,10 @@ async function takeIt(p: Player): Promise<void> {
 }
 const owns = (p: Player) => get<boolean>(p, `r.flights.some((f) => f.tag === ${tag})`)
 const sees = (p: Player) => get<boolean>(p, `r.peers.has(${tag})`)
+// Its height is noted by the owner up to the last frame before the other has it: a kite climbs meanwhile.
+await get(one, `(() => { const f = r.flights.find((f) => f.tag === ${tag}); const note = () => { if (r.flights.includes(f)) { window.last = f.session.height; requestAnimationFrame(note) } }; note() })()`)
 await takeIt(two)
+const high = await one.page.evaluate('window.last') as number
 await one.page.waitForFunction(`window.kitelab.peers.has(${tag})`, undefined, { timeout: 5000 }).catch(() => undefined)
 check('it can be taken in the hand', await owns(two) && !await sees(two) && !await owns(one) && await sees(one), [await owns(two), await sees(two), await owns(one), await sees(one)])
 check('and there is one of it, for both', await reels(one, tag) === 1 && await reels(two, tag) === 1, [await reels(one, tag), await reels(two, tag)])

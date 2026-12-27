@@ -4,14 +4,14 @@ import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Float32BufferAttribute, type Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
-  MeshLambertMaterial, Quaternion, SphereGeometry, Vector2, Vector3,
+  MeshLambertMaterial, Quaternion, Vector3,
 } from 'three'
 import { COLORS } from '../constants'
 import type { Rig } from '../rig'
 import { useLook } from '../graphics'
-import { EDGE, HILLS, SUNK } from '../sights'
+import { EDGE } from '../land'
+import { Landscape } from './Landscape'
 import { RealScenery } from './RealScenery'
-import { Sights } from './Sights'
 import { Surface } from './Surface'
 
 function random(seed: number): () => number {
@@ -40,49 +40,6 @@ function scatter(
   }
   mesh.frustumCulled = false
   return mesh
-}
-
-function createSky(): BufferGeometry {
-  const geometry = new SphereGeometry(950, 24, 16)
-  const top = new Color(COLORS.skyTop), low = new Color(COLORS.horizon), c = new Color()
-  const position = geometry.getAttribute('position')
-  const colors: number[] = []
-  for (let i = 0; i < position.count; i += 1) {
-    const h = Math.max(0, position.getY(i) / 950)
-    c.lerpColors(low, top, Math.pow(h, 0.55))
-    colors.push(c.r, c.g, c.b)
-  }
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return geometry
-}
-
-function createMeadow(): BufferGeometry {
-  const next = random(3)
-  // A grid that widens outward: soft patches near the player, few triangles far away.
-  const cells = 56
-  const positions: number[] = [], colors: number[] = [], index: number[] = []
-  const a = new Color('#6fa24a'), b = new Color('#8fbb5a'), c = new Color()
-  const at = (i: number) => { const u = i / cells * 2 - 1; return Math.sign(u) * (30 * Math.abs(u) + 905 * Math.abs(u) ** 5) }
-  const row = cells + 1
-  for (let i = 0; i < row; i += 1) {
-    for (let k = 0; k < row; k += 1) {
-      positions.push(at(k), 0, at(i))
-      // Only where the cells are about as long as wide: drawn out, a patch would be a streak across the field.
-      const wide = at(Math.min(cells, k + 1)) - at(Math.max(0, k - 1)), deep = at(Math.min(cells, i + 1)) - at(Math.max(0, i - 1))
-      c.lerpColors(a, b, 0.5 + (next() - 0.5) * (Math.min(wide, deep) / Math.max(wide, deep)) ** 0.7)
-      colors.push(c.r, c.g, c.b)
-      if (i < cells && k < cells) {
-        const p = i * row + k
-        index.push(p, p + row, p + 1, p + 1, p + row, p + row + 1)
-      }
-    }
-  }
-  const meadow = new BufferGeometry()
-  meadow.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  meadow.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  meadow.setIndex(index)
-  meadow.computeVertexNormals()
-  return meadow
 }
 
 /** Five leaning blades, dark at the root and lit at the tip. */
@@ -122,7 +79,7 @@ function createFlower(): BufferGeometry {
   return geometry
 }
 
-function createProps(sway: Sway): InstancedMesh[] {
+function createProps(): InstancedMesh[] {
   const next = random(11)
   const ring = (min: number, max: number, p: Vector3) => {
     const angle = next() * Math.PI * 2
@@ -139,58 +96,7 @@ function createProps(sway: Sway): InstancedMesh[] {
     s.setScalar(0.8 + next() * 0.5)
     return next() * 6.28
   })
-  const spots = Array.from({ length: 80 }, () => {
-    const p = new Vector3()
-    ring(135, 260, p)
-    return { p, size: 5 + next() * 6 }
-  })
-  const trunks = scatter(new CylinderGeometry(0.05, 0.07, 0.5, 5).translate(0, 0.25, 0), swaying(new MeshLambertMaterial({ color: '#6b4d33' }), sway), 80, (i, p, s) => {
-    p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return 0
-  })
-  const crowns = scatter(new IcosahedronGeometry(0.42, 1).translate(0, 0.72, 0), swaying(new MeshLambertMaterial({ color: '#3f7440', flatShading: true }), sway), 80, (i, p, s) => {
-    p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return i
-  })
-  const hills = scatter(new SphereGeometry(1, 28, 12), new MeshLambertMaterial({ color: '#7fa88a' }), HILLS.length, (i, p, s) => {
-    const h = HILLS[i]!
-    p.set(h.x, -SUNK, h.z)
-    s.set(h.deep, h.tall, h.wide)
-    return -h.turn
-  })
-  return [grass, flowers, trunks, crowns, hills]
-}
-
-function createClouds(): InstancedMesh {
-  const next = random(29)
-  const centre = new Vector3()
-  return scatter(new IcosahedronGeometry(1, 2), new MeshBasicMaterial({ color: '#ffffff', fog: false, transparent: true, opacity: 0.88 }), 75, (i, p, s) => {
-    if (i % 5 === 0) centre.set((next() - 0.5) * 1100, 120 + next() * 90, (next() - 0.5) * 1100)
-    p.copy(centre)
-    p.x += (i % 5 - 2) * 15
-    p.y += next() * 6
-    p.z += (next() - 0.5) * 16
-    const size = 16 - Math.abs(i % 5 - 2) * 4
-    s.set(size, size * 0.5, size * 0.8)
-    return 0
-  })
-}
-
-interface Sway { uTime: { value: number }; uWind: { value: Vector2 } }
-
-/** The whole tree leans a little and swings slowly back, each in its own time; nothing about its shape changes. */
-function swaying(material: MeshLambertMaterial, sway: Sway): MeshLambertMaterial {
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, sway)
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uWind;')
-      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
-        float own = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 1.3;
-        float high = transformed.y * transformed.y, force = min(1.6, length(uWind) / 6.0);
-        vec2 way = uWind / max(0.01, length(uWind));
-        // The crowns are turned about the trunk; lean along the wind all the same.
-        mat2 turnBack = mat2(normalize(instanceMatrix[0].xz), normalize(instanceMatrix[2].xz));
-        transformed.xz += (way * force * (0.02 + 0.014 * sin(uTime * 0.8 + own)) * high) * turnBack;`)
-  }
-  return material
+  return [grass, flowers]
 }
 
 /** The field: one collider and one wind for both looks; only the drawing differs. */
@@ -198,19 +104,16 @@ export function Scenery({ rig }: { rig: Rig }) {
   const real = useLook().graphics === 'real'
   return (
     <>
-      <RigidBody type="fixed" colliders="cuboid" friction={0.8}>
-        <mesh position={[0, -0.55, 0]} visible={!real}>
-          <boxGeometry args={[600, 1, 600]} />
-          <meshLambertMaterial color="#6fa24a" />
-        </mesh>
+      {/* Neither is seen: without `includeInvisible` there would be nothing to stand on. */}
+      <RigidBody type="fixed" colliders="cuboid" friction={0.8} includeInvisible>
+        <mesh position={[0, -0.55, 0]} visible={false}><boxGeometry args={[600, 1, 600]} /></mesh>
       </RigidBody>
       {/* A quiet end to the field, so that nobody walks off it. */}
-      <RigidBody type="fixed" colliders="cuboid">
-        {[[EDGE, 0], [-EDGE, 0], [0, EDGE], [0, -EDGE]].map(([x, z]) => (
-          <mesh key={`${x}${z}`} position={[x!, 10, z!]} visible={false}><boxGeometry args={x ? [2, 24, EDGE * 2] : [EDGE * 2, 24, 2]} /></mesh>
+      <RigidBody type="fixed" colliders="cuboid" includeInvisible>
+        {Array.from({ length: 16 }, (_, i) => i / 16 * Math.PI * 2).map((a) => (
+          <mesh key={a} position={[Math.sin(a) * (EDGE + 1), 10, Math.cos(a) * (EDGE + 1)]} rotation={[0, a, 0]} visible={false}><boxGeometry args={[EDGE * 0.42, 24, 2]} /></mesh>
         ))}
       </RigidBody>
-      <Sights />
       {/* The simple field stays until the photographs have arrived. */}
       {real ? <Suspense fallback={<SimpleScenery rig={rig} />}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
       <WindStreaks rig={rig} />
@@ -221,46 +124,31 @@ export function Scenery({ rig }: { rig: Rig }) {
 }
 
 function SimpleScenery({ rig }: { rig: Rig }) {
-  const clouds = useRef<Group>(null)
-  const objects = useMemo(() => {
-    const sway: Sway = { uTime: { value: 0 }, uWind: { value: new Vector2() } }
-    return { sway, sky: createSky(), meadow: createMeadow(), props: createProps(sway), clouds: createClouds() }
-  }, [])
-  const air = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
+  const props = useMemo(createProps, [])
   useEffect(() => () => {
-    objects.sky.dispose()
-    objects.meadow.dispose()
-    for (const mesh of [...objects.props, objects.clouds]) {
+    for (const mesh of props) {
       mesh.geometry.dispose()
       ;(mesh.material as Material).dispose()
       mesh.dispose()
     }
-  }, [objects])
-
-  useFrame((_, delta) => {
-    const { uTime, uWind } = objects.sway, { time } = rig.session.sim, ease = 1 - Math.exp(-delta * 1.5)
-    rig.wind.sample(rig.tip.x, 6, rig.tip.z, time, air)
-    uTime.value = time
-    uWind.value.x += (air.x - uWind.value.x) * ease
-    uWind.value.y += (air.z - uWind.value.y) * ease
-    // Clouds ride the same wind; wrap long before they run out.
-    if (clouds.current) clouds.current.position.z = 200 - (rig.session.sim.time * 2.5) % 400
-  })
-
+  }, [props])
   return (
     <>
-      <fog attach="fog" args={[COLORS.horizon, 120, 1050]} />
+      <fog attach="fog" args={[COLORS.horizon, 500, 5000]} />
       <hemisphereLight args={['#dcefff', '#87a35f', 1.7]} />
-      <directionalLight position={[60, 90, 50]} intensity={1.9} color="#fff3dc" />
-      <mesh geometry={objects.sky} renderOrder={-10}>
-        <meshBasicMaterial vertexColors side={BackSide} fog={false} depthWrite={false} toneMapped={false} />
-      </mesh>
-      <mesh geometry={objects.meadow}><meshLambertMaterial vertexColors /></mesh>
-      {objects.props.map((mesh, i) => <primitive key={i} object={mesh} />)}
-      <group ref={clouds}><primitive object={objects.clouds} /></group>
+      <directionalLight position={[74, 74, 58]} intensity={1.9} color="#fff3dc" />
+      {/* A bare meadow until the land has arrived. */}
+      <Suspense fallback={<Bare />}><Landscape rig={rig} /></Suspense>
+      {props.map((mesh, i) => <primitive key={i} object={mesh} />)}
     </>
   )
 }
+const Bare = () => (
+  <>
+    <mesh renderOrder={-10}><sphereGeometry args={[950, 24, 16]} /><meshBasicMaterial color={COLORS.horizon} side={BackSide} fog={false} depthWrite={false} /></mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[400, 48]} /><meshLambertMaterial color="#7fae52" /></mesh>
+  </>
+)
 
 const STREAKS = 48
 

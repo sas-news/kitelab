@@ -1,16 +1,16 @@
 import { CAMERA_MOUNTS, type CameraMount } from '@kitelab/kpe'
 import { RoundedBox, Text, useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { LAYERS, useInstanceEvent, useUsers, useXRift } from '@xrift/world-components'
+import { LAYERS, useInstanceEvent, useInstanceState, useUsers, useXRift } from '@xrift/world-components'
 import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Euler, type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, PerspectiveCamera, Quaternion, type Texture, Vector3, type WebGLRenderTarget,
 } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
 import { type Aim, AIM_MODES, type AimMode, type AimOrder, isAimOrder, type Kap } from '../kap'
-import { useLook } from '../graphics'
 import { MOUNT_LABELS } from '../kites'
-import { SIGHTS, sightsIn } from '../sights'
+import { type Contest, EACH, isContest, isScore, likeness, NOBODY, type Score, setLens, type Stage, stageOf, type Task, TASKS, tasksOf, totalOf } from '../contest'
+import { detectFlatDevice } from '../platform/device'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
@@ -37,6 +37,10 @@ const after = <T,>(list: readonly T[], now: T): T => list[(list.indexOf(now) + 1
 
 interface Subject { tag: number; kap: Kap; own: boolean; mode: AimMode; fov: number; owner: string; /** Which of its owner's kites it hangs from, and of how many. */ nth: number; of: number; steered: boolean }
 interface Shown { on: boolean; count: number; mode: AimMode; zoom: number; whom: string; owner: string; nth: number; of: number; busy: boolean }
+interface Game { stage: Stage['kind']; task: number; left: number }
+const CLEAR = [0, 0, 0]
+/** How near the eyes the transmitter fills the view, in VR. */
+const NEAR_EYES = 0.3
 
 /**
  * Kite aerial photography from the ground: a board with the live picture and a few buttons, and
@@ -50,19 +54,27 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const { baseUrl } = useXRift()
   const { localUser, remoteUsers } = useUsers()
   const font = `${baseUrl}${FONT_PATH}`
-  const live = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
-  const first = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
-  const second = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
-  const third = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
+  // Large enough for the whole screen, where the device can do it.
+  const [wide, high] = useMemo(() => (detectFlatDevice() === 'desktop' ? [1280, 720] as const : [896, 504] as const), [])
+  const live = useFBO(wide, high, { samples: 4, depthBuffer: true, type: HalfFloatType })
+  const first = useFBO(wide, high, { samples: 4, depthBuffer: true, type: HalfFloatType })
+  const second = useFBO(wide, high, { samples: 4, depthBuffer: true, type: HalfFloatType })
+  const third = useFBO(wide, high, { samples: 4, depthBuffer: true, type: HalfFloatType })
+  const model = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const rolls = useMemo<WebGLRenderTarget[]>(() => [first, second, third], [first, second, third])
   const [shots, setShots] = useState(0)
-  const [found, setFound] = useState<readonly string[]>([]), [news, setNews] = useState('')
-  const real = useLook().graphics === 'real'
+  const [news, setNews] = useState('')
+  const [shared, setShared] = useInstanceState<Contest>('kitelab-contest', NOBODY), contest = isContest(shared) ? shared : NOBODY
+  const [game, setGame] = useState<Game>({ stage: 'idle', task: 0, left: 0 })
+  /** Everybody's points in the contest that is on, or was last; one's own under ''. */
+  const [table, setTable] = useState<{ seed: number; rows: Record<string, number[]> }>({ seed: 0, rows: {} })
+  const plan = useRef<{ seed: number; tasks: readonly Task[]; drawn: number }>({ seed: 0, tasks: [], drawn: -1 })
   const [shown, setShown] = useState<Shown>({ on: false, count: 0, mode: 'follow', zoom: 1, whom: '', owner: '', nth: 1, of: 1, busy: false })
   const station = useRef<Group>(null), hud = useRef<Group>(null)
   const senders = useMemo(() => new Map<string, Group>(), [])
   const state = useMemo(() => ({
     lens: createLens(), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), euler: new Euler(0, 0, 0, 'YXZ'),
+    slow: 0.016, sample: createLens(), still: createLens(), whole: false,
     choice: null as number | null, frame: 0, shoot: false, taken: 0, steering: '', sent: 0, told: 0, tapped: -1, idle: 9,
     /** What has last been asked of somebody else's camera. */
     wish: null as (Omit<AimOrder, 'to' | 'steer'> & { tag: number }) | null,
@@ -74,6 +86,11 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     if (!payload.steer) flight?.kap.set(payload.mode, payload.fov, payload.whom)
     else flight?.kap.steer(payload.pan, payload.tilt, senderId ?? '?')
   })
+
+  const tell = useInstanceEvent<Score>('kitelab-score', ({ payload, senderId }) => {
+    if (senderId && isScore(payload)) setTable((t) => ({ seed: payload.seed, rows: { ...(t.seed === payload.seed ? t.rows : {}), [senderId]: payload.scores } }))
+  })
+  const mine = table.seed === contest.seed ? table.rows[''] ?? CLEAR : CLEAR
 
   /** Every camera on a line, always in the same order: the player's own first, then the others' by owner. */
   const subjects = useCallback((): Subject[] => {
@@ -131,13 +148,14 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
       return
     }
     if (id === 'shoot') { shoot(); return }
+    if (id === 'game') { if (stageOf(contest, Date.now()).kind === 'idle') setShared({ seed: 1 + Math.floor(Math.random() * 1e6), at: Date.now() }); return }
     const it = subject()
     if (!it) return
     const wish = !it.own && state.wish?.tag === it.tag ? state.wish : { mode: it.mode, fov: it.fov, whom: it.own ? it.kap.goal.whom : '' }
     if (id === 'whose') next()
     else if (id === 'mode') order(it, { mode: after(AIM_MODES, wish.mode) })
     else if (id === 'whom') order(it, { mode: 'follow', whom: after(people.current, wish.whom || it.owner || people.current[0]!) })
-  }, [next, onMount, order, rig, shoot, state, subject])
+  }, [contest, next, onMount, order, rig, setShared, shoot, state, subject])
   const zoomTo = useCallback((zoom: number) => { const it = subject(); if (it) order(it, { fov: fovAt(zoom) }) }, [order, subject])
 
   useEffect(() => forEyesOnly(hud.current), [])
@@ -158,11 +176,36 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     }
     if ((Object.keys(now) as (keyof Shown)[]).some((k) => now[k] !== shown[k])) setShown(now)
 
+    // The contest goes by the clock, for everybody alike.
+    const stage = stageOf(contest, Date.now()), going: Game = stage.kind === 'idle' ? { stage: 'idle', task: 0, left: 0 } : { stage: stage.kind, task: stage.task, left: stage.left }
+    if (going.stage !== game.stage || going.task !== game.task || going.left !== game.left) setGame(going)
+    if (stage.kind !== 'idle' && rig.land) {
+      const p = plan.current
+      if (p.seed !== contest.seed) { p.seed = contest.seed; p.tasks = rig.tasks = tasksOf(contest.seed, rig.land); p.drawn = -1 }
+      const task = p.tasks[stage.task]!
+      if (stage.kind === 'task' && p.drawn !== stage.task) {
+        p.drawn = stage.task
+        const { sample } = state
+        setLens(sample, task.position, task.pan, task.tilt, task.fov)
+        sample.position.applyMatrix4(rig.root.matrixWorld)
+        sample.quaternion.premultiply(rig.root.getWorldQuaternion(q))
+        sample.updateMatrixWorld()
+        renderView(gl, scene, sample, model)
+      }
+    }
+
     // A photograph waits to see whether a second tap makes it something else.
     if (state.tapped >= 0 && (state.tapped += Math.min(delta, 0.1)) > TWICE) { state.tapped = -1; shoot() }
     state.sent += delta
-    if (news !== '' && (state.told += delta) > 5) setNews('')
-    const sender = senders.get(state.steering)
+    if (news !== '' && (state.told += delta) > 4) setNews('')
+    // Held up to the eyes, the transmitter's picture is all one sees, and the camera turns with the head.
+    let worn = false
+    if (rig.inVR && held) {
+      eye.matrixWorld.decompose(p, q, s)
+      for (const t of rig.inHand) if (t.kind === 'camera' && (senders.get(t.id)?.getWorldPosition(s).distanceTo(p) ?? 9) < NEAR_EYES) worn = true
+      if (worn && working && (it.own || state.sent > 0.12)) { state.sent = 0; euler.setFromQuaternion(q); order(it, { pan: euler.y, tilt: euler.x }, true) }
+    }
+    const sender = worn ? undefined : senders.get(state.steering)
     if (sender && working && (it.own || state.sent > 0.12)) {
       // The camera looks where its operator does: along the view, or along the transmitter in VR.
       state.sent = 0
@@ -172,24 +215,32 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
       order(it, { pan: euler.y, tilt: euler.x }, true)
     }
 
-    const show = held && !rig.inVR
+    const show = held && (!rig.inVR || worn)
+    state.whole = show && (worn || state.steering !== '')
     if (hud.current) {
       hud.current.visible = show
       if (show) {
         hud.current.matrix.copy(m.copy(rig.root.matrixWorld).invert()).multiply(eye.matrixWorld)
         hud.current.matrixWorldNeedsUpdate = true
         const halfH = Math.tan(MathUtils.degToRad(eye.fov / 2)), halfW = halfH * eye.aspect, wide = eye.aspect > 1
-        const half = wide ? Math.min(halfW * 0.38, halfH * 0.66) : halfW * 0.92
+        const half = rig.inVR ? 0.95 : state.whole ? Math.max(halfW, halfH * 16 / 9) : wide ? Math.min(halfW * 0.38, halfH * 0.66) : halfW * 0.92
         const screen = hud.current.children[0]!
-        screen.position.set(0, wide ? -halfH * 0.24 : -halfH * 0.12, -1)
+        screen.position.set(0, state.whole ? 0 : wide ? -halfH * 0.24 : -halfH * 0.12, -1)
+        // Words and the picture to match keep clear of the edges, however much of the picture is cut off.
+        const words = screen.children[screen.children.length - 1]!
+        words.position.y = state.whole && !rig.inVR ? -0.07 : 0
+        words.scale.setScalar(state.whole && !rig.inVR ? Math.min(1, halfW * 0.96 / half, halfH * 0.96 / (half * 9 / 16)) : 1)
         screen.scale.setScalar(half * 2)
       }
     }
 
     state.frame += 1
     if (!working) { state.shoot = false; return }
+    // A device short of breath gets the picture less often, not everything else.
+    state.slow += (Math.min(delta, 0.3) - state.slow) * 0.05
+    const rate = Math.min(held ? 5 : 16, Math.ceil((held ? 2 : 5) * Math.max(1, state.slow * 50)))
     const watched = held || eye.getWorldPosition(p).distanceTo(station.current.getWorldPosition(s)) < WATCHED
-    if (!state.shoot && (!watched || state.frame % (held ? 2 : 4) !== 0)) return
+    if (!state.shoot && (!watched || state.frame % rate !== 0)) return
     lens.position.copy(it.kap.position)
     lens.quaternion.copy(it.kap.quaternion)
     lens.position.applyMatrix4(rig.root.matrixWorld)
@@ -204,9 +255,19 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
       state.taken += 1
       rig.shots += 1
       setShots(state.taken)
-      const inside = sightsIn(lens, !real), fresh = inside.filter((s) => !found.includes(s.id))
-      if (fresh.length > 0) setFound([...found, ...fresh.map((s) => s.id)])
-      setNews(inside.length === 0 ? '' : `${fresh.length > 0 ? '見つけた！ ' : ''}${(fresh[0] ?? inside[0]!).name}`)
+      if (stage.kind === 'task' && rig.land && plan.current.seed === contest.seed) {
+        // Compared in the land's own space.
+        const { still } = state
+        still.position.copy(it.kap.position)
+        still.quaternion.copy(it.kap.quaternion)
+        still.fov = lens.fov
+        still.updateProjectionMatrix()
+        still.updateMatrixWorld()
+        const points = likeness(rig.land, plan.current.tasks[stage.task]!, still), best = mine.map((v, i) => (i === stage.task ? Math.max(v, points) : v))
+        setNews(points > mine[stage.task]! ? `${points}点！` : `${points}点（最高 ${mine[stage.task]}点）`)
+        setTable((t) => ({ seed: contest.seed, rows: { ...(t.seed === contest.seed ? t.rows : {}), '': best } }))
+        tell({ seed: contest.seed, scores: best })
+      } else setNews('')
       state.told = 0
     }
     renderView(gl, scene, lens, live)
@@ -224,6 +285,11 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   )
   const name = whom === '' || whom === localUser?.id ? 'じぶん' : remoteUsers.find((u) => u.id === whom)?.displayName ?? '揚げている人'
   const crowd = remoteUsers.length > 0
+  const nameOf = (id: string) => (id === '' ? 'じぶん' : remoteUsers.find((u) => u.id === id)?.displayName ?? 'ほかの人').slice(0, 10)
+  const ranks = Object.entries(table.seed === contest.seed ? table.rows : {}).sort((a, b) => totalOf(b[1]) - totalOf(a[1])).slice(0, 5)
+  const list = ranks.map(([id, scores], i) => `${i + 1}位　${nameOf(id)}　${totalOf(scores)}点`).join('\n')
+  const busyGame = game.stage !== 'idle'
+  const line = game.stage === 'ready' ? `あと${game.left}秒ではじまります` : game.stage === 'task' ? `${game.task + 1}問め／${TASKS}　のこり${game.left}秒` : game.stage === 'after' ? 'おわり！' : ''
   const whose = (owner === '' ? 'じぶん' : remoteUsers.find((u) => u.id === owner)?.displayName ?? 'ほかの人').slice(0, 9) + (of > 1 ? ` ${nth}つめ` : '')
   return (
     <>
@@ -237,25 +303,43 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         {!on && text(count === 0 ? '下の「カメラ」で、糸につける' : '凧が揚がり、糸がのびると映ります', 0.048, -0.22, 1.49, '#fdf8ec')}
         {Array.from({ length: PRINTS }, (_, i) => {
           const n = shots - 1 - i
+          // While a contest is on, the picture to be matched hangs on top.
+          if (i === 0 && game.stage === 'task') return <Screen key="model" texture={model.texture} on at={[0.605, 1.714]} width={0.35} />
           return <Screen key={i} texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.605, 1.714 - i * 0.224]} width={0.35} />
         })}
         {row('mount', rig.flights.length > 1 ? `カメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : 'カメラ', MOUNT_LABELS[mount], [-0.47, 1.075], 0.72)}
         {row('mode', '向き', MODE_LABELS[mode], [-0.47, 0.98], 0.72)}
         {/* Somebody else's camera answers late: the slider goes by the hand meanwhile. */}
         <BoardSlider rig={rig} id="kitelab-kap-zoom" slide={ZOOM} value={zoom} at={[-0.47, 0.868]} width={0.72} onChange={zoomTo} />
-        {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.41, 1.03], [0.78, 0.155])}
+        {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.215, 1.03], [0.38, 0.155])}
+        {button('game', busyGame ? '競技中' : 'お題あわせ', busyGame ? 'いまの競技がおわるまで待つ' : 'みんなで競技をはじめる', busyGame ? GREY : COLORS.navy, [0.61, 1.03], [0.38, 0.155])}
         {crowd && mode === 'follow' && row('whom', '追う人', name, [0.41, 0.885], 0.78, true)}
         {count > 1 && row('whose', `映すカメラ（${count}台）`, whose, [0.41, 0.785], 0.78, true)}
         {text(busy ? 'いま、ほかの人がこのカメラを動かしています' : `左の机の送信機：ちょん押しで写真、長押しで向けた方を写す${count > 1 ? '、2回押すとカメラを切りかえ' : ''}`, 0.03, 0, 0.67, busy ? COLORS.red : GREY)}
-        {text(news || (found.length === SIGHTS.length ? `空から見つけた景色 ${found.length}／${SIGHTS.length}\nぜんぶ見つけた！` : `空から見つけた景色 ${found.length}／${SIGHTS.length}\nさがしもの：${SIGHTS.find((s) => !found.includes(s.id))!.hint}`), 0.034, -0.47, 0.762, news ? COLORS.red : COLORS.navy)}
+        {text(busyGame ? `${line}\nこの問 ${mine[game.task]}点　合計 ${totalOf(mine)}点` : `お題あわせ：お手本と同じ写真をとる\n${TASKS}問・1問${EACH}秒・合計300点`, 0.034, -0.47, 0.762, news ? COLORS.red : COLORS.navy)}
+        {game.stage === 'after' && (
+          <group position={[-0.22, 1.49, 0.012]}>
+            <mesh><planeGeometry args={[1.16, 0.652]} /><meshBasicMaterial color={DARK} transparent opacity={0.82} fog={false} /></mesh>
+            <Suspense fallback={null}><Text fontSize={0.062} color="#fdf8ec" position={[0, 0, 0.004]} anchorY="middle" textAlign="left" lineHeight={1.5}>{list || 'だれも写真をとりませんでした'}</Text></Suspense>
+          </group>
+        )}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>
           <mesh renderOrder={994}><planeGeometry args={[1.03, 0.6]} /><meshBasicMaterial color={DARK} {...FLAT} /></mesh>
           <mesh renderOrder={995}><planeGeometry args={[1, 0.5625]} />{on ? <meshBasicMaterial key="on" map={live.texture} {...FLAT} /> : <meshBasicMaterial key="off" color="#39464f" {...FLAT} />}</mesh>
-          {news !== '' && <Text font={font} fontSize={0.05} color="#ffe49a" outlineColor={DARK} outlineWidth="9%" position={[0, -0.22, 0]} renderOrder={996} material-depthTest={false} material-fog={false}>{`${news}　${found.length}／${SIGHTS.length}`}</Text>}
-          {!on && <Text font={font} fontSize={0.05} color="#fdf8ec" renderOrder={996} material-depthTest={false} material-fog={false}>カメラはまだ揚がっていません</Text>}
-          {count > 1 && <Suspense fallback={null}><Text fontSize={0.04} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="left" anchorY="top" position={[-0.48, 0.265, 0]} renderOrder={996} material-depthTest={false} material-fog={false}>{whose}</Text></Suspense>}
+          <group>
+            {game.stage === 'task' && (
+              <group position={[0.355, 0.195, 0]}>
+                <mesh renderOrder={996}><planeGeometry args={[0.258, 0.1486]} /><meshBasicMaterial color="#fdf8ec" {...FLAT} /></mesh>
+                <mesh renderOrder={997}><planeGeometry args={[0.25, 0.1406]} /><meshBasicMaterial map={model.texture} {...FLAT} /></mesh>
+              </group>
+            )}
+            {busyGame && <Text font={font} fontSize={0.026} anchorX="right" anchorY="top" color="#fdf8ec" outlineColor={DARK} outlineWidth="9%" position={[0.484, game.stage === 'task' ? 0.112 : 0.265, 0]} renderOrder={998} material-depthTest={false} material-fog={false}>{`${line}${game.stage === 'task' ? `　最高 ${mine[game.task]}点` : game.stage === 'after' ? `　合計 ${totalOf(mine)}点` : ''}`}</Text>}
+            {news !== '' && <Text font={font} fontSize={0.06} color="#ffe49a" outlineColor={DARK} outlineWidth="9%" position={[0, -0.13, 0]} renderOrder={998} material-depthTest={false} material-fog={false}>{news}</Text>}
+            {!on && <Text font={font} fontSize={0.05} color="#fdf8ec" renderOrder={998} material-depthTest={false} material-fog={false}>カメラはまだ揚がっていません</Text>}
+            {count > 1 && <Suspense fallback={null}><Text fontSize={0.04} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="left" anchorY="top" position={[-0.48, 0.265, 0]} renderOrder={998} material-depthTest={false} material-fog={false}>{whose}</Text></Suspense>}
+          </group>
         </group>
       </group>
       <Supply name="camera" rig={rig} kind="camera" home={HOME} rest={REST} onTap={tap} onHold={hold}>{(id) => (

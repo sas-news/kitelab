@@ -71,3 +71,6 @@ export function sunOf({ turn, sunAt: [u, up] }: Scene): [number, number, number]
   const round = (u - 0.5) * Math.PI * 2 + turn
   return [Math.cos(up) * Math.sin(round), Math.sin(up), -Math.cos(up) * Math.cos(round)]
 }
+
+/** Above this height, radians, there is nothing but sky in it all round. */
+export const clearOf = ({ skyline }: Scene): number => Math.max(...[...skyline].map((c) => c.charCodeAt(0) - 48)) / 2 * DEG + 0.05

@@ -10,7 +10,8 @@ import { CONTROL_WORDS } from '../../src/platform/device'
 import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetSettings, SLIDES, SWITCHES, valueAt } from '../../src/settings'
-import { createSights, hillAt, HILLS, EDGE, placeOf, SIGHTS, sightsIn } from '../../src/sights'
+import { AFTER, EACH, isScore, likeness, NOBODY, READY, setLens, stageOf, type Task, TASKS, tasksOf } from '../../src/contest'
+import { createLand, EDGE, heightAt, type Land, sightEnd } from '../../src/land'
 import { canTake, Helpers, isPullWord, nearestLine, receive, takeOver, tidy, touch } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
@@ -445,29 +446,87 @@ describe('what others see and do of a line', () => {
   })
 })
 
-describe('sights for the camera on the line', () => {
-  const lens = (from: [number, number, number], to: Vector3, fov = 60) => { const c = new PerspectiveCamera(fov, 16 / 9, 0.1, 2000); c.position.set(...from); c.lookAt(to); c.updateMatrixWorld(); return c }
-  it('lie where nobody can walk, clear of each other', () => {
-    const at = SIGHTS.map((s) => placeOf(s, new Vector3()))
-    SIGHTS.forEach((s, i) => {
-      expect(Math.max(Math.abs(at[i]!.x), Math.abs(at[i]!.z)) - s.size, s.id).toBeGreaterThan(EDGE * (s.beyond ? 1 : 0.6))
-      expect(hillAt(at[i]!.x, at[i]!.z), s.id).toBeLessThan(1)
-      at.slice(i + 1).forEach((o, k) => expect(at[i]!.distanceTo(o)).toBeGreaterThan(s.size + SIGHTS[i + 1 + k]!.size))
-    })
-    expect(new Set(SIGHTS.map((s) => s.id)).size).toBe(SIGHTS.length)
-    expect(HILLS.length).toBeGreaterThan(10)
-  })
-  it('are found from the air and never from the ground', () => {
-    for (const s of SIGHTS) {
-      const at = placeOf(s, new Vector3())
-      expect(sightsIn(lens([0, 1.7, 0], at)).map((x) => x.id), s.id).not.toContain(s.id)
-      expect(sightsIn(lens([0, 68, -30], at, 30)).map((x) => x.id), s.id).toContain(s.id)
-      expect(sightsIn(lens([0, 68, -30], new Vector3(-at.x, 0, -at.z), 30)).map((x) => x.id)).not.toContain(s.id)
+/** As the client gets it, without a client. */
+function loadLand(): Land {
+  const file = readFileSync('public/land.glb'), size = file.readUInt32LE(12), json = JSON.parse(file.subarray(20, 20 + size).toString()), from = 28 + size
+  const list = (name: string) => {
+    const a = json.accessors[json.meshes.find((m: { name: string }) => m.name === name).primitives[0].attributes.POSITION], v = json.bufferViews[a.bufferView], out = new Float32Array(a.count * 3)
+    for (let i = 0; i < a.count; i += 1) for (let k = 0; k < 3; k += 1) out[i * 3 + k] = file.readInt16LE(from + v.byteOffset + i * 8 + k * 2) / 4
+    return out
+  }
+  return { heights: list('heights'), trees: list('trees'), houses: list('houses'), rail: list('rail') }
+}
+
+describe('the land beyond the hollow', () => {
+  const land = loadLand(), way = new Vector3(), end = new Vector3(), eye = new Vector3()
+  it('is level where players walk, and out of their sight', () => {
+    for (let a = 0; a < 6.28; a += 0.1) for (const r of [0, 60, 120, 218]) expect(heightAt(land, Math.sin(a) * r, Math.cos(a) * r)).toBeLessThan(0.3)
+    // From anywhere on the field, along every line of sight: the rim or the sky, and nothing beyond.
+    for (let p = 0; p < 9; p += 1) {
+      eye.set(p ? Math.sin(p) * EDGE : 0, 1.8, p ? Math.cos(p) * EDGE : 0)
+      for (let a = 0; a < 6.28; a += 0.12) for (const up of [0.004, 0.012, 0.025, 0.05, 0.08, 0.12]) {
+        way.set(Math.sin(a), up, Math.cos(a)).normalize()
+        if (sightEnd(land, eye, way, end)) expect(Math.hypot(end.x, end.z), `${p} ${a.toFixed(1)} ${up}`).toBeLessThan(620)
+      }
     }
   })
-  it('are light enough for a headset', () => {
-    const { ground, lamps } = createSights(), corners = ground.getAttribute('position').count + lamps.getAttribute('position').count
-    expect(corners / 3).toBeLessThan(40_000)
-    for (const v of ground.getAttribute('position').array) if (!Number.isFinite(v)) throw new Error('broken shape')
+  it('opens up the more, the higher one gets', () => {
+    // How near under the edge the plain comes into view, looking north.
+    const nearest = (high: number) => { let best = 1e9; for (let x = -0.4; x <= 0.4; x += 0.1) for (let d = 0.01; d < 0.6; d += 0.004) if (sightEnd(land, eye.set(0, high, -high * 0.8), way.set(x, -d, -1).normalize(), end) && end.y < -300) best = Math.min(best, Math.hypot(end.x, end.z)); return best }
+    const [low, middle, high] = [25, 50, 90].map(nearest)
+    expect(low!).toBeLessThan(9000)
+    expect(middle!).toBeLessThan(low! * 0.8)
+    expect(high!).toBeLessThan(middle! * 0.8)
+  })
+  it('stays light', () => {
+    const triangles = createLand(land).reduce((n, { geometry }) => n + geometry.index!.count / 3, 0)
+    expect(triangles).toBeLessThan(180_000)
+    expect(land.trees.length / 3).toBeLessThan(5000)
+    expect(land.houses.length / 3).toBeLessThan(4000)
+  })
+
+  const lens = (t: Task, d = { x: 0, y: 0, pan: 0, tilt: 0, zoom: 1 }) => setLens(new PerspectiveCamera(50, 16 / 9, 0.1, 100), t.position.clone().add(new Vector3(d.x, d.y, 0)), t.pan + d.pan, t.tilt + d.tilt, t.fov / d.zoom)
+  it('sets tasks that can be reached, the same for everybody, each higher than the last', () => {
+    for (let seed = 1; seed < 40; seed += 1) {
+      const tasks = tasksOf(seed, land)
+      expect(tasksOf(seed, land)).toEqual(tasks)
+      expect(tasks).toHaveLength(TASKS)
+      expect(new Set(tasks.map((t) => t.of)).size).toBe(TASKS)
+      tasks.forEach((t, i) => { if (i) expect(t.position.y).toBeGreaterThan(tasks[i - 1]!.position.y); expect(t.position.length()).toBeLessThan(120); expect(likeness(land, t, lens(t))).toBe(100) })
+    }
+  })
+  it('never asks for a picture of nothing but grass', () => {
+    const end = new Vector3(), way = new Vector3()
+    let seen = 0, all = 0
+    for (let seed = 1; seed < 60; seed += 1) for (const t of tasksOf(seed, land)) {
+      const c = lens(t)
+      let n = 0
+      for (const x of [-0.6, 0, 0.6]) for (const y of [-0.5, 0]) if (!sightEnd(land, t.position, way.set(x, y, 0.5).unproject(c).sub(t.position).normalize(), end) || Math.hypot(end.x, end.z) > 900) n += 1
+      expect(n, `${seed} ${t.of}`).toBeGreaterThan(0)
+      seen += n; all += 6
+    }
+    expect(seen / all).toBeGreaterThan(0.6)
+  })
+  it('gives points for place, height, aim and zoom alike', () => {
+    const none = { x: 0, y: 0, pan: 0, tilt: 0, zoom: 1 }, mean = (d: typeof none) => { let n = 0, sum = 0; for (let seed = 1; seed < 25; seed += 1) for (const t of tasksOf(seed, land)) { sum += likeness(land, t, lens(t, d)); n += 1 } return sum / n }
+    const right = mean(none), bit = mean({ ...none, y: -5 }), low = mean({ ...none, y: -20 }), aside = mean({ ...none, x: 40 }), off = mean({ ...none, pan: 0.15 }), wide = mean({ ...none, zoom: 0.6 }), away = mean({ ...none, pan: 3 })
+    if (process.env.VERBOSE) console.log('points', { right, bit, low, aside, off, wide, away })
+    expect(right).toBe(100)
+    expect(bit).toBeLessThan(99); expect(bit).toBeGreaterThan(80)
+    expect(low).toBeLessThan(bit - 8)
+    for (const v of [aside, off, wide]) expect(v).toBeLessThan(90)
+    expect(away).toBeLessThan(5)
+  })
+  it('goes by the clock, and by nothing that is not a contest', () => {
+    const c = { seed: 5, at: 1000_000 }, at = (s: number) => stageOf(c, c.at + s * 1000)
+    expect(at(1).kind).toBe('ready')
+    expect(at(READY + 1)).toMatchObject({ kind: 'task', task: 0 })
+    expect(at(READY + EACH * 2 + 1)).toMatchObject({ kind: 'task', task: 2 })
+    expect(at(READY + EACH * TASKS + 1).kind).toBe('after')
+    expect(at(READY + EACH * TASKS + AFTER + 1).kind).toBe('idle')
+    expect(at(-60).kind).toBe('idle')
+    expect(stageOf(NOBODY, 5).kind).toBe('idle')
+    for (const bad of [null, {}, { seed: 1 }, { seed: 1, scores: [1, 2] }, { seed: 1, scores: [1, 2, 101] }, { seed: 1, scores: [1, 2, NaN] }]) expect(isScore(bad)).toBe(false)
+    expect(isScore({ seed: 1, scores: [0, 50, 100] })).toBe(true)
   })
 })
