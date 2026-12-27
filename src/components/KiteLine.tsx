@@ -60,6 +60,7 @@ export function createThread(line: number, twisted = false): MeshBasicMaterial {
   return material
 }
 
+const touch = { depth: 0, nx: 0, ny: 0, nz: 0 }
 /**
  * The line: a smooth curve through the simulated nodes, cut finely near the
  * hand where it is seen up close, and shivering in the wind. The shiver is
@@ -125,6 +126,8 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
       const swing = shiver / (1 + (span / 0.35) ** 4) * Math.min(1, s * 0.8, (view.flying - s) * 0.8)
       b.addScaledVector(side, swing * (Math.sin(s * 2.3 - view.time * 23) + Math.sin(s * 0.9 + view.time * 15)))
       b.y = Math.max(0.01, b.y + swing * Math.sin(s * 1.7 + view.time * 19))
+      // The smooth curve cuts corners that the line itself lies round.
+      if (view.wind.solid?.(b.x, b.y, b.z, touch) && touch.depth < 3) { b.x += touch.nx * (touch.depth + 0.03); b.y += touch.ny * (touch.depth + 0.03); b.z += touch.nz * (touch.depth + 0.03) }
       if (pins.length > 0) {
         // Held at the pins, the line runs straight from one to the next, and so shows the bend there.
         while (pinned < pins.length && pins[pinned]!.at < spots[i]!) pinned += 1

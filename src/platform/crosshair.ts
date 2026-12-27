@@ -1,0 +1,33 @@
+import type { PerspectiveCamera, Ray } from 'three'
+
+/** Off by more than this share of the screen, it is something else: an open keyboard, or a picture of another shape. */
+const MOST = 0.15
+let page: { top: number; height: number } | null = null, wait = 0
+
+/**
+ * Along what the platform goes by when a button is pressed: straight out of the camera, wherever in
+ * the picture that is. As in the picture last drawn: the view may have turned since, but nobody has seen that yet.
+ */
+export function aimRay(camera: PerspectiveCamera, ray: Ray): Ray {
+  const { elements: e } = camera.matrixWorld
+  ray.origin.setFromMatrixPosition(camera.matrixWorld)
+  ray.direction.set(-e[8]!, -e[9]!, -e[10]!).normalize()
+  return ray
+}
+
+/**
+ * The platform draws its crosshair in the middle of the browser's window, but presses what lies
+ * straight ahead of the camera, which is the middle of the canvas. On a phone, where bars come and
+ * go, the two can be of different heights, and then something lower or higher than the crosshair is
+ * pressed. So the picture is moved until what lies ahead is under the crosshair.
+ * Returns by how much, as a share of half the height, upward.
+ */
+export function centreOnCrosshair(camera: PerspectiveCamera, canvas: HTMLCanvasElement, away: boolean, delta: number): number {
+  // Measuring makes the browser lay out the page: now and then is enough.
+  if (page === null || (wait -= delta) < 0) { const { top, height } = canvas.getBoundingClientRect(); page = { top, height }; wait = 0.5 }
+  const { top, height } = page, down = innerHeight / 2 - (top + height / 2), off = away || height < 1 || Math.abs(down) < 1 || Math.abs(down) > height * MOST ? 0 : down
+  const wide = Math.round(height * camera.aspect), { view } = camera
+  if (off === 0) { if (view?.enabled) camera.clearViewOffset(); return 0 }
+  if (!view?.enabled || view.offsetY !== -off || view.fullHeight !== height || view.fullWidth !== wide) camera.setViewOffset(wide, height, 0, -off, wide, height)
+  return -2 * off / height
+}

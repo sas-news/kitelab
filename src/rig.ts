@@ -4,7 +4,7 @@ import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
 import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
 import type { Land } from './land'
-import { type Place, PLACES, rampart, roofs } from './places'
+import { type Place, PLACES, rampart, buildings } from './places'
 import type { Knot } from './tangles'
 import { Euler, type Object3D, Vector3, Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
@@ -221,7 +221,7 @@ const SEED = 20261
 export function createRig(sky: SkyId, speed: number): Rig {
   const wind = new Weather({ speed, seed: SEED, ...SKIES[sky].weather })
   wind.rampart = rampart
-  wind.roofs = roofs
+  wind.buildings = buildings
   const state = {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),

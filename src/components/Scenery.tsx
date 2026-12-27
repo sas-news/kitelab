@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { RigidBody } from '@react-three/rapier'
+import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, BufferGeometry, Color, DoubleSide, DynamicDrawUsage,
@@ -178,14 +178,16 @@ const SOCK_PARTS = 5
 
 /** What stands under and round those in the town. */
 function TownGround() {
-  const walls = useMemo(() => barriers(town().plan.blocks), [])
-  useEffect(() => () => walls.dispose(), [walls])
+  // Solid boxes: a wall without thickness lets through whoever is quick, or whose picture stutters.
+  const walls = useMemo(() => barriers(town().bulks, town().plan), [])
   return (
     <group position={[PLACES.town.x, 0, 0]}>
       <RigidBody type="fixed" colliders="cuboid" friction={0.8} includeInvisible>
         <mesh position={[0, -DEEP / 2 - 0.05, MIDDLE]} visible={false}><boxGeometry args={[560, DEEP, 560]} /></mesh>
       </RigidBody>
-      <RigidBody type="fixed" colliders="trimesh" includeInvisible><mesh geometry={walls} visible={false} /></RigidBody>
+      <RigidBody type="fixed" colliders={false}>
+        {walls.map(({ at, half, turn }, i) => <CuboidCollider key={i} position={[...at]} args={[...half]} rotation={[0, turn, 0]} />)}
+      </RigidBody>
     </group>
   )
 }

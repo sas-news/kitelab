@@ -1,20 +1,52 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { PLACES, placeAt, rampart, roofs } from '../../src/places'
+import { PLACES, placeAt, rampart, buildings } from '../../src/places'
 import { arrive, createRig } from '../../src/rig'
+import { groundAt, growth, longWallAt, safeAt } from '../../src/town/country'
+import { barriers } from '../../src/town/shapes'
+import { town } from '../../src/town/build'
 import { createPlan, inside, lamplight, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
 
 describe('the walled town', () => {
-  const plan = createPlan(), heights = roofHeights(plan)
+  const plan = createPlan(), heights = roofHeights(plan), out = { depth: 0, nx: 0, ny: 0, nz: 0 }
   it('is the same for everybody', () => expect(createPlan()).toEqual(plan))
   it('is full of houses, all of them within the wall, and none on the square', () => {
     expect(plan.houses.length).toBeGreaterThan(700)
     for (const { x, z } of plan.houses) expect(inside(x, z)).toBeGreaterThan(0)
-    for (let x = -12; x <= 12; x += 3) for (let z = -18; z <= 18; z += 3) expect(roofs(PLACES.town.x + x, z)).toBe(0)
+    for (let x = -12; x <= 12; x += 3) for (let z = -18; z <= 18; z += 3) expect(buildings(PLACES.town.x + x, 1, z, out)).toBe(false)
   })
   it('has the wall before the square, as high as the wind takes it to be', () => {
     expect(rampart.shape.height).toBe(WALL)
     expect(rampart.solid(PLACES.town.x, 20, -106, { depth: 0, nx: 0, ny: 0, nz: 0 })).toBe(true)
+  })
+  it('has houses that push out by a wall or the roof, never into a neighbour', () => {
+    let sides = 0, tops = 0
+    for (const h of plan.houses) for (const y of [2, 8]) for (const [a, b] of [[0, 4.2], [0, -4.2], [2, 3], [0, 0]] as const) {
+      const c = Math.cos(h.turn), s = Math.sin(h.turn), x = PLACES.town.x + h.x + a * c + b * s, z = h.z - a * s + b * c
+      if (!buildings(x, y, z, out)) { expect(y).toBe(8); continue }
+      expect(Math.hypot(out.nx, out.ny, out.nz)).toBeCloseTo(1)
+      if (out.ny === 0) sides += 1; else tops += 1
+      const d = out.depth + 0.02, past = { ...out }
+      // Once out, it is out, or at most in the slope of the roof next door.
+      if (buildings(x + past.nx * d, y + past.ny * d, z + past.nz * d, out)) expect(out.ny === 0 ? out.depth : 0).toBeLessThan(1.5)
+    }
+    expect(sides).toBeGreaterThan(500); expect(tops).toBeGreaterThan(100)
+  })
+  it('lets nobody walk through a house, the church, a stall or the wall', () => {
+    const boxes = barriers(town().bulks, plan), hit = (x: number, z: number) => boxes.some(({ at, half, turn }) => {
+      const dx = x - at[0], dz = z - at[2], c = Math.cos(turn), s = Math.sin(turn)
+      return Math.abs(dx * c - dz * s) <= half[0] && Math.abs(dx * s + dz * c) <= half[2]
+    })
+    for (const h of plan.houses) expect(hit(h.x, h.z)).toBe(true)
+    for (const [x, z] of [[50, 8], [50, -10.5], [-19.5, -9], [-11.5, 13.5]] as const) expect(hit(x, z)).toBe(true)
+    for (let i = 0; i < 720; i += 1) { const a = i / 360 * Math.PI, z = 160 - Math.cos(a) * 260.5; if (z < 339) expect(hit(Math.sin(a) * 260.5, z)).toBe(true) }
+    for (let x = -5; x <= 5; x += 1) for (let z = -90; z < 330; z += 5) if (Math.hypot(x + 11.5, z - 13.5) > 9 && !(z > 18 && z < 28)) expect(hit(x, z), `${x} ${z}`).toBe(false)
+  })
+  it('leaves the land outside to itself: people live only behind the long wall', () => {
+    const { houses } = growth()
+    expect(houses.length).toBeGreaterThan(50)
+    for (const { x, z } of houses) { expect(safeAt(x, z)).toBe(true); expect(z).toBeGreaterThan(longWallAt(x)) }
+    expect(groundAt(0, 1900)).toBeGreaterThan(0)
   })
   it('casts shade and has lamps alight', () => {
     const shade = shadeHeights(heights, [0.4, 0.6, 0.3]), light = lamplight(plan.lamps)

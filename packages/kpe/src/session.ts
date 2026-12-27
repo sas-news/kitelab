@@ -1,9 +1,13 @@
 import { ROPE_PIECES, SlackRope } from './rope.js';
 import { KiteSimulation } from './simulation.js';
-import type { KiteConfig, Quat, Vec3, WindField } from './types.js';
+import type { Contact, KiteConfig, Quat, Vec3, WindField } from './types.js';
 
 /** ready: a helper holds the kite. flying. fallen: on the ground. lost: the line snapped. returning: being carried back. carried: in a player's own hand. */
 export type FlightPhase = 'ready' | 'carried' | 'flying' | 'fallen' | 'lost' | 'returning';
+
+/** How fast a helper lifts the kite over the roofs on the way back, m/s. */
+const CLIMB = 30;
+const touch: Contact = { depth: 0, nx: 0, ny: 0, nz: 0 };
 /** What the reel is doing right now. */
 export type ReelState = 'hold' | 'out' | 'in';
 
@@ -554,10 +558,24 @@ export class FlightSession {
     for (const grip of this.grips) grip.s -= take;
   }
 
+  private lift = 0;
+
   private beginReturn(): void {
     Object.assign(this.from, this.sim.position);
     this.stopReel();
     this.setPhase('returning');
+    this.lift = 0;
+  }
+
+  /** How far up something has to go to be clear of whatever stands there. */
+  private clearance(p: Readonly<Vec3>): number {
+    let up = 0;
+    while (up < 60 && this.blocked(p.x, p.y + up, p.z)) up += 1;
+    return up;
+  }
+
+  private blocked(x: number, y: number, z: number): boolean {
+    return this.sim.wind.solid?.(x, y, z, touch) ?? false;
   }
 
   private carryBack(): void {
@@ -569,6 +587,10 @@ export class FlightSession {
     p.x = this.from.x + (to.x - this.from.x) * s;
     p.y = this.from.y + (to.y - this.from.y) * s;
     p.z = this.from.z + (to.z - this.from.z) * s;
+    // Over the roofs, not through the houses.
+    const need = this.clearance(p);
+    this.lift += Math.max(-CLIMB * this.frame, Math.min(CLIMB * this.frame, need - this.lift));
+    p.y += this.lift;
     sim.carry(p, this.launchYaw(), LAUNCH_LEAN);
     const a = sim.getAnchor();
     const reach = Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z);
@@ -613,7 +635,9 @@ export class FlightSession {
 
   private launchSpot(): Vec3 {
     const yaw = this.launchYaw();
-    const reach = LAUNCH_LENGTH - 0.8;
+    // On this side of a house, if one stands in the way.
+    let reach = 1;
+    while (reach < LAUNCH_LENGTH - 0.8 && !this.blocked(this.hand.x - Math.sin(yaw) * (reach + 1), LAUNCH_HEIGHT, this.hand.z - Math.cos(yaw) * (reach + 1))) reach = Math.min(LAUNCH_LENGTH - 0.8, reach + 0.5);
     return {
       x: this.hand.x - Math.sin(yaw) * reach,
       y: LAUNCH_HEIGHT,

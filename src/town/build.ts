@@ -1,30 +1,30 @@
 import {
   BufferAttribute, BufferGeometry, Color, type DataTexture, Frustum, Group, InstancedMesh, type Material, Matrix4, Mesh, type PerspectiveCamera, Quaternion, type ShaderMaterial, Vector3,
 } from 'three'
-import type { WindField } from '@kitelab/kpe'
-import { balloon, barn, broadleaf, farmhouse, fir, lighthouse, mill, sail, ship, vanes } from '../landmarks'
+import type { Contact, WindField } from '@kitelab/kpe'
+import { barn, broadleaf, farmhouse, fir, mill, vanes } from '../landmarks'
 import { random } from '../land'
 import type { Uniforms } from '../shading'
-import { coast, groundAt, growth, HARBOUR, KNOLL, OUTER, ringAt, SEA_LEVEL, type Stand } from './country'
+import { groundAt, growth, KNOLL, OUTER, ringAt, SEA_LEVEL, type Stand } from './country'
 import { shadeTexture, townMaterial } from './paint'
-import { createPlan, crowding, type Heights, heightIn, lamplight, MIDDLE, type Plan, RADIUS, roofHeights, shadeHeights, THICK, WALL } from './plan'
-import { barrel, church, house, hut, lamp, longWall, pennant, pole, stall, streets, townWall } from './shapes'
+import { type Bulks, bulksOf, createPlan, crowding, type Heights, HUTS, lamplight, MIDDLE, type Plan, RADIUS, roofHeights, shadeHeights, solidAt, THICK, WALL } from './plan'
+import { barrel, cannon, church, house, hut, lamp, longWall, pennant, pole, stall, streets, townWall } from './shapes'
 
-let known: { plan: Plan; roofs: Heights } | null = null
+let known: { plan: Plan; roofs: Heights; bulks: Bulks } | null = null
 /** Reckoned out once; the wind, the collisions and the picture all go by it. */
-export function town(): { plan: Plan; roofs: Heights } {
-  if (!known) { const plan = createPlan(); known = { plan, roofs: roofHeights(plan) } }
+export function town(): { plan: Plan; roofs: Heights; bulks: Bulks } {
+  if (!known) { const plan = createPlan(); known = { plan, roofs: roofHeights(plan), bulks: bulksOf(plan) } }
   return known
 }
-export const roofAt = (x: number, z: number): number => heightIn(town().roofs, x, z)
+export const townSolid = (x: number, y: number, z: number, out: Contact): boolean => solidAt(town().bulks, x, y, z, out)
 
 export interface TownParts {
   /** Everything, laid out round the market square. */
   group: Group
   /** Lit from here on. */
   light: (sun: readonly [number, number, number]) => void
-  /** What only a lens sees comes up for it, as far as it is in the picture, and goes again with null. */
-  show: (lens: PerspectiveCamera | null) => void
+  /** What only a lens sees comes up for it, as far as it is in the picture, and goes again with null; the land `beyond` the wall only for one high enough. */
+  show: (lens: PerspectiveCamera | null, beyond: boolean) => void
   move: (time: number, wind: WindField, at: number, delta: number) => void
   dispose: () => void
 }
@@ -73,8 +73,10 @@ export function createTown(uniforms: Uniforms, real: boolean, country: CountryMa
   const by = (t: { x: number; z: number }) => Math.hypot(t.x, t.z) < 45, green = posts(broadleaf('crown'), plan.trees.filter(by), country.foliage), leafy = new InstancedMesh(broadleaf('leaves'), country.foliage, green.count)
   leafy.instanceMatrix = green.instanceMatrix; leafy.instanceColor = green.instanceColor
   group.add(posts(broadleaf('crown'), plan.trees.filter((t) => !by(t)), country.foliage), green, leafy)
-  const watch = [-0.75, -0.42, 0.42, 0.75]
-  group.add(many(hut(), watch.length, (i) => { const a = watch[i]!, r = RADIUS + THICK / 2; p.set(Math.sin(a) * r, WALL, MIDDLE - Math.cos(a) * r); q.setFromAxisAngle(up, -a) }))
+  group.add(many(hut(), HUTS.length, (i) => { const a = HUTS[i]!, r = RADIUS + THICK / 2; p.set(Math.sin(a) * r, WALL, MIDDLE - Math.cos(a) * r); q.setFromAxisAngle(up, -a) }))
+  // Guns that look outward, between the huts and the masts.
+  const guns = [-0.88, -0.68, -0.54, -0.36, -0.2, -0.05, 0.05, 0.2, 0.36, 0.54, 0.68, 0.88]
+  group.add(many(cannon(), guns.length, (i) => { const a = guns[i]!, r = RADIUS + THICK - 3.4; p.set(Math.sin(a) * r, WALL, MIDDLE - Math.cos(a) * r); q.setFromAxisAngle(up, Math.PI - a) }))
   // Pennants on the wall, by the gate, on the quay and on the tower: they tell what the wind does there.
   const MASTS = [...[-0.62, -0.3, -0.1, 0.1, 0.3, 0.62].map((a) => ({ x: Math.sin(a) * (RADIUS + 6), y: WALL, z: MIDDLE - Math.cos(a) * (RADIUS + 6), high: 9, size: 1.25 })), { x: -11.5, y: 0, z: -89, high: 8, size: 0.6 }, { x: 11.5, y: 0, z: -89, high: 8, size: 0.6 }, { x: -8.5, y: 0, z: -40, high: 7, size: 0.6 }, { x: 8.5, y: 0, z: -40, high: 7, size: 0.6 }]
   group.add(many(pole(1), MASTS.length, (i) => { const t = MASTS[i]!; p.set(t.x, t.y, t.z); q.identity(); s.set(t.size, t.high, t.size) }))
@@ -121,25 +123,18 @@ export function createTown(uniforms: Uniforms, real: boolean, country: CountryMa
   const single = (g: BufferGeometry, x: number, z: number, size: number, turn = 0, y = groundAt(x, z)) => { const mesh = new Mesh(g, country.things); mesh.position.set(x, y, z); mesh.rotation.y = turn; mesh.scale.setScalar(size); mesh.updateMatrix(); keep(mesh).renderOrder = -8; const o = outer[outer.length - 1]!; o.middle.applyMatrix4(mesh.matrix); o.reach *= size; return mesh }
   // The tree on the knoll, older than the wall.
   keep(many(broadleaf('crown'), 1, () => { p.set(KNOLL.x, groundAt(KNOLL.x, KNOLL.z) - 0.6, KNOLL.z); q.identity(); s.set(27, 21, 27); tint.set('#ffffff') }, country.foliage))
-  let cape = [0, 0]
-  for (let x = -1500; x < 1900; x += 30) for (let z = -coast(x) + 260; z > -coast(x) - 260; z -= 20) if (z < cape[1]! && groundAt(x, z) > SEA_LEVEL + 6) cape = [x, z]
-  single(lighthouse(), cape[0]!, cape[1]!, 1.5)
-  const mills = [[-620, -1450], [480, -1620], [1750, -1250], [-1700, -620]] as const
+  // Mills only behind the long wall, where people live.
+  const mills = [[-620, 900], [480, 1150], [1750, 1250], [-1700, 1400]] as const
   mills.forEach(([x, z]) => single(mill(), x, z, 1.5, Math.atan2(-x, -z)))
   const wheels = mills.map(([x, z]) => { const turn = Math.atan2(-x, -z), mesh = single(vanes(), x + Math.sin(turn) * 6.6, z + Math.cos(turn) * 6.6, 1.5, turn, groundAt(x, z) + 21.6); mesh.rotation.order = 'YXZ'; return mesh })
-  const boats = Array.from({ length: 13 }, (_, i) => {
-    const big = i < 3, x = HARBOUR.x + (next() - 0.5) * (big ? 7000 : 2600), z = -coast(x) - 500 - next() * (big ? 4200 : 1500)
-    return { mesh: single(big ? ship() : sail(), x, z, big ? 1.3 : 1.6, 0, SEA_LEVEL + 0.5), x, z, way: next() * 6.283, pace: big ? 5 : 2, start: next() * 900 }
-  })
-  const balloons = ([['#a63a2c', '#e8dcb8'], ['#3b5a7d', '#e6e0cf']] as const).map(([a, b], i) => ({ mesh: single(balloon(a, b), 0, 0, 1.2, 0, 0), i }))
   group.add(land)
 
   const frustum = new Frustum(), view = new Matrix4(), ball = { center: new Vector3() }
-  const show = (lens: PerspectiveCamera | null) => {
+  const show = (lens: PerspectiveCamera | null, beyond: boolean) => {
     leafy.visible = !lens; green.visible = !!lens
     if (lens) frustum.setFromProjectionMatrix(view.multiplyMatrices(lens.projectionMatrix, m.copy(lens.matrixWorld).invert()))
     for (const { mesh, middle, reach } of outer) {
-      if (!lens) { mesh.visible = false; continue }
+      if (!lens || !beyond) { mesh.visible = false; continue }
       ball.center.copy(middle).applyMatrix4(land.matrixWorld)
       // Only the sides count: how far off it is does not matter to these.
       mesh.visible = frustum.planes.every((plane, i) => i >= 4 || plane.distanceToPoint(ball.center) > -reach - 30)
@@ -159,11 +154,6 @@ export function createTown(uniforms: Uniforms, real: boolean, country: CountryMa
     })
     flags.instanceMatrix.needsUpdate = true
     wheels.forEach((w, i) => { w.rotation.z = -time * 0.5 - i })
-    for (const { mesh, x, z, way, pace, start } of boats) {
-      const leg = 700 / pace, t = (time + start) % (leg * 2), back = t > leg, far = (back ? leg * 2 - t : t) * pace - 350
-      mesh.position.x = x + Math.sin(way) * far; mesh.position.z = Math.min(z + Math.cos(way) * far, -coast(x) - 260); mesh.rotation.y = way + (back ? 0 : Math.PI)
-    }
-    for (const { mesh, i } of balloons) { const t = time / 230 + i * 2.6; mesh.position.set((i ? 620 : -420) + 170 * Math.sin(t), 165 + i * 45 + 10 * Math.sin(t * 2.7), -(i ? 1250 : 850) + 150 * Math.cos(t * 0.8)); outer.find((o) => o.mesh === mesh)!.middle.copy(mesh.position) }
   }
   const light = (sun: readonly [number, number, number]) => { uDark.value?.dispose(); uDark.value = shadeTexture(shadeHeights(roofs, sun), crowd, lamps) }
   return {

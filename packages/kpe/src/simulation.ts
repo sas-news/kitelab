@@ -45,6 +45,8 @@ export interface RenderState {
 
 /** How fast what is stuck in a wall or a roof is eased out of it, m/s. */
 const EASE = 12;
+/** The line is felt for walls and roofs about this often along it, metres, and at most so many times a segment. */
+const CUT = 1.5, MAX_CUTS = 8;
 const contact: Contact = { depth: 0, nx: 0, ny: 1, nz: 0 };
 
 /**
@@ -640,13 +642,8 @@ export class KiteSimulation {
       v[j] = keep * (p[j]! - q[j]!) / h;
       v[j + 1] = (p[j + 1]! - q[j + 1]!) / h;
       v[j + 2] = keep * (p[j + 2]! - q[j + 2]!) / h;
-      if (this.wind.solid?.(p[j]!, p[j + 1]!, p[j + 2]!, contact)) {
-        // Eased out rather than thrown out, and dragged along the edge it lies on.
-        const { nx, ny, nz } = contact, push = Math.min(contact.depth, EASE * h), into = Math.min(0, v[j]! * nx + v[j + 1]! * ny + v[j + 2]! * nz);
-        p[j] = p[j]! + nx * push; p[j + 1] = p[j + 1]! + ny * push; p[j + 2] = p[j + 2]! + nz * push;
-        v[j] = friction * (v[j]! - into * nx); v[j + 1] = friction * (v[j + 1]! - into * ny); v[j + 2] = friction * (v[j + 2]! - into * nz);
-      }
     }
+    if (this.wind.solid) this.collideLine(h, friction);
 
     if (this.held) return;
     const l = lambda[n - 1]!;
@@ -661,6 +658,31 @@ export class KiteSimulation {
     this.omega.z -= arm.z * l / h;
     const tow = rotate(quat, k.bridle, this.a);
     p[end] = x.x + tow.x; p[end + 1] = x.y + tow.y; p[end + 2] = x.z + tow.z;
+  }
+
+  /** The line lies against walls and roofs anywhere along it, not only at its nodes: the deepest spot of every segment is pushed out by moving both its ends. */
+  private collideLine(h: number, friction: number): void {
+    const { p, v, n, wind } = this, cuts = Math.min(MAX_CUTS, Math.max(1, Math.ceil(this.lineLength / n / CUT)));
+    for (let i = 0; i < n; i += 1) {
+      const j = i * 3;
+      let deepest = 0, at = 0, nx = 0, ny = 0, nz = 0;
+      for (let c = i === 0 ? 1 : 0; c < cuts; c += 1) {
+        const t = c / cuts;
+        if (!wind.solid!(p[j]! + (p[j + 3]! - p[j]!) * t, p[j + 1]! + (p[j + 4]! - p[j + 1]!) * t, p[j + 2]! + (p[j + 5]! - p[j + 2]!) * t, contact) || contact.depth <= deepest) continue;
+        deepest = contact.depth; at = t; nx = contact.nx; ny = contact.ny; nz = contact.nz;
+      }
+      if (deepest <= 0) continue;
+      // Eased out rather than thrown out, and dragged along the edge it lies on. Neither the hand nor the kite gives way here.
+      const a = i === 0 && !this.cut ? 0 : 1 - at, b = i + 1 === n ? 0 : at, w = a * a + b * b;
+      if (w < 1e-3) continue;
+      const push = Math.min(deepest, EASE * h) / w;
+      for (const [k, share] of [[j, a], [j + 3, b]] as const) {
+        if (share === 0) continue;
+        const into = Math.min(0, v[k]! * nx + v[k + 1]! * ny + v[k + 2]! * nz) * share, keep = 1 - (1 - friction) * share, move = Math.min(push * share, 2 * EASE * h);
+        p[k] = p[k]! + nx * move; p[k + 1] = p[k + 1]! + ny * move; p[k + 2] = p[k + 2]! + nz * move;
+        v[k] = keep * (v[k]! - into * nx); v[k + 1] = keep * (v[k + 1]! - into * ny); v[k + 2] = keep * (v[k + 2]! - into * nz);
+      }
+    }
   }
 
   /** Inelastic, frictional contact at the corners of the frame, with the ground and whatever stands on it. */

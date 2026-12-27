@@ -31,11 +31,13 @@ const until = (what: string, timeout = 8000) => page.waitForFunction(`(() => { c
 /** Two whole frames drawn. */
 const drawn = () => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
 async function face(at: number[]): Promise<void> {
-  for (let j = 0; j < 16; j += 1) {
+  // On a busy machine the view lags behind: ever smaller turns, or it swings from side to side.
+  for (let j = 0; j < 40; j += 1) {
+    const ease = j < 8 ? 1 : 0.55
     const a = await get<{ x: number; y: number; behind: boolean }>(`(() => { const cam = ${camera}, w = r.tip.clone().set(${at.join()})
       const behind = w.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; w.project(cam); return { x: w.x, y: w.y, behind } })()`)
     if (!a.behind && Math.hypot(a.x, a.y) < 0.02) return
-    await turn(a.behind ? 300 : Math.round(Math.max(-1.5, Math.min(1.5, a.x)) * 180), a.behind ? 0 : Math.round(-Math.max(-1.5, Math.min(1.5, a.y)) * 110))
+    await turn(a.behind ? 300 : Math.round(Math.max(-1.5, Math.min(1.5, a.x)) * 180 * ease), a.behind ? 0 : Math.round(-Math.max(-1.5, Math.min(1.5, a.y)) * 110 * ease))
     await drawn()
     await page.waitForTimeout(60)
   }
@@ -147,7 +149,7 @@ if (part === 'camera') {
   await until(`r.shots > ${shots}`)
   check('a click takes a photograph', await get<number>('r.shots') === shots + 1, await get('r.shots'))
   await page.waitForTimeout(1200)
-  const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), push(page, 'kitelab-print-0')])
+  const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 40_000 }), push(page, 'kitelab-print-0')])
   await saved.saveAs(`${out}/photo.jpg`)
   const bytes = await readFile(`${out}/photo.jpg`)
   check('a photograph can be kept, as a JPEG', /^kitelab-[0-9]{8}-[0-9]{6}[.]jpg$/.test(saved.suggestedFilename()) && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length > 20_000, [saved.suggestedFilename(), bytes.length])

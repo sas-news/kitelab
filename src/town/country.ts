@@ -1,10 +1,11 @@
 /**
- * The country round the walled town, reckoned out from its middle: a plain with hedged fields and
- * woods, falling gently to the sea in the north; behind the long wall it rises to the mountains.
+ * The country round the walled town, reckoned out from its middle. Nobody lives outside the wall:
+ * a wild plain with woods falls gently to an empty sea in the north. Farms, mills and villages lie
+ * only behind the long wall, where the land rises to the mountains.
  * scripts/country.ts paints it, the world builds it, and both ask here how high it is.
  */
 import { random, REACH } from '../land'
-import { RADIUS } from './plan'
+import { BACK, RADIUS, THICK } from './plan'
 
 export const SEA_LEVEL = -34
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
@@ -20,11 +21,15 @@ export function fbm(x: number, y: number, n: number): number { let s = 0, a = 0.
 /** How far north the land goes. */
 export const coast = (x: number) => 3900 + 700 * Math.sin(x / 2700 + 0.9) + 1900 * fbm(x / 2600, 7.7, 5) + 0.00004 * x * x
 const ISLES = [[-900, -6900, 700, 120], [1500, -8300, 1100, 190], [-3900, -8800, 900, 150], [4300, -7400, 800, 130], [300, -12500, 1900, 330]] as const
-/** The road from the gate to the harbour, and the river from the canal: x for a given z, north of the wall. */
+/** An old track from the gate that loses itself in the grass, and the river from the canal: x for a given z, north of the wall. */
 export const roadAt = (z: number) => 230 * Math.sin((z + 300) / 780) * smooth(-300, -1100, z) + 60 * noise(z / 400, 3) * smooth(-300, -900, z)
 export const riverAt = (z: number) => -158 - 210 * smooth(-205, -520, z) - 850 * smooth(-400, -2600, z) + 260 * Math.sin(z / 520) * smooth(-300, -1200, z) + 90 * noise(z / 260, 9)
-export const HARBOUR = { x: roadAt(-3300), z: -3350, r: 300 }
-export const VILLAGES = [HARBOUR, { x: 1500, z: -1500, r: 170 }, { x: -1900, z: -900, r: 190 }, { x: 900, z: 1900, r: 260 }, { x: -1500, z: 2300, r: 240 }] as const
+/** The long wall that the town juts out from: where it leaves the town, and its near face for a given x. */
+export const LONG_FROM = Math.sqrt(RADIUS ** 2 - BACK ** 2) + THICK * 0.4
+export const longWallAt = (x: number) => BACK + Math.max(0, Math.abs(x) - LONG_FROM) ** 2 / 15000
+/** Whether people can live there: behind the wall. */
+export const safeAt = (x: number, z: number): boolean => z > longWallAt(x) + THICK
+export const VILLAGES = [{ x: 900, z: 1900, r: 260 }, { x: -1500, z: 2300, r: 240 }] as const
 /** Trees taller than any house, all in one place. */
 export const GIANTS = { x: 820, z: -760, r: 230 } as const
 /** The knoll with the lone tree. */
@@ -51,7 +56,9 @@ export function woodAt(x: number, z: number): number {
   const r = Math.hypot(x, z), g = GIANTS
   // A clear view from the wall was worth more than timber.
   const away = smooth(380, 620, r)
-  const wood = smooth(0.06, 0.2, fbm(x / 760 + 21, z / 760, 4)) * smooth(-4, 6, groundAt(x, z) - SEA_LEVEL - 6) * (1 - smooth(500, 800, groundAt(x, z)))
+  // Outside, nobody has cleared anything for a hundred years.
+  const wild = safeAt(x, z) ? 0 : 0.07
+  const wood = smooth(0.06 - wild, 0.2 - wild, fbm(x / 760 + 21, z / 760, 4)) * smooth(-4, 6, groundAt(x, z) - SEA_LEVEL - 6) * (1 - smooth(500, 800, groundAt(x, z)))
   return away * Math.max(wood, smooth(1.1, 0.8, Math.hypot(x - g.x, z - g.z) / g.r)) * smooth(1.05, 1.6, Math.hypot(x - KNOLL.x, z - KNOLL.z) / KNOLL.r + 0.7 * fbm(x / 130, z / 130, 3))
 }
 export const villageAt = (x: number, z: number) => { let best = 0; for (const v of VILLAGES) best = Math.max(best, 1.2 - Math.hypot(x - v.x, z - v.z) / v.r + 0.3 * noise(x / 90, z / 90)); return best }
@@ -62,7 +69,7 @@ export function growth(): { trees: Stand[]; giants: Stand[]; houses: Stand[] } {
   const trees: Stand[] = [], giants: Stand[] = [], houses: Stand[] = [], next = random(104)
   for (let i = 0; trees.length < 3400 && i < 60000; i += 1) {
     const a = next() * Math.PI * 2, r = 420 + 2500 * next() ** 1.7, x = Math.sin(a) * r, z = -Math.cos(a) * r, size = 7 + 7 * next(), k = next(), wood = woodAt(x, z)
-    if (k > (wood > 0.5 ? 0.8 : 0.03) || wet(x, z) || Math.abs(x - roadAt(z)) < 9 || villageAt(x, z) > 0.35 || Math.hypot(x - GIANTS.x, z - GIANTS.z) < GIANTS.r) continue
+    if (k > (wood > 0.5 ? 0.8 : 0.03) || wet(x, z) || Math.abs(z - longWallAt(x) - THICK / 2) < 22 || (z > -1100 && Math.abs(x - roadAt(z)) < 9) || villageAt(x, z) > 0.35 || Math.hypot(x - GIANTS.x, z - GIANTS.z) < GIANTS.r) continue
     trees.push({ x, y: groundAt(x, z), z, size, kind: next() < 0.35 ? 1 : 0 })
   }
   for (let i = 0; i < 2000 && giants.length < 95; i += 1) {
@@ -72,7 +79,8 @@ export function growth(): { trees: Stand[]; giants: Stand[]; houses: Stand[] } {
   }
   for (const v of VILLAGES) for (let i = 0; i < 700; i += 1) {
     const a = next() * 6.283, r = v.r * Math.sqrt(next()), x = v.x + Math.sin(a) * r, z = v.z + Math.cos(a) * r
-    if (wet(x, z) || groundAt(x, z) < SEA_LEVEL + 3 || (z < 0 && Math.abs(x - roadAt(z)) < 13) || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 21)) continue
+    if (wet(x, z) || groundAt(x, z) < SEA_LEVEL + 3 || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 21)) continue
+    if (!safeAt(x, z - 30)) continue
     houses.push({ x, y: groundAt(x, z), z, size: 0.85 + 0.35 * next(), kind: next() })
   }
   return { trees, giants, houses }

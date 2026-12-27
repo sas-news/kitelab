@@ -364,6 +364,17 @@ if (device === 'vr') {
 }
 
 if (device === 'mobile') {
+  // The browser's bars make the canvas taller or lower than the window: what is under the crosshair must still be what is pressed.
+  for (const tall of [700, 820]) {
+    await page.evaluate(`(() => { const c = window.kitelab.root.__r3f.root.getState().gl.domElement, box = c.parentElement.parentElement; box.style.height = '${tall}px' })()`)
+    await page.waitForTimeout(1500)
+    const off = await page.evaluate(`(() => { const s = window.kitelab.root.__r3f.root.getState(), c = s.camera, r = s.gl.domElement.getBoundingClientRect()
+      const v = c.getWorldDirection(window.kitelab.tip.clone()).multiplyScalar(5).add(c.getWorldPosition(window.kitelab.tip.clone())).project(c)
+      return [r.top + (1 - v.y) / 2 * r.height - innerHeight / 2, r.height] })()`) as number[]
+    check(`straight ahead is under the crosshair on a canvas ${tall} tall`, Math.abs(off[0]!) < 1.5 && Math.abs(off[1]! - tall) < 2, off)
+  }
+  await page.evaluate(`window.kitelab.root.__r3f.root.getState().gl.domElement.parentElement.parentElement.style.height = '760px'`)
+  await page.waitForTimeout(800)
   // Every shape in the workshop can be made (through the same handler a touch calls) and flies.
   const flown = await page.evaluate(`(async () => {
     let top = window.kitelab.root; while (top.parent) top = top.parent

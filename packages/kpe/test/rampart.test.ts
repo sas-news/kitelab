@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildKite, type Contact, FlightSession, Rampart, SKIES, usualDesign, Weather } from '../src/index'
+import { buildKite, type Contact, FlightSession, KiteSimulation, Rampart, SKIES, usualDesign, Weather } from '../src/index'
 
 const shape = { x: 0, z: 160, radius: 260, back: 180, height: 50, thickness: 12 }
 const weather = (sky: 'calm' | 'normal' | 'hard', speed = 5.5) => {
@@ -49,7 +49,7 @@ describe('the wall itself', () => {
     const w = weather('normal'), s = new FlightSession(w, { x: 0, y: 1.4, z: 0 })
     s.changeKite(buildKite(usualDesign('diamond'))); s.sim.line.maxLength = 220; s.strength = Infinity
     s.take()
-    let over = 0, inside = 0
+    let over = 0, inside = 0, line = 0
     for (let i = 0; i < 60 * 120; i += 1) {
       if (i > 600 && s.phase === 'flying' && s.lineOut < 200) s.letOut(true)
       s.update(1 / 60)
@@ -57,8 +57,42 @@ describe('the wall itself', () => {
       expect(Number.isFinite(x + y + z)).toBe(true)
       if (z < -112 && y > 50) over += 1
       if (wall.solid(x, y, z, out) && out.depth > 1.5) inside += 1
+      const { nodes } = s.sim.getRenderState()
+      for (let j = 0; j + 3 < nodes.length; j += 3) for (const t of [0, 0.25, 0.5, 0.75]) {
+        const at = (k: number) => nodes[j + k]! + (nodes[j + 3 + k]! - nodes[j + k]!) * t
+        if (wall.solid(at(0), at(1), at(2), out)) line = Math.max(line, out.depth)
+      }
     }
     expect(over).toBeGreaterThan(60 * 5)
     expect(inside).toBe(0)
+    // Nor does the line between its nodes.
+    expect(line).toBeLessThan(0.8)
   }, 30_000)
+  it('keeps out of its dressings, and of a house, a kite that is blown against them', () => {
+    const w = weather('calm', 9), box = { x: 0, z: -40, half: 6, high: 14 }
+    w.rampart = null
+    w.buildings = (x, y, z, c) => {
+      const sides = [[box.half - (x - box.x), 1, 0, 0], [box.half + (x - box.x), -1, 0, 0], [box.half - (z - box.z), 0, 0, 1], [box.half + (z - box.z), 0, 0, -1], [box.high - y, 0, 1, 0]] as const
+      if (sides.some(([d]) => d <= 0)) return false
+      const [d, nx, ny, nz] = sides.reduce((a, b) => (b[0] < a[0] ? b : a))
+      c.depth = d; c.nx = nx; c.ny = ny; c.nz = nz
+      return true
+    }
+    const sim = new KiteSimulation({ wind: w })
+    sim.place({ x: 0, y: 6, z: -28 }); sim.lineLength = 60; sim.teleportAnchor(0, 1.4, 0); sim.letGo({ x: 0, y: 0, z: -14 })
+    let deep = 0, near = 0
+    for (let i = 0; i < 60 * 6; i += 1) {
+      sim.advance(1 / 60)
+      const { x, y, z } = sim.position
+      if (w.solid(x, y, z, out)) deep = Math.max(deep, out.depth)
+      if (z < -32 && y < box.high) near += 1
+    }
+    expect(near).toBeGreaterThan(5)
+    expect(deep).toBeLessThan(0.3)
+    const dressed = new Rampart({ ...shape, rail: 2.3, skirt: 1.1 })
+    expect(dressed.solid(0, 20, -99, out)).toBe(true); expect(out.nz).toBeCloseTo(1); expect(out.depth).toBeCloseTo(0.1)
+    expect(dressed.solid(0, 52, -106, out)).toBe(true); expect(out.ny).toBe(1)
+    expect(dressed.solid(0, 20, 100, out)).toBe(false); expect(dressed.solid(400, 20, 300, out)).toBe(false)
+    expect(dressed.solid(400, 20, 345, out)).toBe(true)
+  })
 })

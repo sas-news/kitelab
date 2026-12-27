@@ -3,10 +3,11 @@ import { useFrame } from '@react-three/fiber'
 import { LAYERS, useXRift } from '@xrift/world-components'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3,
+  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3,
 } from 'three'
 import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
+import { aimRay, centreOnCrosshair } from '../platform/crosshair'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import { knotHint } from '../tangles'
 import { coaches, eyeOf, wayBack, type Rig } from '../rig'
@@ -24,14 +25,14 @@ const HIDE_AT = 0.82
 const READ = 7
 /** Same reach as the platform's own crosshair. */
 const REACH = 3.5
-const CENTRE = new Vector2(0, 0)
 /** XRift's own buttons (back, menu) lie along the top, this many CSS pixels deep whatever the screen. */
 const BUTTONS = 80
 
 function aimAt(ray: Raycaster, camera: PerspectiveCamera, objects: Iterable<Object3D>): Object3D | null {
   ray.layers.set(LAYERS.INTERACTABLE)
   ray.far = REACH
-  ray.setFromCamera(CENTRE, camera)
+  aimRay(camera, ray.ray)
+  ray.camera = camera
   let node: Object3D | null = ray.intersectObjects([...objects], true)[0]?.object ?? null
   while (node && typeof node.userData.onInteract !== 'function') node = node.parent
   return node && node.userData.enabled !== false ? node : null
@@ -65,6 +66,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
   useEffect(() => forEyesOnly(hud.current), [])
 
   useFrame((state, delta) => {
+    const camera = state.camera as PerspectiveCamera, raised = centreOnCrosshair(camera, state.gl.domElement, rig.inVR || state.gl.xr.isPresenting, delta)
     const group = hud.current
     if (!group || !rig.root) return
     // With the kite itself in hand there is no reel to show, only what to do next.
@@ -75,7 +77,6 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (reel.current) reel.current.visible = rig.viewModel
     if (status.current) status.current.visible = watching
     if (!group.visible) { t.open = 0; rig.aimed = null; return }
-    const camera = state.camera as PerspectiveCamera
     camera.updateWorldMatrix(true, false)
     rig.root.updateWorldMatrix(true, false)
     group.matrix.copy(t.inverse.copy(rig.root.matrixWorld).invert()).multiply(camera.matrixWorld)
@@ -124,7 +125,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const wide = camera.aspect > 1
     const radius = Math.min(halfW * 0.42, halfH * (wide ? 0.25 : 0.27))
     const statusSize = wide ? radius * 2.3 : unit * 0.72
-    const statusY = halfH * (1 - 2 * Math.min(0.15, BUTTONS / state.size.height)) - statusSize * 0.13
+    const statusY = halfH * (1 - raised - 2 * Math.min(0.15, BUTTONS / state.size.height)) - statusSize * 0.13
     const scopeY = statusY - statusSize * 0.17 - radius * 1.32
     const scopeX = wide ? radius * 1.7 - halfW : 0
     if (scope.current) {

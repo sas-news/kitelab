@@ -2,20 +2,19 @@ import { Text } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type Group, MathUtils, type Mesh, Plane, type Ray, Raycaster, Vector2, Vector3 } from 'three'
+import { type Group, MathUtils, type Mesh, Plane, type Ray, type PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
 import type { Side } from '../platform/hands'
+import { aimRay } from '../platform/crosshair'
 import { pointers } from '../platform/pointer'
 import type { Rig } from '../rig'
 import { type Slide, valueAt } from '../settings'
 import { Surface } from './Surface'
 
-const CENTRE = new Vector2(0, 0), SIDES = ['left', 'right'] as const
-/** The whole of a slider, and the part below the words that takes hold. */
+const SIDES = ['left', 'right'] as const
+/** The whole of a slider. All of it takes hold: what looks like one thing is one. */
 export const SLIDER_TALL = 0.118
 const PAD = 0.05
-/** What can be taken hold of lies evenly about the track, as far as the next row allows. */
-const GRIP_TALL = 0.084
 /** Where the front of the knob is. Aim is taken at what one sees, so it is measured there and not on the board behind: from aside and above the two are not in the same place. */
 const FRONT = 0.008
 const KNOB = 0.024
@@ -66,7 +65,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
     if (ray.direction.dot(t.normal) > -0.05 || !ray.intersectPlane(t.plane, t.hit)) return null
     const far = ray.origin.distanceTo(t.hit)
     node.worldToLocal(t.hit)
-    if (!held && (far > REACH + 0.3 || Math.abs(t.hit.x) > width / 2 || Math.abs(t.hit.y - LOW) > GRIP_TALL / 2)) return null
+    if (!held && (far > REACH + 0.3 || Math.abs(t.hit.x) > width / 2 || Math.abs(t.hit.y) > SLIDER_TALL / 2)) return null
     return t.hit.x / length + 0.5
   }, [length, t, width])
 
@@ -76,8 +75,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
     t.asked = true
     t.pressed = null
     if (rig.inVR) return
-    t.caster.setFromCamera(CENTRE, eye)
-    const where = meet(t.caster.ray, false)
+    const where = meet(aimRay(eye as PerspectiveCamera, t.caster.ray), false)
     if (where !== null) { t.pressed = { hold: 'crosshair', where }; return }
     if (pointers.id === null) return
     pointers.cast(t.caster, eye, gl.domElement)
@@ -90,7 +88,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
 
   useFrame(({ camera }, delta) => {
     const take = (hold: Hold, where: number) => { t.hold = hold; t.where = where; t.sent = shown }
-    const crosshair = () => { t.caster.setFromCamera(CENTRE, camera); return t.caster.ray }
+    const crosshair = () => aimRay(camera as PerspectiveCamera, t.caster.ray)
     const finger = () => { pointers.cast(t.caster, camera, gl.domElement); return t.caster.ray }
     let hover = false, once = false
     if (rig.inVR) {
@@ -144,13 +142,12 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
   const style = { font: `${baseUrl}${FONT_PATH}`, anchorY: 'middle' as const }
   return (
     <group position={[at[0], at[1], 0]}>
-      <mesh position={[0, 0, 0.004]}><boxGeometry args={[width, SLIDER_TALL, 0.016]} /><Surface color="#ebe3cd" kind="paper" glow={0.25} /></mesh>
+      <Interactable id={id} onInteract={press} interactionText={slide.label}>
+        <mesh position={[0, 0, 0.004]}><boxGeometry args={[width, SLIDER_TALL, 0.016]} /><Surface color="#ebe3cd" kind="paper" glow={0.25} /></mesh>
+      </Interactable>
       <Text {...style} fontSize={0.036} color="#59656d" position={[-width / 2 + 0.03, 0.034, 0.016]} anchorX="left">{slide.label}</Text>
       <Text {...style} fontSize={0.042} color={COLORS.navy} position={[width / 2 - 0.03, 0.034, 0.016]} anchorX="right">{slide.show(shown)}</Text>
       <group ref={face} position={[0, 0, 0.014]}>
-        <group position={[0, LOW, 0]}><Interactable id={id} onInteract={press} interactionText={slide.label}>
-          <mesh position={[0, 0, -0.002]}><boxGeometry args={[width, GRIP_TALL, 0.004]} /><Surface color="#ebe3cd" kind="paper" glow={0.25} /></mesh>
-        </Interactable></group>
         <mesh position={[0, LOW, 0.002]}><planeGeometry args={[length, 0.014]} /><meshBasicMaterial color="#b9b29c" /></mesh>
         <mesh position={[(x - length / 2) / 2, LOW, 0.003]} scale={[Math.max(1e-4, x + length / 2), 1, 1]}><planeGeometry args={[1, 0.014]} /><meshBasicMaterial color={COLORS.navy} /></mesh>
         <mesh ref={knob} position={[x, LOW, FRONT / 2 + 0.001]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[KNOB, KNOB, FRONT - 0.002, 24]} /><Surface color={COLORS.red} glow={0.3} /></mesh>

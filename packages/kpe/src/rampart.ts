@@ -11,6 +11,10 @@ export interface RampartShape {
   /** The inner face of the straight wall, as far as this beyond the middle, toward +z. */
   back: number;
   height: number;
+  /** What stands on top along the edges; it stops things, but the wind does not mind it. */
+  rail?: number;
+  /** Its dressings stand out from both faces this far, for things as well. */
+  skirt?: number;
   thickness: number;
 }
 
@@ -111,15 +115,15 @@ export class Rampart {
 
   /** Where a point sticks in the wall: how deep, and the shortest way out. */
   solid(x: number, y: number, z: number, out: Contact): boolean {
-    const { shape: s } = this;
-    if (y >= s.height) return false;
-    const px = x - s.x, pz = z - s.z, r = Math.hypot(px, pz), flat = pz - s.back, round = r - s.radius;
-    let deep: number, nx: number, nz: number;
-    if (flat > 0) { deep = flat; nx = 0; nz = -1; } else { deep = round; nx = -px / r; nz = -pz / r; }
-    if (deep <= 0 || deep >= s.thickness) return false;
-    const over = s.height - y;
-    if (over < deep && over < s.thickness - deep) { out.depth = over; out.nx = 0; out.ny = 1; out.nz = 0; return true; }
-    const back = s.thickness - deep, sign = back < deep ? -1 : 1;
+    const { shape: s } = this, top = s.height + (s.rail ?? 0);
+    if (y >= top) return false;
+    const px = x - s.x, pz = z - s.z, r = Math.hypot(px, pz), skirt = s.skirt ?? 0, thick = s.thickness + 2 * skirt, flat = pz - s.back + skirt, round = r - s.radius + skirt;
+    const straight = flat > skirt || round >= thick || flat > round, deep = straight ? flat : round;
+    if (deep <= 0 || deep >= thick) return false;
+    const nx = straight ? 0 : -px / r, nz = straight ? -1 : -pz / r;
+    const over = top - y;
+    if (over < deep && over < thick - deep) { out.depth = over; out.nx = 0; out.ny = 1; out.nz = 0; return true; }
+    const back = thick - deep, sign = back < deep ? -1 : 1;
     out.depth = Math.min(deep, back); out.nx = nx * sign; out.ny = 0; out.nz = nz * sign;
     return true;
   }

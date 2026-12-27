@@ -35,12 +35,10 @@ export const HOUSES: readonly { wide: number; deep: number; eaves: number; ridge
 ]
 export interface House { x: number; z: number; /** The front looks this way: radians about +y from +z. */ turn: number; kind: HouseKind; /** Along the street, against the usual width. */ stretch: number; tall: number; tint: number }
 export interface Post { x: number; z: number; turn: number; size: number }
-/** Straight stretches of house fronts, for walking into. */
-export interface Block { x: number; z: number; turn: number; wide: number; deep: number; high: number }
-export interface Plan { houses: House[]; trees: Post[]; lamps: Post[]; stalls: Post[]; barrels: Post[]; blocks: Block[] }
+export interface Plan { houses: House[]; trees: Post[]; lamps: Post[]; stalls: Post[]; barrels: Post[] }
 
 export function createPlan(): Plan {
-  const next = random(845), houses: House[] = [], trees: Post[] = [], lamps: Post[] = [], stalls: Post[] = [], barrels: Post[] = [], blocks: Block[] = []
+  const next = random(845), houses: House[] = [], trees: Post[] = [], lamps: Post[] = [], stalls: Post[] = [], barrels: Post[] = []
   const at = (u: number, v: number): { x: number; z: number; slope: number } => {
     const [x, z] = warp(u, v), [x2, z2] = warp(u + 0.5, v)
     return { x, z, slope: Math.atan2(z2 - z, x2 - x) }
@@ -58,7 +56,6 @@ export function createPlan(): Plan {
       if (inside(x, z) < 15 || (side * lot > CHURCH.x - 18 && side * lot < CHURCH.x + 18 && v > CHURCH.z - 28 && v < CHURCH.z + 26)) continue
       if (next() < 0.035) { trees.push({ x, z, turn: next() * 6.28, size: 6.5 + next() * 3 }); continue }
       houses.push({ x, z, turn: (face > 0 ? 0 : Math.PI) - slope, kind, stretch, tall, tint })
-      blocks.push({ x, z, turn: -slope, wide: w, deep, high: HOUSES[kind]!.eaves * tall })
       if (next() < 0.1) { const p = at(side * lot + w * 0.3, v + face * (deep / 2 + 0.7)); barrels.push({ x: p.x, z: p.z, turn: next() * 6.28, size: 0.9 + next() * 0.25 }) }
     }
   }
@@ -73,7 +70,7 @@ export function createPlan(): Plan {
   for (const [x, z] of [[-22, -20], [22.5, -19], [-22.5, 18]] as const) trees.push({ x, z, turn: x, size: 8 })
   for (const [x, z, turn] of [[-19.5, -9, 1.45], [-20, -4.2, 1.6], [-19.6, 8.5, 1.5], [19.6, -11, -1.6], [19.8, 9.6, -1.5], [-10, 23.5, 3.2], [-4.6, 24, 3.1]] as const) stalls.push({ x, z, turn, size: 1 })
   for (const [x, z] of [[-17.3, -6.4], [-17.1, -5.5], [17.6, -8.6], [-7.3, 22.4], [18, 12.2], [18.7, 12.6]] as const) barrels.push({ x, z, turn: x, size: 1 })
-  return { houses, trees, lamps, stalls, barrels, blocks }
+  return { houses, trees, lamps, stalls, barrels }
 }
 
 /** The heights are kept by the metre, over this much ground. */
@@ -101,8 +98,73 @@ export function roofHeights({ houses }: Plan): Heights {
   over(x, z - long / 2 - 3.5, 0, 9, 9, (a, b) => 30 + (tower - 30) * Math.max(0, 1 - Math.max(Math.abs(a), Math.abs(b)) / 4.5))
   return out
 }
-export const heightIn = (heights: Heights, x: number, z: number): number =>
-  (x < GRID.x || z < GRID.z || x >= GRID.x + GRID.wide || z >= GRID.z + GRID.long ? 0 : heights[cell(x, z)]!)
+
+/** A building as kites, lines and people meet it: a box with a roof on it, or a flat top. `gable`: the ridge runs front to back. */
+export interface Bulk { x: number; z: number; turn: number; wide: number; deep: number; eaves: number; ridge: number; shape: 'ridge' | 'gable' | 'spire' }
+export interface Bulks { list: Bulk[]; /** Which of them stands on each metre of ground, counted from 1. */ on: Uint16Array }
+/** Where the huts of the watch stand on the wall, radians from the north. */
+export const HUTS = [-0.75, -0.42, 0.42, 0.75] as const
+/** Of the wall, above its walk. */
+export const RAIL = 1.3
+/** And its battlements above that. */
+export const MERLON = 1
+/** Nothing that dresses the wall stands out from its faces further than this. */
+export const SKIRT = 1.1
+/** Wooden hoists on the inside: where, in radians from the north, and how big. */
+export const LIFT = { at: [-0.21, 0.21], wide: 5.4, deep: 6 } as const
+/** The gate stands out of the wall this far, to this height. */
+export const GATE = { half: 13, out: 4.7, high: 26.6 } as const
+
+export function bulksOf({ houses }: Plan): Bulks {
+  const { x, z, wide, long, tower } = CHURCH, list: Bulk[] = houses.map(({ x, z, turn, kind, stretch, tall }) => {
+    const h = HOUSES[kind]!
+    return { x, z, turn, wide: h.wide * stretch, deep: h.deep, eaves: h.eaves * tall, ridge: h.ridge * tall, shape: h.gable ? 'gable' : 'ridge' }
+  })
+  list.push({ x, z, turn: 0, wide, deep: long, eaves: 10, ridge: 21, shape: 'gable' }, { x, z: z - long / 2 - 3.5, turn: 0, wide: 9.8, deep: 9.8, eaves: 30.4, ridge: tower, shape: 'spire' })
+  for (const [at, s] of [[MIDDLE - RADIUS, 1], [REAR, -1]] as const) list.push({ x: 0, z: at + s * GATE.out / 2, turn: 0, wide: GATE.half * 2, deep: GATE.out, eaves: GATE.high, ridge: GATE.high, shape: 'ridge' })
+  for (const a of HUTS) list.push({ x: Math.sin(a) * (RADIUS + THICK / 2), z: MIDDLE - Math.cos(a) * (RADIUS + THICK / 2), turn: -a, wide: 5, deep: 4, eaves: WALL + 3, ridge: WALL + 4.8, shape: 'ridge' })
+  list.push({ x: 0, z: MIDDLE - RADIUS - THICK - GATE.out / 2, turn: 0, wide: GATE.half * 2, deep: GATE.out, eaves: GATE.high, ridge: GATE.high, shape: 'ridge' })
+  for (const a of LIFT.at) list.push({ x: Math.sin(a) * (RADIUS - LIFT.deep / 2), z: MIDDLE - Math.cos(a) * (RADIUS - LIFT.deep / 2), turn: -a, wide: LIFT.wide, deep: LIFT.deep, eaves: WALL + 2.9, ridge: WALL + 2.9, shape: 'ridge' })
+  const on = new Uint16Array(GRID.wide * GRID.long)
+  list.forEach((b, n) => {
+    const c = Math.cos(b.turn), s = Math.sin(b.turn), reach = Math.ceil(Math.hypot(b.wide, b.deep) / 2) + 1
+    for (let j = -reach; j <= reach; j += 1) for (let i = -reach; i <= reach; i += 1) {
+      const px = Math.floor(b.x + i) + 0.5, pz = Math.floor(b.z + j) + 0.5, dx = px - b.x, dz = pz - b.z
+      // Half a cell more all round, so that no corner of it is missed; whoever has the middle of the cell keeps it.
+      const past = Math.max(Math.abs(dx * c - dz * s) - b.wide / 2, Math.abs(dx * s + dz * c) - b.deep / 2)
+      if (past > 0.71 || !within(px, pz)) continue
+      const k = cell(px, pz)
+      if (on[k] === 0 || past <= 0) on[k] = n + 1
+    }
+  })
+  return { list, on }
+}
+const within = (x: number, z: number) => x >= GRID.x && z >= GRID.z && x < GRID.x + GRID.wide && z < GRID.z + GRID.long
+const under = ({ list, on }: Bulks, x: number, z: number): Bulk | null => { if (!within(x, z)) return null; const n = on[cell(x, z)]!; return n > 0 ? list[n - 1]! : null }
+
+/** Whether a point sticks in a building, and the shortest way out: off the roof, or out of a wall that no neighbour stands against. */
+export function solidAt(bulks: Bulks, x: number, y: number, z: number, out: { depth: number; nx: number; ny: number; nz: number }): boolean {
+  if (y >= WALL + 5) return false
+  const b = under(bulks, x, z)
+  if (!b || y >= b.ridge) return false
+  const c = Math.cos(b.turn), s = Math.sin(b.turn), dx = x - b.x, dz = z - b.z, u = dx * c - dz * s, v = dx * s + dz * c, w = b.wide / 2, d = b.deep / 2
+  const left = w - Math.abs(u), front = d - Math.abs(v)
+  if (left <= 0 || front <= 0) return false
+  // The roof falls away from the ridge along the one or the other, or both ways.
+  const alongU = b.shape === 'gable' || (b.shape === 'spire' && left / w < front / d), part = (alongU ? left : front) / (alongU ? w : d), over = b.eaves + (b.ridge - b.eaves) * part - y
+  if (over <= 0) return false
+  const steep = (b.ridge - b.eaves) / (alongU ? w : d), level = Math.hypot(1, steep), du = alongU ? Math.sign(u) || 1 : 0, dv = alongU ? 0 : Math.sign(v) || 1
+  out.depth = over / level; out.ny = 1 / level
+  const lean = steep / level
+  out.nx = (du * c + dv * s) * lean; out.nz = (-du * s + dv * c) * lean
+  for (const [deep, a, e] of [[left, Math.sign(u) || 1, 0], [front, 0, Math.sign(v) || 1]] as const) {
+    if (deep >= out.depth) continue
+    const nx = a * c + e * s, nz = -a * s + e * c, next = under(bulks, x + nx * (deep + 0.8), z + nz * (deep + 0.8))
+    if (next && next !== b && y < next.eaves) continue
+    out.depth = deep; out.nx = nx; out.ny = 0; out.nz = nz
+  }
+  return true
+}
 
 /** Lamplight on the ground and the walls by it, from 0 to 1. */
 export function lamplight(lamps: readonly { x: number; z: number }[]): Float32Array {

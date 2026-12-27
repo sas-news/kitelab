@@ -35,9 +35,9 @@ export class Weather implements WindField {
   readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
   /** Seconds added to every time asked for, so that players sharing a clock share the wind. */
   clock = 0;
-  /** A walled town somewhere in the field, and how high its roofs are; elsewhere it makes no difference. */
+  /** A walled town somewhere in the field, and what stands in it; elsewhere it makes no difference. */
   rampart: Rampart | null = null;
-  roofs: ((x: number, z: number) => number) | null = null;
+  buildings: ((x: number, y: number, z: number, out: Contact) => boolean) | null = null;
 
   constructor(overrides: Partial<WeatherConfig> = {}) {
     this.base = new GustyWind();
@@ -78,10 +78,7 @@ export class Weather implements WindField {
 
   solid(x: number, y: number, z: number, out: Contact): boolean {
     if (this.rampart?.solid(x, y, z, out)) return true;
-    const roof = this.roofs?.(x, z) ?? 0;
-    if (y >= roof) return false;
-    out.depth = roof - y; out.nx = 0; out.ny = 1; out.nz = 0;
-    return true;
+    return this.buildings?.(x, y, z, out) ?? false;
   }
 
   /** The wind as the wall has it: turned over, sped up or lifted, and stirred. */

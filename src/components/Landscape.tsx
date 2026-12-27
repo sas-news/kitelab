@@ -329,7 +329,8 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
       marks.approach(at)
       if (away) for (const mesh of marks.near) mesh.visible = false
       made.town.group.visible = away
-      made.town.show(away ? lens : null)
+      // The land beyond the wall is drawn first and needs the divide after it, or it covers the wall.
+      made.town.show(away ? lens : null, over)
       // The sky is round whoever looks, wherever that is.
       made.back.position.copy(here); made.stars.position.copy(here)
       // With nothing far to go before it, the sky comes last, and only where nothing hides it.

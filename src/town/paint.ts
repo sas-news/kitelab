@@ -103,12 +103,32 @@ export function townMaterial(uniforms: Uniforms & { uDark: { value: DataTexture 
         return mix(c, vec3(0.13, 0.13, 0.075), 0.4 * smoothstep(0.55, 0.85, moss.g)) * (0.85 + 0.35 * moss.b);
       }
       vec3 stones(vec2 p, vec2 w, vec3 c) {
+        // On top of the wall: flags, and the two rails of the guns.
+        if (vFace.y > 2.5) {
+          c *= 1.0 - 0.3 * max(lines(p.y, 1.9, 0.03, w.y), lines(p.x + 1.1 * mod(floor(p.y / 1.9), 2.0), 2.2, 0.03, w.x));
+          c *= 0.85 + 0.3 * texture2D(uNoise, p / 23.0).b;
+          return mix(c, vec3(0.075, 0.07, 0.07), max(band(p.y - 7.7, 0.1, w.y), band(p.y - 9.4, 0.1, w.y)));
+        }
         // Blocks as high as a man, laid in courses.
-        float big = vFace.y > 1.5 ? 1.0 : 0.33, high = 1.7 * big, wide = 3.6 * big, row = floor(p.y / high), x = p.x + wide * 0.5 * mod(row, 2.0);
-        float fine = 1.0 - smoothstep(0.3, 0.9, max(w.x / wide, w.y / high));
-        c *= 1.0 + fine * 0.16 * (hash(vec2(floor(x / wide), row)) - 0.5);
+        bool wall = vFace.y > 1.5;
+        float big = wall ? 1.0 : 0.33, high = 1.7 * big, wide = 3.6 * big, row = floor(p.y / high), x = p.x + wide * (0.5 * mod(row, 2.0) + (wall ? 0.22 * hash(vec2(row, 3.0)) : 0.0));
+        float fine = 1.0 - smoothstep(0.3, 0.9, max(w.x / wide, w.y / high)), own = hash(vec2(floor(x / wide), row));
+        c *= 1.0 + fine * (wall ? 0.24 : 0.16) * (own - 0.5);
+        if (wall) {
+          // Here and there a stone of another quarry, and pairs of small ones where a big one has been replaced.
+          c = mix(c, c * vec3(1.06, 0.95, 0.82), fine * step(0.86, own));
+          if (own < 0.13) c *= 1.0 - 0.38 * fine * max(band(fract(x / wide) * wide - wide * 0.5, 0.035, w.x), band(fract(p.y / high) * high - high * 0.5, 0.035, w.y));
+          // Every block is dressed: its edges are cut back, so that the upper one is lit and the lower one lies in shade.
+          float inner = (fract(p.y / high) - 0.5) * high;
+          c *= 1.0 + fine * (0.2 * band(inner - high * 0.5 + 0.13, 0.09, w.y) - 0.2 * band(inner + high * 0.5 - 0.13, 0.09, w.y));
+        }
         c *= 1.0 - 0.38 * max(lines(p.y, high, 0.035 * big, w.y), lines(x, wide, 0.03 * big, w.x) );
-        if (vFace.y > 1.5) {
+        if (wall) {
+          // Spouts that drain the walk, and slits for a look out; under each the wall is dark with what ran down.
+          float bay = (fract(p.x / 13.7) - 0.5) * 13.7, spout = band(bay, 0.3, w.x) * band(p.y - 41.6, 0.45, w.y), slit = band(abs(bay) - 4.4, 0.16, w.x) * band(p.y - 25.4, 1.1, w.y);
+          float wet = smoothstep(0.9, 0.1, abs(bay + 0.5 * (texture2D(uNoise, vec2(p.y / 31.0, 0.3)).b - 0.5))) * smoothstep(14.0, 41.0, p.y) * step(p.y, 41.6);
+          c *= 1.0 - 0.3 * wet;
+          c = mix(c, vec3(0.03, 0.03, 0.035), max(spout, slit));
           // A hundred years of rain.
           float run = texture2D(uNoise, vec2(p.x / 47.0, p.y / 610.0)).g, broad = texture2D(uNoise, p / 173.0).r;
           c *= 0.8 + 0.4 * broad; c *= 1.0 - 0.34 * smoothstep(0.5, 0.8, run) * smoothstep(0.0, 34.0, p.y);
