@@ -1,11 +1,12 @@
 import { useFrame } from '@react-three/fiber'
 import { useUsers, useViewpoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
-import { type PerspectiveCamera, Vector3 } from 'three'
+import { type PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { KiteAudio } from '../platform/audio'
 import { LineHaptics, pulse } from '../platform/haptics'
 import { other, type Side } from '../platform/hands'
 import { tieKnots, updateTangles } from '../tangles'
+import { nearestLine, touch } from '../together'
 import { activate, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
 
 const SIDES = ['left', 'right'] as const
@@ -23,6 +24,20 @@ function attend(rig: Rig, eye: Vector3): void {
   if (best !== active) activate(rig, best, false)
 }
 
+/** An empty fist closed on somebody else's line has hold of it until it opens. */
+const wasShut = { left: false, right: false }, found = touch(), palm = new Vector3()
+const TOUCH = 0.17
+function pullTheirs(rig: Rig, side: Side, free: boolean): void {
+  const hand = rig.hands[side], shut = free && hand.grip, closed = shut && !wasShut[side], pull = rig.pulls.get(side)
+  wasShut[side] = hand.grip
+  if (!shut || !rig.root) { rig.pulls.delete(side); return }
+  rig.root.worldToLocal(palm.copy(hand.position))
+  if (pull) pull.at.copy(palm)
+  else if (closed && rig.offHands[side].mode === null && nearestLine(rig, (at) => at.distanceTo(palm), found, palm, TOUCH)) {
+    rig.pulls.set(side, { tag: found.peer.tag, along: found.along, at: palm.clone() })
+  }
+}
+
 /**
  * Runs the flight once per frame. Mounted before everything that draws, so the
  * drawing components read this frame's state.
@@ -33,7 +48,7 @@ export function Simulate({ rig }: { rig: Rig }) {
   const { getMovement } = useUsers()
   const audio = useRef<KiteAudio | null>(null)
   const temp = useMemo(() => ({
-    reelHand: new LineHaptics(), lineHand: new LineHaptics(), heldFor: 0, shots: 0, tip: new Vector3(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
+    reelHand: new LineHaptics(), lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
   }), [])
 
   useEffect(() => () => { audio.current?.dispose(); audio.current = null }, [])
@@ -59,14 +74,18 @@ export function Simulate({ rig }: { rig: Rig }) {
       if (reel && rig.root && !(rig.viewModel && flight === rig.active)) {
         reel.updateWorldMatrix(true, false)
         flight.tip.copy(rig.root.worldToLocal(reel.localToWorld(eyeOf(flight.lean, temp.tip))))
-      }
+        reel.getWorldQuaternion(flight.turn).premultiply(rig.root.getWorldQuaternion(temp.q).invert())
+      } else if (flight.hudPose) flight.turn.copy(flight.hudPose.quaternion)
+      if (flight.held || flight.carrying || flight.session.phase !== 'ready') flight.used = true
     }
     const { session } = rig, holding = hands[rig.hand]
     for (const side of SIDES) {
       const full = flights.some((f) => f.held && f.hand === side) || (rig.held && temp.heldFor <= 3)
       const free = rig.inVR && !rig.carrying && !full && !rig.inHand.some((t) => t.hand === side)
+      temp.free[side] = free
       rig.offHands[side].update(rig, free ? hands[side] : null, rig.offHands[other(side)])
     }
+    for (const side of SIDES) pullTheirs(rig, side, temp.free[side])
     // A hand on the grip wins: the reel can be picked up while the other one works it.
     const taking = SIDES.some((side) => hands[side].tracked && !rig.offHands[side].claims
       && rig.reel && hands[side].position.distanceTo(rig.reel.getWorldPosition(temp.tip)) < 0.12)
@@ -74,7 +93,10 @@ export function Simulate({ rig }: { rig: Rig }) {
     if (rig.lineHold) session.moveGrip('flat', rig.lineHold)
     easeWeather(rig, delta)
     const now = performance.now() / 1000
-    for (const peer of rig.peers.values()) peer.update(now)
+    for (const peer of rig.peers.values()) {
+      peer.update(now)
+      if (peer.snapped) { peer.snapped = false; if (rig.eye.distanceTo(peer.tip) < 40) audio.current?.snap() }
+    }
     updateTangles(rig, delta)
     for (const flight of flights) {
       const { session } = flight, wasLost = session.phase === 'lost'

@@ -2,8 +2,8 @@ import { Quaternion, Vector3 } from 'three'
 
 /** Where the camera on the line looks: `pan` as a compass, 0 toward −z; `tilt` up positive; `fov` in degrees. */
 export interface Aim { pan: number; tilt: number; fov: number; mode: AimMode; /** Player to follow; empty for the flyer. */ whom: string }
-/** What the camera does by itself: keeps a player in the picture, looks straight down, or stays as it was left. */
-export const AIM_MODES = ['follow', 'below', 'free'] as const
+/** What the camera does by itself: keeps a player in the picture, or stays as it was left. */
+export const AIM_MODES = ['follow', 'free'] as const
 export type AimMode = typeof AIM_MODES[number]
 /** An aim on its way to the player whose kite has the camera. */
 export interface AimOrder extends Omit<Aim, 'whom'> { to: number; /** Left out while the owner's choice is to stand. */ whom?: string; /** Somebody is steering right now. */ steer: boolean }
@@ -67,7 +67,7 @@ export class Kap {
       // Straight below there is no direction to turn to.
       if (level > 0.5) goal.pan = Math.atan2(-dx, -dz)
       goal.tilt = clamp(Math.atan2(dy, level), TILT_RANGE)
-    } else if (goal.mode === 'below') goal.tilt = -Math.PI / 2
+    }
     const ease = 1 - Math.exp(-5 * delta), most = TURN * delta
     this.pan = wrap(this.pan + clamp(wrap(goal.pan - this.pan) * ease, [-most, most]))
     this.tilt += clamp((goal.tilt - this.tilt) * ease, [-most, most])

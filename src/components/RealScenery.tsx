@@ -114,9 +114,11 @@ function createSky(): ShaderMaterial {
         // The land is not infinitely far: a round wall of trees and the ground up to it,
         // looked at from where the player really stands.
         vec3 eye = cameraPosition;
-        eye.xz *= min(1.0, 0.75 * uFar / max(length(eye.xz), 0.001));
+        // From high up one sees beyond the nearest trees: the plain goes on.
+        float reach = mix(uFar, 900.0, smoothstep(6.0, 40.0, eye.y));
+        eye.xz *= min(1.0, 0.75 * reach / max(length(eye.xz), 0.001));
         float a = max(dot(d.xz, d.xz), 1e-6), b = dot(eye.xz, d.xz);
-        float far = (-b + sqrt(max(0.0, b * b - a * (dot(eye.xz, eye.xz) - uFar * uFar)))) / a;
+        float far = (-b + sqrt(max(0.0, b * b - a * (dot(eye.xz, eye.xz) - reach * reach)))) / a;
         float wall = far;
         if (d.y < 0.0) far = min(far, eye.y / -d.y);
         vec3 s = normalize(eye + d * far - vec3(0.0, 1.6, 0.0));

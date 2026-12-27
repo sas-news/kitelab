@@ -9,7 +9,9 @@ import {
 import { COLORS } from '../constants'
 import type { Rig } from '../rig'
 import { useLook } from '../graphics'
+import { EDGE, HILLS, SUNK } from '../sights'
 import { RealScenery } from './RealScenery'
+import { Sights } from './Sights'
 import { Surface } from './Surface'
 
 function random(seed: number): () => number {
@@ -60,12 +62,14 @@ function createMeadow(): BufferGeometry {
   const cells = 56
   const positions: number[] = [], colors: number[] = [], index: number[] = []
   const a = new Color('#6fa24a'), b = new Color('#8fbb5a'), c = new Color()
-  const at = (i: number) => { const u = i / cells * 2 - 1; return Math.sign(u) * (30 * Math.abs(u) + 820 * Math.abs(u) ** 5) }
+  const at = (i: number) => { const u = i / cells * 2 - 1; return Math.sign(u) * (30 * Math.abs(u) + 905 * Math.abs(u) ** 5) }
   const row = cells + 1
   for (let i = 0; i < row; i += 1) {
     for (let k = 0; k < row; k += 1) {
       positions.push(at(k), 0, at(i))
-      c.lerpColors(a, b, next())
+      // Only where the cells are about as long as wide: drawn out, a patch would be a streak across the field.
+      const wide = at(Math.min(cells, k + 1)) - at(Math.max(0, k - 1)), deep = at(Math.min(cells, i + 1)) - at(Math.max(0, i - 1))
+      c.lerpColors(a, b, 0.5 + (next() - 0.5) * (Math.min(wide, deep) / Math.max(wide, deep)) ** 0.7)
       colors.push(c.r, c.g, c.b)
       if (i < cells && k < cells) {
         const p = i * row + k
@@ -96,6 +100,28 @@ function createTuft(): BufferGeometry {
   return geometry
 }
 
+/** A daisy: a stem from the ground, and five petals round a yellow middle, open to the sky. */
+function createFlower(): BufferGeometry {
+  const positions: number[] = [], colors: number[] = []
+  const green = new Color('#5f9140'), petal = new Color('#fffbe8'), base = new Color('#f3e6b0'), middle = new Color('#f2b632')
+  const face = (points: number[][], tones: Color[]) => { positions.push(...points.flat()); for (const c of tones) colors.push(c.r, c.g, c.b) }
+  const tall = 0.17
+  for (const [x, z] of [[0.006, 0], [0, 0.006]] as const) {
+    face([[-x, 0, -z], [x, 0, z], [x, tall, z]], [green, green, green])
+    face([[-x, 0, -z], [x, tall, z], [-x, tall, -z]], [green, green, green])
+  }
+  for (let i = 0; i < 5; i += 1) {
+    const at = (turn: number, r: number, y: number) => [Math.cos((i + turn) * 1.2566) * r, tall + y, Math.sin((i + turn) * 1.2566) * r]
+    face([at(0.5, 0.004, 0.002), at(0.1, 0.034, 0.012), at(0.9, 0.034, 0.012)], [base, petal, petal])
+    face([at(0.1, 0.034, 0.012), at(0.5, 0.05, 0.014), at(0.9, 0.034, 0.012)], [petal, petal, petal])
+    face([[0, tall + 0.017, 0], at(0, 0.014, 0.012), at(1, 0.014, 0.012)], [middle, middle, middle])
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  return geometry
+}
+
 function createProps(sway: Sway): InstancedMesh[] {
   const next = random(11)
   const ring = (min: number, max: number, p: Vector3) => {
@@ -108,10 +134,10 @@ function createProps(sway: Sway): InstancedMesh[] {
     s.setScalar(0.6 + next() * 0.9)
     return next() * 6.28
   })
-  const flowers = scatter(new IcosahedronGeometry(0.045, 0), new MeshLambertMaterial({ color: '#fff3c4' }), 160, (_, p) => {
+  const flowers = scatter(createFlower(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), 160, (_, p, s) => {
     ring(3, 34, p)
-    p.y = 0.2
-    return 0
+    s.setScalar(0.8 + next() * 0.5)
+    return next() * 6.28
   })
   const spots = Array.from({ length: 80 }, () => {
     const p = new Vector3()
@@ -124,11 +150,11 @@ function createProps(sway: Sway): InstancedMesh[] {
   const crowns = scatter(new IcosahedronGeometry(0.42, 1).translate(0, 0.72, 0), swaying(new MeshLambertMaterial({ color: '#3f7440', flatShading: true }), sway), 80, (i, p, s) => {
     p.copy(spots[i]!.p); s.setScalar(spots[i]!.size); return i
   })
-  const hills = scatter(new SphereGeometry(1, 20, 8), new MeshLambertMaterial({ color: '#7fa88a' }), 16, (i, p, s) => {
-    const angle = i / 16 * Math.PI * 2 + next() * 0.3
-    p.set(Math.cos(angle) * 520, -12, Math.sin(angle) * 520)
-    s.set(110 + next() * 80, 40 + next() * 50, 110 + next() * 80)
-    return 0
+  const hills = scatter(new SphereGeometry(1, 28, 12), new MeshLambertMaterial({ color: '#7fa88a' }), HILLS.length, (i, p, s) => {
+    const h = HILLS[i]!
+    p.set(h.x, -SUNK, h.z)
+    s.set(h.deep, h.tall, h.wide)
+    return -h.turn
   })
   return [grass, flowers, trunks, crowns, hills]
 }
@@ -178,6 +204,13 @@ export function Scenery({ rig }: { rig: Rig }) {
           <meshLambertMaterial color="#6fa24a" />
         </mesh>
       </RigidBody>
+      {/* A quiet end to the field, so that nobody walks off it. */}
+      <RigidBody type="fixed" colliders="cuboid">
+        {[[EDGE, 0], [-EDGE, 0], [0, EDGE], [0, -EDGE]].map(([x, z]) => (
+          <mesh key={`${x}${z}`} position={[x!, 10, z!]} visible={false}><boxGeometry args={x ? [2, 24, EDGE * 2] : [EDGE * 2, 24, 2]} /></mesh>
+        ))}
+      </RigidBody>
+      <Sights />
       {/* The simple field stays until the photographs have arrived. */}
       {real ? <Suspense fallback={<SimpleScenery rig={rig} />}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
       <WindStreaks rig={rig} />
@@ -216,7 +249,7 @@ function SimpleScenery({ rig }: { rig: Rig }) {
 
   return (
     <>
-      <fog attach="fog" args={[COLORS.horizon, 120, 780]} />
+      <fog attach="fog" args={[COLORS.horizon, 120, 1050]} />
       <hemisphereLight args={['#dcefff', '#87a35f', 1.7]} />
       <directionalLight position={[60, 90, 50]} intensity={1.9} color="#fff3dc" />
       <mesh geometry={objects.sky} renderOrder={-10}>

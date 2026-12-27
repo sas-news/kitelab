@@ -1,37 +1,45 @@
-import { buildKite, CAMERA_MOUNTS, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
+import { buildKite, CAMERA_MOUNTS, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type FlightPhase, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
 import { Object3D, Quaternion, Vector3 } from 'three'
 import { AIM_MODES, type AimMode, Kap, wrap } from './kap'
 import { KITE_ORDER, PAINTS } from './kites'
-import type { Flight, FlightView } from './rig'
+import { type Flight, type FlightView, type Pull, VR_LEAN } from './rig'
 import type { Knot } from './tangles'
 
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 5
-const FIELDS = 44
+const VERSION = 6
+const FIELDS = 51
 const TAG = 33
+/** How often it has changed hands and who has it now; what it is doing; and how the reel is turned. */
+const GEN = 44, BY = 45, PHASE = 46, TURN = 47
+const PHASES: readonly FlightPhase[] = ['ready', 'carried', 'flying', 'fallen', 'lost', 'returning']
 /** Three points of the line between hand and kite; whose line it is reckoned against, and the turn. */
 const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
-const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128
+const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256
 const NODES = 25
-const MAX_AWAY = 600
+const MAX_AWAY = 600, MOST = 599
+const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY]
 
-export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null): number[] {
+export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0): number[] {
   const { position: p, quaternion: q } = rig.render
-  const { tip, start, kap, design } = rig, { nodes } = rig.render, last = nodes.length / 3 - 1
+  const { tip, kap, design } = rig, { nodes } = rig.render, last = nodes.length / 3 - 1
   const at = (part: number) => { const j = Math.round(last * part) * 3; return [nodes[j]!, nodes[j + 1]!, nodes[j + 2]!] }
+  // Off a snapped line nobody holds the lower end: it is wherever the wind has it.
+  const [sx, sy, sz] = rig.cut ? at(0) : rig.start.toArray()
   const kite = KITE_ORDER.indexOf(rig.design.shape)
   const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
     | (rig.design.hummer ? HUMMER : 0) | (rig.design.lights ? LIGHTS : 0)
-    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0)
+    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0) | (rig.lean > 0 ? LEANS : 0)
   return [
-    VERSION, kite, flags, tip.x, tip.y, tip.z, start.x, start.y, start.z, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
+    VERSION, kite, flags, tip.x, tip.y, tip.z, sx!, sy!, sz!, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
     rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
     ...at(0.5), design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag, design.line, AIM_MODES.indexOf(kap.goal.mode),
     ...at(0.25), ...at(0.75), report?.tag ?? -1, report?.turn ?? 0,
-  ].map((v) => Math.round(v * 1000) / 1000)
+    rig.gen, by, PHASES.indexOf(rig.session.phase), ...rig.turn.toArray(),
+    // A line about to snap pulls beyond all bounds, and must not make the whole flight unbelievable.
+  ].map((v, i) => Math.round((WHOLE.includes(i) ? v : Math.max(-MOST, Math.min(MOST, v))) * 1000) / 1000)
 }
 
 const between = (v: number, [low, high]: readonly [number, number]) => v >= low && v <= high
@@ -40,7 +48,7 @@ const between = (v: number, [low, high]: readonly [number, number]) => v >= low 
 export function isPacket(data: unknown): data is Packet {
   return Array.isArray(data) && data.length === FIELDS && data[0] === VERSION
     && data.every((v) => typeof v === 'number' && Number.isFinite(v))
-    && data.every((v, i) => i === TAG || i === OTHER ? Number.isInteger(v) : Math.abs(v) < MAX_AWAY)
+    && data.every((v, i) => WHOLE.includes(i) ? Number.isInteger(v) : Math.abs(v) < MAX_AWAY)
     && Number.isInteger(data[1]) && data[1] >= 0 && data[1] < KITE_ORDER.length
     && between(data[21], SIZE_RANGE) && between(data[22], TAIL_RANGE)
     && Number.isInteger(data[23]) && between(data[23], [0, TAIL_STYLES.length - 1])
@@ -50,10 +58,19 @@ export function isPacket(data: unknown): data is Packet {
     && between(data[32], [1, 120])
     && Number.isInteger(data[34]) && between(data[34], [0, LINE_WEIGHTS.length - 1])
     && Number.isInteger(data[35]) && between(data[35], [0, AIM_MODES.length - 1])
+    && PHASES[data[PHASE]] !== undefined && Math.hypot(data[47], data[48], data[49], data[50]) > 0.5
     && Math.hypot(data[12], data[13], data[14], data[15]) > 0.5
 }
 
 export const tagOf = (packet: Packet): number => packet[TAG]!
+/** Of a list as received, whatever it says besides: the flights its sender still has. */
+export const tagsIn = (list: readonly unknown[]): Set<unknown> => new Set(list.map((p) => (Array.isArray(p) ? p[TAG] : undefined)))
+export interface Claim { gen: number; by: number }
+export const claimOf = (packet: Packet): Claim => ({ gen: packet[GEN]!, by: packet[BY]! })
+/** Two may reach for a reel at the same moment: everybody settles for the same one of them. */
+export const beats = (a: Claim, b: Claim): boolean => a.gen > b.gen || (a.gen === b.gen && a.by > b.by)
+/** Whoever is asked for a reel still in use keeps it, by a claim that nobody comes near by reaching for it. */
+export const KEEP = 100
 
 /** Sends per second: fewer when the sky is crowded, so that the total stays bounded. */
 export const sendRate = (others: number): number => Math.min(10, Math.max(3, 40 / Math.max(1, others)))
@@ -76,10 +93,19 @@ export class Peer implements FlightView {
   tension = 0
   strain = 0
   cut = false
+  /** The line has just gone, for the sound of it. */
+  snapped = false
   held = false
+  phase: FlightPhase = 'ready'
+  claim: Claim = { gen: 0, by: 0 }
+  readonly turn = new Quaternion()
+  /** Since when its owner has not mentioned it. */
+  missing: number | null = null
+  /** Our own hand on its line, as far as it is the one the kite pulls on: drawn at once, not when the answer comes. */
+  pull: Pull | null = null
   carrying = false
   hand: 'left' | 'right' = 'right'
-  readonly lean = 0
+  lean = 0
   readonly spool = 0
   readonly slackLines = null
   readonly kap = new Kap()
@@ -115,6 +141,8 @@ export class Peer implements FlightView {
   /** `stamp` is the sender's time and `now` ours, both in seconds. */
   push(data: Packet, stamp: number, now: number): void {
     this.heard = now
+    this.missing = null
+    this.claim = claimOf(data)
     const skew = now - stamp
     // Forget an old best slowly, in case one of the clocks is corrected.
     this.skew = skew < this.skew || skew - this.skew > 2 ? skew : this.skew + 0.002
@@ -146,7 +174,12 @@ export class Peer implements FlightView {
     const flags = to.data[2]!
     this.time = now
     this.held = (flags & HELD) !== 0
-    this.cut = (flags & CUT) !== 0
+    const cut = (flags & CUT) !== 0
+    if (cut && !this.cut && this.ready) this.snapped = true
+    this.cut = cut
+    this.phase = PHASES[to.data[PHASE]!]!
+    this.lean = flags & LEANS ? VR_LEAN : 0
+    this.turn.fromArray(from.data as number[], TURN).normalize().slerp(this.b.fromArray(to.data as number[], TURN).normalize(), Math.min(1, t))
     this.carrying = (flags & CARRIED) !== 0
     this.catches = (flags & CATCHES) !== 0
     this.steered = (flags & STEERED) !== 0
@@ -167,6 +200,10 @@ export class Peer implements FlightView {
     this.mode = AIM_MODES[to.data[35]!]!
     const over = Math.max(0.05, to.at - from.at)
     this.speed.set(to.data[9]! - from.data[9]!, to.data[10]! - from.data[10]!, to.data[11]! - from.data[11]!).multiplyScalar(to === from ? 0 : 1 / over)
+    if (this.pull && !this.cut) {
+      this.start.copy(this.pull.at)
+      this.flying = Math.min(this.flying, Math.max(1, this.out - this.pull.along))
+    }
     this.layLine(this.bridle)
     return (this.ready = true)
   }

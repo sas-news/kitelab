@@ -2,7 +2,7 @@ import { useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
-  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type PerspectiveCamera as Eye, PerspectiveCamera, Quaternion, ShaderMaterial, Vector3,
+  Euler, type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type PerspectiveCamera as Eye, PerspectiveCamera, Quaternion, ShaderMaterial, Vector3,
 } from 'three'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
@@ -14,7 +14,9 @@ const POWERS = [4, 8, 16]
 const NEAR_EYES = 0.3
 /** The picture is this wide for its height, enough for two circles side by side. */
 const WIDE = 1.6
-const HOME = { position: { x: -2.02, y: 0.81, z: 0.42 }, rotation: { x: 0, y: Math.PI / 2 - 0.3, z: 0 } }
+const HOME = { x: -2.02, y: 0.785, z: 0.42 }, REST = new Euler(0, Math.PI / 2 - 0.3, 0)
+/** Held from below, so they turn about the hand and not about their own middle. */
+const ABOVE = [0, 0.025, -0.02] as const
 
 /** Binoculars: held to the eyes they fill the view, 4 to 16 times nearer. The use button changes the power. */
 export function Glasses({ rig }: { rig: Rig }) {
@@ -90,9 +92,9 @@ export function Glasses({ rig }: { rig: Rig }) {
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <mesh ref={quad} position={[0, 0, -1]} material={state.material} renderOrder={990} frustumCulled={false}><planeGeometry args={[1, 1]} /></mesh>
       </group>
-      <Supply name="glasses" rig={rig} kind="glasses" home={HOME} onTap={next}>{(id) => (
+      <Supply name="glasses" rig={rig} kind="glasses" home={HOME} rest={REST} onTap={next}>{(id) => (
         <group ref={(node) => { if (node) bodies.set(id, node); else bodies.delete(id) }}>
-          <group>
+          <group position={ABOVE}>
           {[-0.036, 0.036].map((x) => (
             <group key={x} position={[x, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
               <mesh position={[0, -0.035, 0]}><cylinderGeometry args={[0.024, 0.032, 0.09, 18]} /><Surface color="#22313a" glow={0.15} /></mesh>

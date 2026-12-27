@@ -12,6 +12,7 @@ export interface Hand {
   readonly quaternion: Quaternion
   /** Where the controller points, in world space, as the platform's own pointer does. */
   readonly ray: Ray
+  readonly aim: Quaternion
   /** Fist closed, with the platform's own thresholds. */
   grip: boolean
   trigger: number
@@ -50,6 +51,7 @@ export class Hands {
           if (camera.parent) this.pose.premultiply(camera.parent.matrixWorld)
           hand.ray.origin.setFromMatrixPosition(this.pose)
           hand.ray.direction.set(0, 0, -1).transformDirection(this.pose)
+          hand.aim.setFromRotationMatrix(this.pose)
         }
         const squeeze = source.gamepad?.buttons[1]?.value ?? 0
         hand.grip = squeeze > (hand.grip ? RELEASE : PRESS)
@@ -63,5 +65,5 @@ export class Hands {
 }
 
 function createHand(): Hand {
-  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), ray: new Ray(), grip: false, trigger: 0, gamepad: null }
+  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), ray: new Ray(), aim: new Quaternion(), grip: false, trigger: 0, gamepad: null }
 }

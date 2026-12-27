@@ -1,16 +1,14 @@
 import { useFrame } from '@react-three/fiber'
-import { Interactable, useViewpoint } from '@xrift/world-components'
+import { Interactable } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, type PerspectiveCamera, Quaternion,
+  BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, Quaternion,
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import type { Rig } from '../rig'
 import { useDim } from '../graphics'
 import { Surface } from './Surface'
 import { Supply } from './Tool'
-
-const AXIS_X = new Vector3(1, 0, 0)
 
 /** Small things that show the wind where the player stands: pinwheels and soap bubbles. */
 export function Props({ rig }: { rig: Rig }) {
@@ -26,6 +24,8 @@ const WHEELS = [
 ] as const
 /** Where the hand holds the stick, above its foot. */
 const HOLD = 0.38
+
+const HOMES = WHEELS.map(({ at: [x, z] }) => ({ x, y: HOLD, z }))
 
 /** Four folded sails, each with a corner bent to the hub. */
 function createWheel([front, back]: readonly [string, string]): BufferGeometry {
@@ -46,8 +46,8 @@ function createWheel([front, back]: readonly [string, string]): BufferGeometry {
 
 /** Stuck in the ground they turn to the wind by themselves. Take one along, and it is the wind of running that turns it. */
 function Pinwheels({ rig }: { rig: Rig }) {
-  return WHEELS.map(({ at, tall, colors }, i) => (
-    <Supply key={i} name={`wheel${i}`} single rig={rig} kind="wheel" home={{ position: { x: at[0], y: HOLD, z: at[1] }, rotation: { x: 0, y: 0, z: 0 } }}>
+  return WHEELS.map(({ tall, colors }, i) => (
+    <Supply key={i} name={`wheel${i}`} single rig={rig} kind="wheel" home={HOMES[i]!}>
       {(id) => <Pinwheel rig={rig} id={id} tall={tall} colors={colors} />}
     </Supply>
   ))
@@ -56,25 +56,12 @@ function Pinwheels({ rig }: { rig: Rig }) {
 function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: number; colors: readonly [string, string] }) {
   const body = useRef<Group>(null), head = useRef<Group>(null)
   const wheel = useMemo(() => createWheel(colors), [colors])
-  const { getViewpoint } = useViewpoint(), dim = useDim()
-  const state = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, spin: 0, at: new Vector3(), was: new Vector3(NaN), moving: new Vector3(), face: new Vector3(), q: new Quaternion(), m: new Matrix4(), s: new Vector3() }), [])
+  const dim = useDim()
+  const state = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, spin: 0, at: new Vector3(), was: new Vector3(NaN), moving: new Vector3(), face: new Vector3(), m: new Matrix4(), s: new Vector3(), vane: true }), [])
   useEffect(() => () => wheel.dispose(), [wheel])
-  useFrame(({ camera }, delta) => {
+  useFrame((_, delta) => {
     if (!head.current || !body.current || !rig.root || delta <= 0) return
-    const { air, at, was, moving, face, q, m, s } = state, held = rig.toolsHeld.has(id), mine = rig.inHand.some((t) => t.id === id)
-    if (mine && !rig.inVR && getViewpoint() === 'first-person') {
-      // On a flat screen it is carried low at the side, clear of the crosshair.
-      const eye = camera as PerspectiveCamera, half = Math.tan(eye.fov * Math.PI / 360)
-      eye.updateWorldMatrix(true, false)
-      body.current.parent!.updateWorldMatrix(true, false)
-      m.copy(body.current.parent!.matrixWorld).invert().multiply(eye.matrixWorld).decompose(at, q, s)
-      body.current.position.set(half * Math.min(0.5, eye.aspect * 0.5), -half * 0.55 - 0.28, -0.95).applyQuaternion(q).add(at)
-      body.current.quaternion.copy(q)
-    } else {
-      body.current.position.set(0, 0, 0)
-      // In a fist a stick leans back from where the controller points.
-      body.current.quaternion.setFromAxisAngle(AXIS_X, mine && rig.inVR ? -Math.PI / 4 : 0)
-    }
+    const { air, at, was, moving, face, m, s } = state, held = rig.toolsHeld.has(id)
     head.current.updateWorldMatrix(true, false)
     rig.root.worldToLocal(at.setFromMatrixPosition(head.current.matrixWorld))
     // How it is moved about, a little smoothed: hands and packets jerk. A leap is no wind.
@@ -83,12 +70,13 @@ function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: numbe
     was.copy(at)
     rig.wind.sample(at.x, Math.max(0.2, at.y), at.z, rig.session.sim.time, air)
     const x = air.x - moving.x, y = air.y - moving.y, z = air.z - moving.z, ease = 1 - Math.exp(-delta * 1.5)
-    if (held) head.current.rotation.y = Math.PI
-    else if (Math.hypot(x, z) > 0.4) {
-      // Free on its stick it faces the wind like a vane.
+    if (!held && Math.hypot(x, z) > 0.4) {
+      // Free on its stick it comes round when the wind has really changed, not for every puff.
       s.set(-x, -y, -z).transformDirection(m.copy(body.current.matrixWorld).invert().multiply(rig.root.matrixWorld))
       const off = Math.atan2(s.x, s.z) - head.current.rotation.y
-      head.current.rotation.y += Math.atan2(Math.sin(off), Math.cos(off)) * ease
+      const turn = Math.atan2(Math.sin(off), Math.cos(off))
+      state.vane = Math.abs(turn) > (state.vane ? 0.08 : 0.7)
+      if (state.vane) head.current.rotation.y += turn * ease
     }
     // Only air along the axle turns it: from the front one way, from behind the other.
     face.set(0, 0, 1).transformDirection(m.copy(rig.root.matrixWorld).invert().multiply(head.current.matrixWorld))

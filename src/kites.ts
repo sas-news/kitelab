@@ -242,10 +242,10 @@ export function createPainting(id: KiteId, size = 256, scheme = 0): DataTexture 
 export const LINE_LABELS = ['細い', 'ふつう', '太い', '極太'] as const
 /** How each looks: how many times the width of the usual one, its colours, and how many centimetres its twist is long (0 for a plain one). */
 export const LINE_LOOKS = [
-  { wide: 0.75, colors: ['#bfe6f7', '#bfe6f7'], twist: 0 },
-  { wide: 1, colors: ['#ffffff', '#ffffff'], twist: 0 },
-  { wide: 1.7, colors: ['#fff3dc', '#e8743a'], twist: 5 },
-  { wide: 2.6, colors: ['#f6c22f', '#2b3440'], twist: 9 },
+  { radius: 0.0005, colors: ['#bfe6f7', '#bfe6f7'], twist: 0 },
+  { radius: 0.0008, colors: ['#ffffff', '#ffffff'], twist: 0 },
+  { radius: 0.0014, colors: ['#fff3dc', '#e8743a'], twist: 5 },
+  { radius: 0.0022, colors: ['#f6c22f', '#2b3440'], twist: 9 },
 ] as const
 const turn = (now: number, count: number) => (now + 1) % count
 

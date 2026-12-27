@@ -4,7 +4,7 @@ import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
 import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
 import type { Knot } from './tangles'
-import { Euler, type Object3D, Vector3, type Quaternion } from 'three'
+import { Euler, type Object3D, Vector3, Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
 /**
@@ -23,7 +23,7 @@ export const LINE_PER_RADIAN = 0.25
  * XRift points a held object where the controller points, 45° below the way a fist
  * holds a stick. Leaning the grip back by as much lays it along the fingers.
  */
-const VR_LEAN = Math.PI / 4
+export const VR_LEAN = Math.PI / 4
 export const headOffset = (lean: number, out: Vector3): Vector3 => out.set(0, Math.cos(lean) * GRIP, -Math.sin(lean) * GRIP)
 export const eyeOf = (lean: number, out: Vector3): Vector3 => headOffset(lean, out).add(REEL_TIP)
 
@@ -58,6 +58,8 @@ export interface FlightView {
   readonly knots: readonly Knot[]
 }
 
+export interface Pull { tag: number; along: number; readonly at: Vector3 }
+
 /** The part of the weather all players share. */
 export interface SharedSky { sky: SkyId; custom: boolean; goal: Rig['goal'] }
 
@@ -75,7 +77,13 @@ export class Flight implements FlightView {
   readonly tip = new Vector3()
   readonly start: Vector3
   /** Names this flight to the other players. */
-  readonly tag = Math.floor(Math.random() * 1e6)
+  readonly tag: number
+  /** How often it has changed hands, so that all agree on who has it last. */
+  gen: number
+  /** Taken up since it was last at its place: from then on the others see it too. */
+  used = false
+  /** Of the reel, in root space. */
+  readonly turn = new Quaternion()
   readonly kap = new Kap()
   /** Where its line is caught in others, how far round (0 when free), and how many reports of it have gone out. */
   readonly snags: Snag[] = []
@@ -97,12 +105,15 @@ export class Flight implements FlightView {
   /** Where its reel turns up first. */
   readonly place: ReelPlace
 
-  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null }, readonly slot: number, public design: KiteDesign, place?: ReelPlace) {
+  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null }, readonly slot: number, public design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }) {
+    this.tag = from?.tag ?? Math.floor(Math.random() * 1e6)
+    this.gen = from?.gen ?? 0
     const { x, y, z } = HOMES[slot]!
     this.home = { position: { x, y, z }, rotation: { x: 0, y: 0, z: 0 } }
     this.place = place ?? this.home
     const { position: p, rotation: r } = this.place
-    eyeOf(0, this.tip).applyEuler(new Euler(r.x, r.y, r.z)).add(p as Vector3)
+    this.turn.setFromEuler(new Euler(r.x, r.y, r.z))
+    eyeOf(0, this.tip).applyQuaternion(this.turn).add(p as Vector3)
     this.start = this.tip.clone()
     this.session = new FlightSession(wind, this.tip)
     this.session.changeKite(buildKite(design))
@@ -155,6 +166,8 @@ export interface Rig extends OfFlight {
   busy: boolean
   /** On a flat screen: where the hand is that has hold of the line. */
   lineHold: Vector3 | null
+  /** Somebody else's line in the player's hands: which, how far from its reel, and where the hand is. */
+  readonly pulls: Map<Side | 'flat', Pull>
   readonly kite: KiteId
   sky: SkyId
   /** What is in the player's hands besides a reel, the last taken at the end. */
@@ -203,7 +216,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
   const wind = new Weather({ speed, seed: SEED, ...SKIES[sky].weather })
   const state = {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
-    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null,
+    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
     inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
@@ -230,10 +243,10 @@ export function activate(rig: Rig, flight: Flight, chosen = true): void {
 }
 
 /** Another reel with a kite, at its own place or where somebody has left it. Null when there are enough. */
-export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace): Flight | null {
+export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }): Flight | null {
   const slot = HOMES.findIndex((_, i) => !rig.flights.some((f) => f.slot === i))
   if (slot < 0) return null
-  const first = rig.flights[0], flight = new Flight(rig.wind, rig, slot, design, place)
+  const first = rig.flights[0], flight = new Flight(rig.wind, rig, slot, design, place, from)
   if (first) {
     // One weather for all: they have to agree on the time.
     flight.session.sim.time = first.session.sim.time

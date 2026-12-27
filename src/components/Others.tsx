@@ -1,139 +1,81 @@
 import { useFrame } from '@react-three/fiber'
-import { Interactable, useInstanceEvent } from '@xrift/world-components'
-import { memo, useCallback, useRef, useState } from 'react'
-import { type Group, Vector3 } from 'three'
-import { encode, isPacket, Peer, sendRate, tagOf } from '../net'
-import { addFlight, eyeOf, hasRoom, inUse, makeRoom, MOST_FLIGHTS, removeFlight, type Rig } from '../rig'
+import { useInstanceEvent } from '@xrift/world-components'
+import { memo, useRef } from 'react'
+import type { Group } from 'three'
+import { encode, type Peer, sendRate } from '../net'
+import type { Rig } from '../rig'
 import { reportOf } from '../tangles'
+import { Helpers, isPullWord, type PullWord, receive, tidy } from '../together'
 import { Kite } from './Kite'
 import { KapRig } from './KapRig'
 import { KiteLine } from './KiteLine'
-import { ReelModel } from './ReelModel'
 
 const seconds = () => performance.now() / 1000
-/** One player asks for a flight that stands unattended, and its owner lets go of it. */
-interface HandOver { kind: 'ask' | 'give'; tag: number; to: number }
-const isHandOver = (v: unknown): v is HandOver => {
-  const o = v as HandOver | null
-  return typeof o === 'object' && o !== null && (o.kind === 'ask' || o.kind === 'give') && Number.isInteger(o.tag) && Number.isInteger(o.to)
-}
+/** Times a second a hand on somebody else's line is reported. */
+const PULL_RATE = 12
 
 /**
  * The other players' kites. Everybody simulates their own and tells the rest where
  * they are, so one slow device or a bad connection never disturbs anybody's flying.
- * A reel left standing can be taken over: from then on the new holder simulates it.
+ * How a reel passes from one to another is in `together.ts`; the reels themselves are
+ * drawn by `Reel`, whoever they belong to.
  */
 export function Others({ rig }: { rig: Rig }) {
   const { peers } = rig
-  const [shown, setShown] = useState<number[]>([])
-  const refresh = useCallback(() => setShown([...peers.keys()]), [peers])
-  const state = useRef({ since: 0, sending: false, checked: 0 })
-  const drop = (gone: (peer: Peer) => boolean) => {
-    let changed = false
-    for (const [tag, peer] of peers) if (gone(peer)) { peers.delete(tag); changed = true }
-    if (changed) refresh()
-  }
+  const state = useRef({ since: 0, sending: false, checked: 0, pulled: 0, tags: '', hands: new Map<string, number>(), helpers: new Helpers() })
 
   // Always everything the sender has out: what is missing has been put away.
   const emit = useInstanceEvent<number[][]>('kitelab-flights', ({ payload, senderId, timestamp }) => {
-    if (!senderId || !Array.isArray(payload)) return
-    const packets = payload.slice(0, MOST_FLIGHTS).filter(isPacket), tags = new Set(packets.map(tagOf))
-    drop((peer) => peer.owner === senderId && !tags.has(peer.tag))
-    for (const packet of packets) {
-      const tag = tagOf(packet)
-      let peer = peers.get(tag)
-      const design = peer?.design
-      if (peer && peer.owner !== senderId) peer = undefined
-      if (!peer) { peer = new Peer(rig.wind, tag, senderId, rig); peers.set(tag, peer) }
-      peer.push(packet, timestamp / 1000, seconds())
-      if (peer.design !== design) refresh()
-    }
+    if (senderId && Array.isArray(payload) && receive(rig, payload, senderId, timestamp / 1000, seconds())) rig.refresh()
   })
-  const pass = useInstanceEvent<HandOver>('kitelab-hand-over', ({ payload }) => {
-    if (!isHandOver(payload)) return
-    const { kind, tag, to } = payload
-    if (kind === 'ask') {
-      const flight = rig.flights.find((f) => f.tag === tag)
-      if (!flight || flight.cut || inUse(rig, flight)) return
-      pass({ kind: 'give', tag, to })
-      removeFlight(rig, flight)
-    } else if (to === rig.me) {
-      const peer = peers.get(tag)
-      if (!peer || !makeRoom(rig)) return
-      const { tip, render, speed } = peer, turn = reelTurn(peer), at = reelAt(peer, turn, new Vector3())
-      const flight = addFlight(rig, peer.design, { position: { x: at.x, y: at.y, z: at.z }, rotation: { x: 0, y: turn, z: 0 } })
-      if (!flight) return
-      flight.tip.copy(tip)
-      flight.session.adopt({
-        position: { ...render.position }, quaternion: { ...render.quaternion }, velocity: { x: speed.x, y: speed.y, z: speed.z },
-        nodes: render.nodes, length: Math.max(peer.out, flight.session.sim.line.minLength),
-      })
-      flight.render = flight.session.sim.getRenderState()
-      flight.kap.set(peer.mode, peer.kap.fov)
-      Object.assign(flight.kap, { pan: peer.kap.pan, tilt: peer.kap.tilt })
-      peers.delete(tag)
-      refresh()
-    }
+  const pull = useInstanceEvent<PullWord>('kitelab-pull', ({ payload, senderId }) => {
+    if (senderId && isPullWord(payload)) state.current.helpers.hear(rig, payload, senderId, seconds())
   })
-  useInstanceEvent('user-left', ({ userId }) => drop((peer) => peer.owner === userId))
-  const ask = useCallback((tag: number) => {
-    const peer = peers.get(tag)
-    if (peer && !peer.held && !peer.cut && hasRoom(rig)) pass({ kind: 'ask', tag, to: rig.me })
-  }, [pass, peers, rig])
+  useInstanceEvent('user-left', ({ userId }) => {
+    let changed = false
+    for (const [tag, peer] of peers) if (peer.owner === userId) { peers.delete(tag); changed = true }
+    if (changed) rig.refresh()
+  })
 
   useFrame((_, delta) => {
     const s = state.current, now = seconds()
     rig.others = peers.size
     s.since += delta
-    if (s.since >= 1 / sendRate(peers.size)) {
+    s.helpers.update(delta, now)
+    // A reel still at its place is nobody else's business: they have their own there.
+    const out = rig.flights.filter((f) => f.used), tags = out.map((f) => `${f.tag}/${f.gen}`).join()
+    // One that has just changed hands is not kept waiting.
+    if (s.since >= 1 / sendRate(peers.size) || tags !== s.tags) {
       s.since = 0
-      // A reel standing unused with its kite waiting is nobody's business.
-      const out = rig.flights.filter((f) => f.held || f.session.phase !== 'ready')
-      if (out.length > 0 || s.sending) emit(out.map((f) => encode(f, rig.tangling, reportOf(rig, f))))
+      s.tags = tags
+      if (out.length > 0 || s.sending) emit(out.map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me)))
       s.sending = out.length > 0
     }
-    if (now - s.checked > 1) { s.checked = now; drop((peer) => peer.gone(now)) }
+
+    for (const peer of peers.values()) peer.pull = null
+    s.pulled += delta
+    const speak = s.pulled >= 1 / PULL_RATE
+    if (speak) s.pulled = 0
+    for (const [hand, { tag, along, at }] of rig.pulls) {
+      const peer = peers.get(tag)
+      if (!peer || peer.cut || (peer.phase !== 'flying' && peer.phase !== 'fallen')) { rig.pulls.delete(hand); continue }
+      if (!peer.pull || along > peer.pull.along) peer.pull = { tag, along, at }
+      if (speak || s.hands.get(hand) !== tag) pull({ tag, hand, along, at: [at.x, at.y, at.z] })
+    }
+    for (const [hand, tag] of s.hands) if (rig.pulls.get(hand as 'flat')?.tag !== tag) pull({ tag, hand, along: 1, at: null })
+    s.hands = new Map([...rig.pulls].map(([hand, { tag }]) => [hand, tag]))
+
+    if (now - s.checked > 0.25) { s.checked = now; if (tidy(rig, now)) rig.refresh() }
   })
 
-  return shown.map((tag) => {
-    const peer = peers.get(tag)
-    return peer ? <Other key={`${tag}${peer.owner}`} rig={rig} peer={peer} design={peer.design} onAsk={ask} /> : null
-  })
+  return [...peers.values()].map((peer) => <Other key={`${peer.tag}${peer.owner}`} peer={peer} design={peer.design} />)
 }
 
-const EYE = eyeOf(0, new Vector3())
-const UP = new Vector3(0, 1, 0)
-/** Of their reel only the eye is known; the rest hangs from it, facing down the line. */
-const reelTurn = ({ tip, render: { position: p } }: Peer) => Math.atan2(tip.x - p.x, tip.z - p.z)
-const reelAt = (peer: Peer, turn: number, out: Vector3) => out.copy(EYE).applyAxisAngle(UP, turn).negate().add(peer.tip)
-
-const Other = memo(function Other({ rig, peer, design, onAsk }: { rig: Rig; peer: Peer; design: Peer['design']; onAsk: (tag: number) => void }) {
+const Other = memo(function Other({ peer, design }: { peer: Peer; design: Peer['design'] }) {
   const all = useRef<Group>(null)
-  const reel = useRef<Group>(null)
-  const [idle, setIdle] = useState(false)
-  useFrame(() => {
-    const { ready } = peer
-    if (all.current) all.current.visible = ready
-    if (!reel.current) return
-    const turn = reelTurn(peer)
-    reel.current.rotation.y = turn
-    reelAt(peer, turn, reel.current.position)
-    const standing = ready && !peer.held && !peer.carrying && !peer.cut
-    if (standing !== idle) setIdle(standing)
-    // Everybody's reel starts out on the same spot: one is enough to look at.
-    reel.current.visible = peer.held || rig.flights.every((f) => peer.tip.distanceTo(f.tip) > 0.3)
-  })
+  useFrame(() => { if (all.current) all.current.visible = peer.ready })
   return (
     <group ref={all} visible={false}>
-      <group ref={reel}>
-        <ReelModel view={peer} />
-        <Interactable id={`kitelab-take-${peer.tag}`} onInteract={() => onAsk(peer.tag)} enabled={idle} interactionText="この凧を受け取る">
-          <mesh position={[0, 0.05, 0]}>
-            <sphereGeometry args={[0.28, 12, 8]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-          </mesh>
-        </Interactable>
-      </group>
       <Kite view={peer} design={design} />
       <KiteLine view={peer} line={design.line} />
       <KapRig view={peer} design={design} />

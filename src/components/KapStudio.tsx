@@ -8,7 +8,9 @@ import {
 } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
 import { type Aim, AIM_MODES, type AimMode, type AimOrder, isAimOrder, type Kap } from '../kap'
+import { useLook } from '../graphics'
 import { MOUNT_LABELS } from '../kites'
+import { SIGHTS, sightsIn } from '../sights'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
@@ -22,8 +24,8 @@ const STATION = new Vector3(2.75, 0, 0.35)
 const WATCHED = 9
 const PRINTS = 3
 /** On its back on the table, screen up. */
-const HOME = { position: { x: -1.94, y: 0.777, z: 0.93 }, rotation: { x: -Math.PI / 2, y: 0, z: Math.PI / 2 - 0.25 } }
-const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', below: '真下を写す', free: 'そのまま' }
+const HOME = { x: -1.94, y: 0.777, z: 0.93 }, REST = new Euler(-Math.PI / 2, 0, Math.PI / 2 - 0.25)
+const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', free: 'そのまま' }
 /** Times nearer than the widest angle across the picture, 60°. */
 const ZOOM = { label: 'ズーム', range: [1, 4] as const, step: 0.1, show: (v: number) => `${v.toFixed(1)}倍` }
 const WIDEST = Math.tan(MathUtils.degToRad(30))
@@ -54,12 +56,14 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const third = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const rolls = useMemo<WebGLRenderTarget[]>(() => [first, second, third], [first, second, third])
   const [shots, setShots] = useState(0)
+  const [found, setFound] = useState<readonly string[]>([]), [news, setNews] = useState('')
+  const real = useLook().graphics === 'real'
   const [shown, setShown] = useState<Shown>({ on: false, count: 0, mode: 'follow', zoom: 1, whom: '', owner: '', nth: 1, of: 1, busy: false })
   const station = useRef<Group>(null), hud = useRef<Group>(null)
   const senders = useMemo(() => new Map<string, Group>(), [])
   const state = useMemo(() => ({
     lens: createLens(), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), euler: new Euler(0, 0, 0, 'YXZ'),
-    choice: null as number | null, frame: 0, shoot: false, taken: 0, steering: '', sent: 0, tapped: -1, idle: 9,
+    choice: null as number | null, frame: 0, shoot: false, taken: 0, steering: '', sent: 0, told: 0, tapped: -1, idle: 9,
     /** What has last been asked of somebody else's camera. */
     wish: null as (Omit<AimOrder, 'to' | 'steer'> & { tag: number }) | null,
   }), [])
@@ -157,6 +161,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     // A photograph waits to see whether a second tap makes it something else.
     if (state.tapped >= 0 && (state.tapped += Math.min(delta, 0.1)) > TWICE) { state.tapped = -1; shoot() }
     state.sent += delta
+    if (news !== '' && (state.told += delta) > 5) setNews('')
     const sender = senders.get(state.steering)
     if (sender && working && (it.own || state.sent > 0.12)) {
       // The camera looks where its operator does: along the view, or along the transmitter in VR.
@@ -199,6 +204,10 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
       state.taken += 1
       rig.shots += 1
       setShots(state.taken)
+      const inside = sightsIn(lens, !real), fresh = inside.filter((s) => !found.includes(s.id))
+      if (fresh.length > 0) setFound([...found, ...fresh.map((s) => s.id)])
+      setNews(inside.length === 0 ? '' : `${fresh.length > 0 ? '見つけた！ ' : ''}${(fresh[0] ?? inside[0]!).name}`)
+      state.told = 0
     }
     renderView(gl, scene, lens, live)
   })
@@ -237,17 +246,19 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.41, 1.03], [0.78, 0.155])}
         {crowd && mode === 'follow' && row('whom', '追う人', name, [0.41, 0.885], 0.78, true)}
         {count > 1 && row('whose', `映すカメラ（${count}台）`, whose, [0.41, 0.785], 0.78, true)}
-        {text(busy ? 'いま、ほかの人がこのカメラを動かしています' : `左の机の送信機：ちょん押しで写真、長押しで向けた方を写す${count > 1 ? '、2回押すとカメラを切りかえ' : ''}`, 0.032, 0, 0.7, busy ? COLORS.red : GREY)}
+        {text(busy ? 'いま、ほかの人がこのカメラを動かしています' : `左の机の送信機：ちょん押しで写真、長押しで向けた方を写す${count > 1 ? '、2回押すとカメラを切りかえ' : ''}`, 0.03, 0, 0.67, busy ? COLORS.red : GREY)}
+        {text(news || (found.length === SIGHTS.length ? `空から見つけた景色 ${found.length}／${SIGHTS.length}\nぜんぶ見つけた！` : `空から見つけた景色 ${found.length}／${SIGHTS.length}\nさがしもの：${SIGHTS.find((s) => !found.includes(s.id))!.hint}`), 0.034, -0.47, 0.762, news ? COLORS.red : COLORS.navy)}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>
           <mesh renderOrder={994}><planeGeometry args={[1.03, 0.6]} /><meshBasicMaterial color={DARK} {...FLAT} /></mesh>
           <mesh renderOrder={995}><planeGeometry args={[1, 0.5625]} />{on ? <meshBasicMaterial key="on" map={live.texture} {...FLAT} /> : <meshBasicMaterial key="off" color="#39464f" {...FLAT} />}</mesh>
+          {news !== '' && <Text font={font} fontSize={0.05} color="#ffe49a" outlineColor={DARK} outlineWidth="9%" position={[0, -0.22, 0]} renderOrder={996} material-depthTest={false} material-fog={false}>{`${news}　${found.length}／${SIGHTS.length}`}</Text>}
           {!on && <Text font={font} fontSize={0.05} color="#fdf8ec" renderOrder={996} material-depthTest={false} material-fog={false}>カメラはまだ揚がっていません</Text>}
           {count > 1 && <Suspense fallback={null}><Text fontSize={0.04} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="left" anchorY="top" position={[-0.48, 0.265, 0]} renderOrder={996} material-depthTest={false} material-fog={false}>{whose}</Text></Suspense>}
         </group>
       </group>
-      <Supply name="camera" rig={rig} kind="camera" home={HOME} onTap={tap} onHold={hold}>{(id) => (
+      <Supply name="camera" rig={rig} kind="camera" home={HOME} rest={REST} onTap={tap} onHold={hold}>{(id) => (
         <Transmitter rig={rig} id={id} senders={senders} texture={live.texture} on={on} name={count > 1 ? whose : ''} />
       )}</Supply>
       <Table />

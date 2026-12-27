@@ -1,6 +1,6 @@
 /**
  * Things other than the reel: binoculars, the camera on the line and its transmitter, and putting it all back.
- *   tsx tests/e2e/tools.ts [glasses|camera|home|wheel|vr]
+ *   tsx tests/e2e/tools.ts [glasses|camera|sights|home|wheel|vr]
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
 
@@ -78,8 +78,16 @@ if (part === 'glasses') {
   check('and the first stays where it was left', (await all('glasses'))[0]!.at.every((v, i) => Math.abs(v - left!.at[i]!) < 0.02), [left, await all('glasses')])
 }
 
+/** How the solid part of a tool is turned in the world: its first mesh, whatever moves on it besides. */
+const lie = (id: string) => get<{ q: number[]; p: number[] }>(`(() => { let mesh; ${find(id)}.traverse((o) => { if (o.isMesh && !mesh) mesh = o }); const q = r.active.turn.clone(); mesh.getWorldQuaternion(q); return { q: q.toArray(), p: mesh.getWorldPosition(r.tip.clone()).toArray() } })()`)
+const between = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((n, v, i) => n + v * b[i]!, 0))))
+
 if (part === 'wheel') {
+  const upright = await lie('kitelab-wheel0-0')
   await take('wheel0', 'wheel')
+  await page.waitForTimeout(700)
+  const carried = await lie('kitelab-wheel0-0')
+  check('taking the pinwheel does not turn it', between(upright.q, carried.q) < 0.06, between(upright.q, carried.q))
   check('a pinwheel can be carried', await get('r.tool === "wheel"'), await get('r.tool'))
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${out}/tools-7-wheel.png` })
@@ -94,6 +102,13 @@ if (part === 'wheel') {
   await page.keyboard.down('w'); await page.waitForTimeout(1500); const ahead = await spin(); await page.keyboard.up('w')
   await page.keyboard.down('s'); await page.waitForTimeout(1500); const back = await spin(); await page.keyboard.up('s')
   check('running turns it, and running backwards turns it the other way', Math.abs(still) < 3 && Math.sign(ahead) === -Math.sign(back) && Math.min(Math.abs(ahead), Math.abs(back)) > 3, [still, ahead, back])
+  await turn(200, 0)
+  await page.waitForTimeout(500)
+  const before = await lie('kitelab-wheel0-0')
+  await page.keyboard.press('g')
+  await page.waitForTimeout(1500)
+  const after = await lie('kitelab-wheel0-0')
+  check('nor does letting go of it', await get('r.tool === null') && between(before.q, after.q) < 0.03, between(before.q, after.q))
 }
 
 if (part === 'camera') {
@@ -124,7 +139,8 @@ if (part === 'camera') {
   await page.waitForTimeout(400)
   await page.mouse.click(320, 180)
   await sim(page, 1.5)
-  check('pointing at the zoom moves it there', Math.abs(Math.tan(Math.PI / 6) / Math.tan(await get<number>('r.kap.fov') * Math.PI / 360) - 2.5) < 0.4 && await get('r.shots') === shots + 1, [wide, await get('r.kap.fov')])
+  const zoomOf = (fov: number) => Math.tan(Math.PI / 6) / Math.tan(fov * Math.PI / 360)
+  check('a tap on the zoom goes a step closer, and takes no photograph', zoomOf(await get<number>('r.kap.fov')) - zoomOf(wide) > 0.05 && await get('r.shots') === shots + 1, [wide, await get('r.kap.fov')])
   // As XRift draws the player: headless for their own eyes, whole for everybody else's.
   const head = await get<number>(`(() => { const lens = { layers: null }; const gl = r.root.__r3f.root.getState().gl, draw = gl.render
     let seen = -1; gl.render = function (scene, camera) { if (camera !== ${camera} && Math.abs(camera.aspect - 16 / 9) < 0.01) seen = camera.layers.mask; return draw.call(this, scene, camera) }
@@ -154,6 +170,29 @@ if (part === 'camera') {
   for (const id of ['mount', 'mount']) { await push(page, `kitelab-kap-${id}`); await page.waitForTimeout(150) }
   await page.waitForFunction('!window.kitelab.kap.out', undefined, { timeout: 5000 }).catch(() => undefined)
   check('it can be taken off in flight', await get('r.design.camera === "none" && s.phase === "flying" && !r.kap.out'), await get('[r.design.camera, s.phase]'))
+}
+
+if (part === 'sights') {
+  await hoist()
+  const board = (words: string) => page.waitForFunction(`(() => { let t = window.kitelab.root, hit = false; while (t.parent) t = t.parent
+    t.traverse((o) => { hit ||= typeof o.text === 'string' && o.text.includes('${words}') }); return hit })()`, undefined, { timeout: 8000 }).then(() => true, () => false)
+  check('the board says what there is to look for', await board('見つけた景色 0／8'))
+  // Up on a hundred metres of line, as it would be after a few minutes.
+  await get(`(() => { const nodes = new Float32Array(75), to = [0, 80, -60]; for (let i = 0; i < 25; i += 1) for (let k = 0; k < 3; k += 1) nodes[i * 3 + k] = r.tip.getComponent(k) + (to[k] - r.tip.getComponent(k)) * i / 24
+    s.adopt({ position: { x: 0, y: 80, z: -60 }, quaternion: { ...r.render.quaternion }, velocity: { x: 0, y: 0, z: 0 }, nodes, length: 100 }) })()`)
+  await push(page, 'kitelab-kap-mode')
+  // Towards the whale, some way to the right of straight ahead.
+  const aim = () => get(`Object.assign(r.kap.goal, { mode: 'free', pan: -0.36, tilt: -0.22, fov: 45 })`)
+  await aim(); await sim(page, 1.5); await aim(); await sim(page, 1.5)
+  check('the camera is high up', await get<number>('r.kap.position.y') > 45, await get('r.kap.position.toArray()'))
+  await push(page, 'kitelab-kap-shoot')
+  check('a photograph of a sight counts as found', await board('見つけた景色 1／8'), await get('[r.kap.position.toArray(), r.kap.pan, r.kap.tilt, r.kap.fov]'))
+  await page.waitForTimeout(700)
+  await push(page, 'kitelab-kap-shoot')
+  check('but only once', await board('くじらの地上絵') && await board('見つけた景色 1／8'))
+  await face(await place('kitelab-kap-shoot'))
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: `${out}/tools-8-sights.png` })
 }
 
 if (part === 'home') {
@@ -210,8 +249,24 @@ if (part === 'vr') {
       await button('squeeze', 0); await page.waitForTimeout(250); await button('squeeze', 1); await page.waitForTimeout(500)
     }
   }
+  /** Turned in every direction about the fist, how far does the thing itself wander off? */
+  const wander = async (tool: string) => {
+    const { id } = (await all(tool))[0]!, spots: number[] = []
+    const old = await page.evaluate('[...window.headset.controllers.right.quaternion.quat ?? (({ x, y, z, w }) => [x, y, z, w])(window.headset.controllers.right.quaternion)]') as number[]
+    for (const [x, y, z] of [[0, 0, 0], [0.5, 0, 0], [-0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.6]] as const) {
+      const w = Math.sqrt(1 - x * x - y * y - z * z)
+      await page.evaluate(`window.headset.controllers.right.quaternion.set(${x}, ${y}, ${z}, ${w})`)
+      await page.waitForTimeout(350)
+      spots.push(await get<number>(`(() => { const o = ${find(id)}, box = o.position.clone(), n = o.position.clone().set(0, 0, 0); let c = 0
+        o.traverse((m) => { if (m.isMesh && m.material.opacity !== 0) { n.add(m.getWorldPosition(box)); c += 1 } }); return n.divideScalar(c).distanceTo(r.hands.right.position) })()`))
+    }
+    await page.evaluate(`window.headset.controllers.right.quaternion.set(${old.join()})`)
+    return spots
+  }
   await grab('camera')
   check('the transmitter is taken in the hand', await get('r.tool === "camera"'), await get('r.tool'))
+  const swing = await wander('camera')
+  check('it turns about the hand', Math.max(...swing) < 0.12, swing)
   await sim(page, 2)
   const pan = await get<number>('r.kap.pan')
   await page.evaluate(`(() => { const q = window.headset.controllers.right.quaternion, a = 0.4, c = Math.cos(a), s = Math.sin(a)
@@ -233,6 +288,8 @@ if (part === 'vr') {
   await button('squeeze', 0)
   await page.waitForTimeout(500)
   await grab('glasses')
+  const sway = await wander('glasses')
+  check('so do the binoculars', Math.max(...sway) < 0.08, sway)
   await reach(`${camera}.localToWorld(new V(0, -0.05, -0.15))`)
   await page.waitForTimeout(900)
   check('binoculars work held to the eyes', await get('r.tool === "glasses"'), await get('r.tool'))

@@ -56,7 +56,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Simulate rig={rig} />
       <Scenery rig={rig} />
       <Props rig={rig} />
-      {rig.flights.map((flight) => <OwnFlight key={flight.tag} rig={rig} flight={flight} design={flight.design} />)}
+      {rig.flights.map((flight) => <OwnFlight key={flight.tag} flight={flight} design={flight.design} />)}
+      {/* In one list, own and others': a reel stays the same object when it changes hands. */}
+      {[...rig.flights, ...rig.peers.values()].map((view) => <Reel key={view.tag} rig={rig} view={view} />)}
       <Glasses rig={rig} />
       <Suspense fallback={null}><KapStudio rig={rig} camera={chosen.design.camera} onMount={hang} /></Suspense>
       <Suspense fallback={null}><FootMat rig={rig} /></Suspense>
@@ -74,10 +76,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
   )
 }
 
-const OwnFlight = memo(function OwnFlight({ rig, flight, design }: { rig: Rig; flight: Flight; design: KiteDesign }) {
+const OwnFlight = memo(function OwnFlight({ flight, design }: { flight: Flight; design: KiteDesign }) {
   return (
     <>
-      <Reel rig={rig} flight={flight} />
       <Kite view={flight} design={design} />
       <KiteLine view={flight} line={design.line} />
       <KapRig view={flight} design={design} />

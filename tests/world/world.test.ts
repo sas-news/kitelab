@@ -1,15 +1,17 @@
 import { Euler, Vector3 } from 'three'
 import { isAimOrder, Kap, wrap } from '../../src/kap'
-import { Euler, Quaternion, Vector3 } from 'three'
+import { Euler, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { readFileSync, readdirSync } from 'node:fs'
 import { FlightSession, GustyWind, KITES, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TRAIN_RANGE, usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
 import { hintFor, reelLabel } from '../../src/hints'
 import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, LINE_LOOKS, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign, warning } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
-import { encode, isPacket, Peer, sendRate } from '../../src/net'
+import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetSettings, SLIDES, SWITCHES, valueAt } from '../../src/settings'
+import { createSights, hillAt, HILLS, EDGE, placeOf, SIGHTS, sightsIn } from '../../src/sights'
+import { canTake, Helpers, isPullWord, nearestLine, receive, takeOver, tidy, touch } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
 
@@ -144,7 +146,7 @@ describe('the camera on the line', () => {
     expect(kap.pan).toBeCloseTo(1, 1)
   })
   it('takes orders only when they make sense', () => {
-    const good = { to: 5, pan: 1, tilt: 0, fov: 40, mode: 'below', steer: false }
+    const good = { to: 5, pan: 1, tilt: 0, fov: 40, mode: 'free', steer: false }
     expect(isAimOrder(good)).toBe(true)
     expect(isAimOrder({ ...good, whom: 'somebody' })).toBe(true)
     for (const bad of [null, 3, [], { ...good, pan: NaN }, { ...good, to: 'x' }, { ...good, steer: 1 }, { ...good, mode: 'up' }, { ...good, whom: 5 }]) expect(isAimOrder(bad)).toBe(false)
@@ -292,7 +294,7 @@ describe('playing together', () => {
   it('ignores anything that is not a flight', () => {
     const good = encode(createRig('calm', 5.5).active)
     expect(isPacket(good)).toBe(true)
-    expect(JSON.stringify(good).length).toBeLessThan(400)
+    expect(JSON.stringify(good).length).toBeLessThan(480)
     for (const bad of [null, {}, [], good.slice(1), good.map((v, i) => (i === 9 ? 1e9 : v)), good.map((v, i) => (i === 1 ? 9 : v)), good.map(String)]) {
       expect(isPacket(bad)).toBe(false)
     }
@@ -324,5 +326,148 @@ describe('XRift rules', () => {
       const text = readFileSync(`src/${file}`, 'utf8')
       expect(text, file).not.toMatch(/addEventListener\(\s*['"]key|document\.(createElement|body)|new AudioContext/)
     }
+  })
+})
+
+/** Two players' worlds, and a wire between them that carries only JSON. */
+function pair() {
+  const one = createRig('calm', 5.5), two = createRig('calm', 5.5)
+  let now = 0
+  const pack = (rig: typeof one) => JSON.parse(JSON.stringify(rig.flights.filter((f) => f.used).map((f) => encode(f, true, null, rig.me)))) as unknown[]
+  const say = (from: typeof one, to: typeof one) => receive(to, pack(from), from === one ? 'one' : 'two', now, now)
+  const run = (seconds: number) => {
+    for (let i = 0; i < seconds * 60; i += 1) {
+      now += 1 / 60
+      for (const rig of [one, two]) for (const f of rig.flights) { f.session.moveHand(f.tip); f.session.update(1 / 60); f.render = f.session.sim.getRenderState() }
+      if (i % 6 === 0) { say(one, two); say(two, one) }
+      for (const rig of [one, two]) { for (const p of rig.peers.values()) p.update(now); tidy(rig, now) }
+    }
+  }
+  const put = (f: (typeof one)['active']) => { f.held = false; f.session.putDown() }
+  const lift = (f: (typeof one)['active']) => { f.used = true; f.tip.set(0, 1.4, 0); f.held = true; f.session.moveHand(f.tip); f.session.take() }
+  return { one, two, run, say, pack, put, lift, now: () => now }
+}
+
+describe('a reel that several reach for', () => {
+  it('passes to whoever takes it, at once and only once', () => {
+    const { one, two, run, put, lift } = pair(), kite = one.active, { tag } = kite
+    expect(one.peers.size + two.peers.size).toBe(0)
+    lift(kite); run(12)
+    expect(two.peers.size).toBe(1)
+    expect(canTake(two.peers.get(tag)!)).toBe(false)
+    expect(takeOver(two, tag)).toBeNull()
+    put(kite); run(0.5)
+    const high = kite.session.height, mine = takeOver(two, tag)!
+    expect(mine.session.phase).toBe('flying')
+    expect(Math.abs(mine.session.height - high)).toBeLessThan(2)
+    expect(two.peers.has(tag)).toBe(false)
+    lift(mine); run(0.5)
+    expect(one.flights.some((f) => f.tag === tag)).toBe(false)
+    expect(one.peers.get(tag)!.held).toBe(true)
+    // Back again the moment it is let go.
+    put(mine); run(0.2)
+    const back = takeOver(one, tag)!
+    lift(back); run(0.5)
+    expect(two.flights.some((f) => f.tag === tag)).toBe(false)
+    expect([...one.flights, ...one.peers.values()].filter((f) => f.tag === tag)).toHaveLength(1)
+    expect([...two.flights, ...two.peers.values()].filter((f) => f.tag === tag)).toHaveLength(1)
+  })
+
+  it('stays with the one who has picked it up again meanwhile', () => {
+    const { one, two, run, put, lift } = pair(), { tag } = one.active
+    lift(one.active); run(8); put(one.active); run(0.5)
+    lift(takeOver(two, tag)!)
+    lift(one.active)
+    run(1)
+    expect(one.flights.some((f) => f.tag === tag && f.held)).toBe(true)
+    expect(two.flights.some((f) => f.tag === tag)).toBe(false)
+    expect(two.peers.get(tag)!.owner).toBe('one')
+  })
+
+  it('has one owner in the end, whatever comes in whatever order', () => {
+    expect(beats({ gen: 2, by: 1 }, { gen: 1, by: 9 })).toBe(true)
+    expect(beats({ gen: 2, by: 1 }, { gen: 2, by: 9 })).toBe(false)
+    expect(beats({ gen: 2, by: 9 }, { gen: 2, by: 9 })).toBe(false)
+    expect(KEEP).toBeGreaterThan(10)
+  })
+
+  it('is not lost by one bad packet or one it is missing from', () => {
+    const { one, two, run, pack, lift } = pair(), { tag } = one.active
+    lift(one.active); run(5)
+    const [good] = pack(one) as number[][], t = 100
+    receive(two, [good], 'one', t, t)
+    receive(two, [good!.map((v, i) => (i === 21 ? 99 : v))], 'one', t + 0.1, t + 0.1)
+    expect(tidy(two, t + 1)).toBe(false)
+    receive(two, [], 'one', t + 1, t + 1)
+    expect(tidy(two, t + 1.3)).toBe(false)
+    expect(tidy(two, t + 2)).toBe(true)
+    expect(two.peers.has(tag)).toBe(false)
+  })
+})
+
+describe('what others see and do of a line', () => {
+  it('shows it snapping: the lower end drifts off with the kite', () => {
+    const { one, two, run, lift } = pair(), kite = one.active
+    lift(kite); run(12)
+    kite.session.sim.cut = true
+    let snapped = false
+    for (let i = 0; i < 40; i += 1) { run(0.05); const p = two.peers.get(kite.tag); expect(p).toBeDefined(); if (p!.snapped) snapped = true }
+    const peer = two.peers.get(kite.tag)!
+    expect(snapped).toBe(true)
+    expect(peer.cut).toBe(true)
+    expect(peer.start.distanceTo(kite.tip)).toBeGreaterThan(1)
+    const end = new Vector3().fromArray(kite.render.nodes, 0)
+    expect(peer.start.distanceTo(end)).toBeLessThan(4)
+  })
+
+  it('lets a hand pull on it until it goes silent', () => {
+    const { one, two, run, lift } = pair(), kite = one.active, helpers = new Helpers(), found = touch()
+    lift(kite); run(12)
+    const eye = new Vector3(0, 1.6, -1)
+    expect(nearestLine(two, (at) => at.distanceTo(eye), found, eye, 3)).toBe(true)
+    expect(found.peer.tag).toBe(kite.tag)
+    const at = found.at.clone(), real = new Vector3()
+    kite.session.pointAt(found.along, real)
+    expect(real.distanceTo(at)).toBeLessThan(0.6)
+    const word = (x: number) => ({ tag: kite.tag, hand: 'left', along: found.along, at: [at.x + x, at.y, at.z] as [number, number, number] })
+    expect(isPullWord(word(0))).toBe(true)
+    for (const bad of [null, {}, { ...word(0), hand: 'foot' }, { ...word(0), along: NaN }, { ...word(0), at: [1, 2] }, { ...word(0), at: [1, 2, 1e9] }]) expect(isPullWord(bad)).toBe(false)
+    let t = 0
+    for (let i = 0; i < 60; i += 1) { t += 1 / 60; if (i % 5 === 0) helpers.hear(one, word(i / 60), 'two', t); helpers.update(1 / 60, t); run(1 / 60) }
+    expect(kite.session.isPinching('two/left')).toBe(true)
+    kite.session.pointAt(found.along, real)
+    expect(real.x - at.x).toBeGreaterThan(0.6)
+    for (let i = 0; i < 70; i += 1) { t += 1 / 60; helpers.update(1 / 60, t) }
+    expect(kite.session.isPinching('two/left')).toBe(false)
+    // From across the field nobody gets hold of it.
+    helpers.hear(one, { ...word(0), at: [80, 1, 80] }, 'two', t)
+    expect(kite.session.isPinching('two/left')).toBe(false)
+  })
+})
+
+describe('sights for the camera on the line', () => {
+  const lens = (from: [number, number, number], to: Vector3, fov = 60) => { const c = new PerspectiveCamera(fov, 16 / 9, 0.1, 2000); c.position.set(...from); c.lookAt(to); c.updateMatrixWorld(); return c }
+  it('lie where nobody can walk, clear of each other', () => {
+    const at = SIGHTS.map((s) => placeOf(s, new Vector3()))
+    SIGHTS.forEach((s, i) => {
+      expect(Math.max(Math.abs(at[i]!.x), Math.abs(at[i]!.z)) - s.size, s.id).toBeGreaterThan(EDGE * (s.beyond ? 1 : 0.6))
+      expect(hillAt(at[i]!.x, at[i]!.z), s.id).toBeLessThan(1)
+      at.slice(i + 1).forEach((o, k) => expect(at[i]!.distanceTo(o)).toBeGreaterThan(s.size + SIGHTS[i + 1 + k]!.size))
+    })
+    expect(new Set(SIGHTS.map((s) => s.id)).size).toBe(SIGHTS.length)
+    expect(HILLS.length).toBeGreaterThan(10)
+  })
+  it('are found from the air and never from the ground', () => {
+    for (const s of SIGHTS) {
+      const at = placeOf(s, new Vector3())
+      expect(sightsIn(lens([0, 1.7, 0], at)).map((x) => x.id), s.id).not.toContain(s.id)
+      expect(sightsIn(lens([0, 68, -30], at, 30)).map((x) => x.id), s.id).toContain(s.id)
+      expect(sightsIn(lens([0, 68, -30], new Vector3(-at.x, 0, -at.z), 30)).map((x) => x.id)).not.toContain(s.id)
+    }
+  })
+  it('are light enough for a headset', () => {
+    const { ground, lamps } = createSights(), corners = ground.getAttribute('position').count + lamps.getAttribute('position').count
+    expect(corners / 3).toBeLessThan(40_000)
+    for (const v of ground.getAttribute('position').array) if (!Number.isFinite(v)) throw new Error('broken shape')
   })
 })

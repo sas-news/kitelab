@@ -1,9 +1,13 @@
 import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
-import type { Group, Mesh } from 'three'
+import { useEffect, useMemo, useRef } from 'react'
+import { CylinderGeometry, type Group, InstancedBufferAttribute, InstancedMesh, Matrix4, type Mesh, type MeshBasicMaterial, Quaternion, Vector3 } from 'three'
+import { useDim } from '../graphics'
 import { AXLE, CRANK_ARM, CRANK_OUT, headOffset, LINE_PER_RADIAN, REEL_TIP, type FlightView } from '../rig'
 import { LINE_LOOKS } from '../kites'
+import { createThread, RUN, tint } from './KiteLine'
 import { Surface } from './Surface'
+
+const MATRIX = new Matrix4(), AT = new Vector3(), TILT = new Quaternion(), SIZE = new Vector3(), AXIS = new Vector3(1, 0, 0)
 
 const WOOD = '#b98350', DARK = '#7a4f2c', RED = '#d8402d', STEEL = '#c9d1d6'
 
@@ -14,7 +18,15 @@ const WOOD = '#b98350', DARK = '#7a4f2c', RED = '#d8402d', STEEL = '#c9d1d6'
 export function ReelModel({ view }: { view: FlightView }) {
   const spool = useRef<Group>(null)
   const wound = useRef<Mesh>(null)
-  const lead = useRef<Mesh>(null), cotton = useRef<Group>(null)
+  const cotton = useRef<Group>(null)
+  const { line } = view.design, dim = useDim()
+  const lead = useMemo(() => {
+    const mesh = new InstancedMesh(new CylinderGeometry(1, 1, 1, 7, 1, true), createThread(line, true), 1)
+    mesh.geometry.setAttribute(RUN, new InstancedBufferAttribute(new Float32Array(2), 2))
+    mesh.frustumCulled = false
+    return mesh
+  }, [line])
+  useEffect(() => () => { lead.geometry.dispose(); (lead.material as MeshBasicMaterial).dispose(); lead.dispose() }, [lead])
   const head = useRef<Group>(null)
   const grip = useRef<Group>(null)
   const crank = useRef<Mesh>(null)
@@ -33,12 +45,14 @@ export function ReelModel({ view }: { view: FlightView }) {
       // The bobbin gets visibly thinner as line goes out.
       const fat = 0.024 + 0.022 * (1 - view.out / view.max)
       wound.current.scale.set(fat, 1, fat)
-      if (lead.current) {
-        const y = AXLE + fat - REEL_TIP.y, z = -REEL_TIP.z
-        lead.current.position.set(0, REEL_TIP.y + y / 2, REEL_TIP.z + z / 2)
-        lead.current.rotation.x = Math.atan2(z, y)
-        lead.current.scale.y = Math.hypot(y, z)
-      }
+      // From the bobbin up to the eye it is the same line that goes on from there, and runs with it.
+      const y = AXLE + fat - REEL_TIP.y, z = -REEL_TIP.z, length = Math.hypot(y, z)
+      lead.setMatrixAt(0, MATRIX.compose(AT.set(0, REEL_TIP.y + y / 2, REEL_TIP.z + z / 2), TILT.setFromAxisAngle(AXIS, Math.atan2(z, y) + Math.PI), SIZE.set(1, length, 1)))
+      lead.instanceMatrix.needsUpdate = true
+      const run = lead.geometry.getAttribute(RUN) as InstancedBufferAttribute
+      run.setXY(0, -view.out - length, length)
+      run.needsUpdate = true
+      tint((lead.material as MeshBasicMaterial).color, line, view.strain, dim)
     }
   })
   return (
@@ -79,11 +93,7 @@ export function ReelModel({ view }: { view: FlightView }) {
           <torusGeometry args={[0.009, 0.0022, 6, 16]} />
           <Surface color={STEEL} kind="metal" />
         </mesh>
-        {/* Line from the eye onto the bobbin */}
-        <mesh ref={lead}>
-          <cylinderGeometry args={[0.0009, 0.0009, 1, 5]} />
-          <meshBasicMaterial color="#ffffff" />
-        </mesh>
+        <primitive object={lead} />
         {/* Spool, turning about x */}
         <group ref={spool} position={[0, AXLE, 0]}>
           <mesh rotation={[0, 0, Math.PI / 2]}>

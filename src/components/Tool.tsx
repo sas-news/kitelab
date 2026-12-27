@@ -1,7 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { Grabbable, type GrabbableProps, useInstanceState, useUsers, useViewpoint } from '@xrift/world-components'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react'
-import { type Group, Vector3 } from 'three'
+import { Euler, type Group, Matrix4, type PerspectiveCamera, Quaternion, Vector3 } from 'three'
 import { TAP_SECONDS } from '@kitelab/kpe'
 import { other } from '../platform/hands'
 import type { HeldTool, Rig, ToolKind } from '../rig'
@@ -10,13 +10,17 @@ type Transform = GrabbableProps['transform']
 interface Common {
   rig: Rig
   kind: ToolKind
-  /** Where a new one waits. */
-  home: Transform
+  /** Where a new one waits; how it lies there is said by `rest`, so that the platform gets it unturned. */
+  home: Transform['position']
+  rest?: Euler
   /** Pressed briefly; not called while a button of the world is aimed at. */
   onTap?: () => void
   /** Held down, once it is longer than a tap. */
   onHold?: (on: boolean, id: string) => void
 }
+
+const UP = new Vector3(0, 1, 0), ONE = new Vector3(1, 1, 1), HOLD = new Quaternion()
+const isLie = (v: unknown): v is number[] => Array.isArray(v) && v.length === 7 && v.every((n) => Number.isFinite(n) && Math.abs(n) < 3) && Math.hypot(v[0], v[1], v[2], v[3]) > 0.5
 
 /** Out of the box at one time, so that a field full of players cannot litter it without end. */
 const MOST = 8
@@ -69,10 +73,19 @@ export function Supply({ name, single = false, children, ...tool }: Common & { n
 }
 
 /** Something to pick up besides the reel. Let go, it stays there. */
-function Tool({ rig, kind, id, home, onTap, onHold, onTaken, children }: Common & { id: string; onTaken: () => void; children: ReactNode }) {
+function Tool({ rig, kind, id, home, rest, onTap, onHold, onTaken, children }: Common & { id: string; onTaken: () => void; children: ReactNode }) {
   const { getViewpoint } = useViewpoint()
   const body = useRef<Group>(null)
-  const state = useMemo(() => ({ held: null as HeldTool | null, pressed: 0, holding: false, at: new Vector3() }), [])
+  const state = useMemo(() => ({
+    held: null as HeldTool | null, pressed: 0, holding: false, s: new Vector3(), m: new Matrix4(), here: new Matrix4(), q: new Quaternion(),
+    /** Where it is seen, where the platform has it, and how it lies in the hand. */
+    at: new Vector3(), turn: new Quaternion(), outAt: new Vector3(), outTurn: new Quaternion(), hold: new Quaternion(), keepAt: new Vector3(), keepTurn: new Quaternion(),
+    mine: false, ours: false, frames: 0,
+  }), [])
+  const first = useMemo(() => { const q = new Quaternion().setFromEuler(rest ?? new Euler()); return [q.x, q.y, q.z, q.w, 0, 0, 0] }, [rest])
+  const place = useMemo(() => ({ position: home, rotation: { x: 0, y: 0, z: 0 } }), [home])
+  /** Turn and offset from where the platform has it, as whoever had it last holds it or has left it. */
+  const [lie, setLie] = useInstanceState<number[]>(`${id}-lie`, first)
   const calls = useRef({ onTap, onHold, onTaken })
   calls.current = { onTap, onHold, onTaken }
   const handlers = useMemo(() => {
@@ -111,24 +124,83 @@ function Tool({ rig, kind, id, home, onTap, onHold, onTaken, children }: Common 
     const i = state.held ? rig.inHand.indexOf(state.held) : -1
     if (i >= 0) rig.inHand.splice(i, 1)
   }, [id, rig, state])
-  useFrame((_, delta) => {
+  /**
+   * The platform puts our origin in the palm. What that means for how the thing lies in the hand is
+   * settled here: a pinwheel stays turned as it was, everything else points where the hand does.
+   * Let go, it stays exactly as it was last seen.
+   */
+  const pose = (eye: PerspectiveCamera, node: Group) => {
+    const { s, m, here, q, at, turn, outAt, outTurn, hold, keepAt, keepTurn } = state, mine = state.held !== null, outer = node.parent!
+    outer.updateWorldMatrix(true, false)
+    outer.matrixWorld.decompose(outAt, outTurn, s)
+    if (mine !== state.mine) { state.mine = mine; state.ours = true; state.frames = 0; keepAt.copy(at); keepTurn.copy(turn) }
+    state.frames += 1
+    const settled = state.frames >= 4
+    const tell = () => {
+      q.copy(outTurn).invert()
+      hold.copy(q).multiply(turn)
+      s.copy(at).sub(outAt).applyQuaternion(q)
+      if (s.length() > 1.5) s.set(0, 0, 0)
+      setLie([hold.x, hold.y, hold.z, hold.w, s.x, s.y, s.z])
+      state.keepAt.copy(s)
+      state.keepTurn.copy(hold)
+    }
+    if (mine) {
+      at.copy(outAt); turn.copy(outTurn)
+      if (rig.inVR && kind !== 'wheel') {
+        const hand = rig.hands[state.held!.hand]
+        if (hand.tracked) { at.copy(hand.position); turn.copy(hand.aim) }
+      } else if (!rig.inVR && getViewpoint() === 'first-person') {
+        // On a flat screen it turns with the player only. A pinwheel is carried low at the side, clear of the crosshair.
+        eye.updateWorldMatrix(true, false)
+        eye.getWorldQuaternion(q)
+        if (kind === 'wheel') {
+          const half = Math.tan(eye.fov * Math.PI / 360)
+          at.set(half * Math.min(0.5, eye.aspect * 0.5), -half * 0.55 - 0.28, -0.95).applyQuaternion(q).add(s.setFromMatrixPosition(eye.matrixWorld))
+        }
+        s.set(0, 0, -1).applyQuaternion(q)
+        turn.setFromAxisAngle(UP, Math.atan2(-s.x, -s.z))
+      }
+      if (kind === 'wheel') {
+        if (state.frames === 4) hold.copy(turn).invert().multiply(keepTurn)
+        if (settled) turn.multiply(hold)
+        else turn.copy(keepTurn)
+      }
+      if (state.frames === 4) { HOLD.copy(hold); tell(); hold.copy(HOLD) }
+    } else if (state.ours) {
+      // The platform needs a moment to settle where it now is.
+      if (!settled) { at.copy(keepAt); turn.copy(keepTurn) }
+      else {
+        if (state.frames === 4) tell()
+        turn.copy(outTurn).multiply(keepTurn)
+        at.copy(keepAt).applyQuaternion(outTurn).add(outAt)
+      }
+      if (state.frames > 60) state.ours = false
+    } else {
+      const l = isLie(lie) ? lie : first
+      turn.copy(outTurn).multiply(q.set(l[0]!, l[1]!, l[2]!, l[3]!).normalize())
+      at.set(l[4]!, l[5]!, l[6]!).applyQuaternion(outTurn).add(outAt)
+    }
+    m.copy(outer.matrixWorld).invert().multiply(here.compose(at, turn, ONE)).decompose(node.position, node.quaternion, s)
+  }
+  useFrame(({ camera }, delta) => {
     const { held } = state
     if (state.pressed > 0) {
       // One long frame must not turn a tap into a hold.
       state.pressed += Math.min(delta, 0.1)
       if (!state.holding && state.pressed > TAP_SECONDS && calls.current.onHold) { state.holding = true; calls.current.onHold(true, id) }
     }
-    if (!body.current) return
+    if (!body.current?.parent) return
+    pose(camera as PerspectiveCamera, body.current)
     // On a flat screen these are drawn in the view instead.
     body.current.visible = !(held && kind !== 'wheel' && !rig.inVR && getViewpoint() === 'first-person')
     if (held && rig.inVR) {
-      body.current.getWorldPosition(state.at)
-      const away = (side: 'left' | 'right') => (rig.hands[side].tracked ? rig.hands[side].position.distanceTo(state.at) : Infinity)
+      const away = (side: 'left' | 'right') => (rig.hands[side].tracked ? rig.hands[side].position.distanceTo(state.outAt) : Infinity)
       if (away(other(held.hand)) + 0.05 < away(held.hand)) held.hand = other(held.hand)
     }
   })
   return (
-    <Grabbable id={id} transform={home} {...handlers}>
+    <Grabbable id={id} transform={place} {...handlers}>
       <group ref={body}>{children}</group>
     </Grabbable>
   )

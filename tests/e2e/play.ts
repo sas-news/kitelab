@@ -168,13 +168,14 @@ if (device === 'desktop') {
   await shot('1b-aiming')
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
-  check('a click then moves the slider there, not the reel', Math.abs(await windChoice() - 7.75) < 1.1 && (await state()).phase === 'ready', await windChoice())
+  check('a tap to the right of the knob moves the slider a step, not the reel', await windChoice() === 6 && (await state()).phase === 'ready', await windChoice())
   // Held down, the knob goes along with the view, also when that strays off the board; let go, it stays.
   // The click has moved the headless mouse, and with it the view.
   await aim()
   const was = await windChoice()
   await page.mouse.down()
-  await page.waitForTimeout(300)
+  await page.waitForTimeout(500)
+  check('taking hold of it moves nothing', await windChoice() === was, [was, await windChoice()])
   await turnTo(0.09, 0.05)
   const moved = await windChoice()
   check('held down, the slider comes along', moved > was + 1, [was, moved])
@@ -211,7 +212,7 @@ if (device === 'vr') {
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
     await page.waitForTimeout(500)
   }
-  check('the free hand works the board while the other holds the reel', Math.abs(await windChoice() - 7.75) < 2 && (await state()).held, await windChoice())
+  check('the free hand works the board while the other holds the reel', await windChoice() === 6 && (await state()).held, await windChoice())
   const before = await windChoice()
   await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
   await page.waitForTimeout(700)

@@ -11,6 +11,13 @@ import type { FlightView } from '../rig'
 const UP = new Vector3(0, 1, 0)
 const SLACK = new Color('#ffffff')
 const TIGHT = new Color('#ff6a2d')
+/** The colour of a line without its pattern, redder the nearer it is to snapping. */
+export function tint(out: Color, line: number, strain: number, dim: number): Color {
+  const { twist, colors } = LINE_LOOKS[line] ?? LINE_LOOKS[1]
+  if (twist > 0) out.copy(SLACK)
+  else out.set(colors[0])
+  return out.lerp(TIGHT, Math.min(1, Math.max(0, (strain - 0.35) / 0.5))).multiplyScalar(dim)
+}
 const PLAIN = 80
 /** More of them where the line is wound together with another: per knot, and at most this many knots. */
 const PER_KNOT = 26, KNOTS = 3
@@ -22,17 +29,25 @@ const LOOSE_END: Pin = { at: 0, x: 0, y: 0, z: 0 }, FAR_END: Pin = { at: 1, x: 0
 const SLACK_PIECES = ROPE_PIECES * 3
 
 /** `aRun`: how far along the line this piece starts, and how long it is. */
-const RUN = 'aRun'
-/** About a pixel wide at any distance, through whichever lens is drawing: eyes, binoculars, or the camera in the air. */
+export const RUN = 'aRun'
+/**
+ * As thick as it is, so it thins out with distance. What would be finer than a pixel, through
+ * whichever lens is drawing, is drawn a pixel wide but fainter instead: it neither breaks up nor
+ * looks like a rope from afar, and the thick line stays the plainest to see.
+ */
 export function createThread(line: number, twisted = false): MeshBasicMaterial {
-  const { wide, colors, twist } = LINE_LOOKS[line] ?? LINE_LOOKS[1], material = new MeshBasicMaterial(), pattern = twisted && twist > 0
+  const { radius, colors, twist } = LINE_LOOKS[line] ?? LINE_LOOKS[1], material = new MeshBasicMaterial({ transparent: true }), pattern = twisted && twist > 0
   if (!pattern) material.color.set(colors[0]).lerp(new Color(colors[1]), 0.5)
   material.customProgramCacheKey = () => `thread${line}${pattern}`
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
       float away = distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0.0, position.y, 0.0, 1.0)).xyz);
-      transformed.xz *= ${(0.0004 * wide * wide).toFixed(6)} + away * ${(0.001 * wide).toFixed(6)} / projectionMatrix[1][1];${pattern ? `
+      float least = away * 0.0009 / projectionMatrix[1][1];
+      vFaint = clamp(sqrt(${radius.toFixed(5)} / least), 0.6, 1.0);
+      transformed.xz *= max(${radius.toFixed(5)}, least);${pattern ? `
       vRun = ${RUN}.x + (position.y + 0.5) * ${RUN}.y; vRound = atan(position.x, position.z) / 6.2832; vAway = away * 0.0025 / projectionMatrix[1][1];` : ''}`)
+    shader.vertexShader = `varying float vFaint;\n${shader.vertexShader}`
+    shader.fragmentShader = `varying float vFaint;\n${shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFaint;')}`
     if (!pattern) return
     shader.vertexShader = `attribute vec2 ${RUN}; varying float vRun; varying float vRound; varying float vAway;\n${shader.vertexShader}`
     const [a, b] = colors.map((c) => { const { r, g, b: blue } = new Color(c); return `vec3(${[r, g, blue].map((v) => v.toFixed(4)).join()})` })
@@ -58,17 +73,16 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
     m.frustumCulled = false
     return m
   }, [line])
-  const plain = useMemo(() => (LINE_LOOKS[line]!.twist > 0 ? SLACK : new Color(LINE_LOOKS[line]!.colors[0])), [line])
   const temp = useMemo(() => ({
     a: new Vector3(), b: new Vector3(), dir: new Vector3(), mid: new Vector3(), scale: new Vector3(),
-    side: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
+    side: new Vector3(), q: new Quaternion(), m: new Matrix4(),
     air: { x: 0, y: 0, z: 0 }, spots: new Float32Array(PIECES), pins: [] as Pin[], away: new Vector3(),
   }), [])
   const dim = useDim()
   useEffect(() => () => { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); mesh.dispose() }, [mesh])
 
   useFrame(() => {
-    const { a, b, dir, mid, scale, side, q, m, color, air } = temp
+    const { a, b, dir, mid, scale, side, q, m, air } = temp
     const n = view.render.nodes, last = n.length / 3 - 1
     // The hand end is drawn at the reel itself, even while the simulated hand catches up.
     const at = (i: number, k: number) => (i <= 0 && !view.cut
@@ -120,7 +134,7 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
           const part = (spots[i]! - low.along) / Math.max(1e-6, high.along - low.along)
           if (part <= 0 || part >= 1) continue
           // Round each other, a little wider with distance or it could not be seen.
-          const wide = (0.012 + 0.0011 * b.distanceTo(view.start)) * Math.min(1, part * 6, (1 - part) * 6) * low.grip * side, angle = part * coils * Math.PI * 2
+          const wide = (0.006 + 0.0011 * b.distanceTo(view.start)) * Math.min(1, part * 6, (1 - part) * 6) * low.grip * side, angle = part * coils * Math.PI * 2
           b.addScaledVector(across, Math.cos(angle) * wide).addScaledVector(over, Math.sin(angle) * wide)
         }
       }
@@ -165,8 +179,7 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
     mesh.count = Math.min(used, PIECES + SLACK_PIECES)
     mesh.instanceMatrix.needsUpdate = true
     run.needsUpdate = true
-    color.lerpColors(plain, TIGHT, Math.min(1, Math.max(0, (view.strain - 0.35) / 0.5)))
-    ;(mesh.material as MeshBasicMaterial).color.copy(color).multiplyScalar(dim)
+    tint((mesh.material as MeshBasicMaterial).color, line, view.strain, dim)
   })
 
   return <primitive object={mesh} />

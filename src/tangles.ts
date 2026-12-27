@@ -76,7 +76,8 @@ export function tieKnots(rig: Rig): void {
     u.set(along.z, 0, -along.x)
     if (u.lengthSq() < 1e-6) u.set(1, 0, 0)
     v.crossVectors(along, u.normalize())
-    const coils = Math.sign(tangle.turn!) * Math.max(1, Math.round((Math.abs(tangle.turn!) / Math.PI + 1) * 1.5))
+    // Crossed once they only hook into each other; each further time round adds a coil.
+    const coils = Math.sign(tangle.turn!) * Math.max(0.5, Math.abs(tangle.turn!) / TURN)
     one.knots.push({ ends: tangle.a, coils, side: 1, u, v })
     two.knots.push({ ends: tangle.b, coils, side: -1, u, v })
   }

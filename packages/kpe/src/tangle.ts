@@ -6,8 +6,8 @@ export interface Snag { along: number; x: number; y: number; z: number; /** How 
 const SAMPLES = 24;
 /** Metres per second a crossing creeps along the lines to where they press on each other least: wound lines hold by friction. */
 const CREEP = 0.35;
-/** Metres over which the lines run wound together: at the first half turn, and more for each further turn. */
-const WOUND = 0.9, WOUND_MORE = 1.6;
+/** Metres over which the lines run wound together: hardly any at the first half turn, where they just hook, and more for each further turn. */
+const WOUND = 0.3, WOUND_MORE = 1.4;
 const snag = (): Snag => ({ along: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grip: 0 });
 /** Wound round more often than this they slip, so that walking round once or twice always frees them. */
 const MOST_TURN = 3 * Math.PI;

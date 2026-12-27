@@ -37,9 +37,9 @@ await two.page.waitForFunction('[...window.kitelab.peers.values()][0]?.kap.out',
 const [mine, theirs] = await Promise.all([get<number[]>(one, 'r.kap.position.toArray()'), get<number[]>(two, '[...r.peers.values()][0].kap.position.toArray()')])
 check('their camera hangs where it really is', Math.hypot(...mine.map((v, i) => v - theirs[i]!)) < 4, [mine, theirs])
 await push(two.page, 'kitelab-kap-mode')
-await one.page.waitForFunction('window.kitelab.kap.tilt < -1.5', undefined, { timeout: 15_000 }).catch(() => undefined)
-check('the other player can aim it', await get<number>(one, 'r.kap.tilt') < -1.5 && await get(two, 'r.design.camera') === 'none', await get(one, 'r.kap.goal'))
-await push(two.page, 'kitelab-kap-mode'); await push(two.page, 'kitelab-kap-mode')
+await one.page.waitForFunction('window.kitelab.kap.goal.mode === "free"', undefined, { timeout: 15_000 }).catch(() => undefined)
+check('the other player can set it', await get(one, 'r.kap.goal.mode') === 'free' && await get(two, 'r.design.camera') === 'none', await get(one, 'r.kap.goal'))
+await push(two.page, 'kitelab-kap-mode')
 await two.page.waitForFunction(`(() => { let hit = false; window.kitelab.root.traverse((o) => { hit ||= o.userData.id === 'kitelab-kap-whom' }); return hit })()`, undefined, { timeout: 15_000 }).catch(() => undefined)
 // Whoever is in the picture can be chosen: here from the flyer to the one on the ground.
 await push(two.page, 'kitelab-kap-whom')
@@ -49,26 +49,83 @@ await push(two.page, 'kitelab-kap-shoot')
 await two.page.waitForTimeout(800)
 check('and photograph with it', await get(two, 'r.shots') === 1)
 
-// A second kite, left standing, passes into the other player's hands and goes on flying there.
-// At a few frames a second the first one may have come down by now.
+// The reel, left standing, is simply taken in the hand, and the kite goes on flying there.
+// At a few frames a second it may have come down by now.
 if (await get(one, 's.phase') !== 'flying') { await get(one, 's.launch()'); await sim(one.page, 5) }
-await push(one.page, 'kitelab-kite-add')
+type Player = typeof one
+/** Everything with this tag in sight of a player: more than one would be a reel too many. */
+const reels = (p: Player, tag: number) => get<number>(p, `(() => { let t = r.root, n = 0; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.grabbableId === 'kitelab-reel-${tag}' || Object.values(o.userData).includes('kitelab-reel-${tag}')) n += 1 }); return n })()`)
+const camera = 'r.root.__r3f.root.getState().camera'
+const turn = (p: Player, dx: number, dy: number) => p.page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { movementX: ${dx}, movementY: ${dy}, bubbles: true }))`)
+async function face(p: Player, spot: string): Promise<void> {
+  for (let j = 0; j < 20; j += 1) {
+    const a = await get<{ x: number; y: number; behind: boolean }>(p, `(() => { const cam = ${camera}, w = ${spot}; const behind = w.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; w.project(cam); return { x: w.x, y: w.y, behind } })()`)
+    if (!a.behind && Math.hypot(a.x, a.y) < 0.02) return
+    await turn(p, a.behind ? 300 : Math.round(Math.max(-1.5, Math.min(1.5, a.x)) * 180), a.behind ? 0 : Math.round(-Math.max(-1.5, Math.min(1.5, a.y)) * 110))
+    await p.page.waitForTimeout(90)
+  }
+}
+async function lock(p: Player): Promise<void> {
+  await p.page.bringToFront()
+  if (await p.page.evaluate('!document.pointerLockElement')) await p.page.mouse.click(240, 135)
+  await p.page.waitForFunction('document.pointerLockElement', undefined, { timeout: 5000 }).catch(() => undefined)
+  await p.page.waitForTimeout(300)
+}
+const tag = await get<number>(one, 'r.active.tag'), high = await get<number>(one, 's.height')
+/** Take somebody else's reel by looking at it and pressing G, as with one's own. */
+async function takeIt(p: Player): Promise<void> {
+  await lock(p)
+  const mine = `r.flights.some((f) => f.tag === ${tag} && f.held)`
+  for (let i = 0; i < 5 && !await get(p, mine); i += 1) {
+    await face(p, `(() => { const q = r.peers.get(${tag}); return r.root.localToWorld((q ? q.tip : r.flights.find((f) => f.tag === ${tag}).tip).clone().add({ x: 0, y: -0.13, z: 0.05 })) })()`)
+    await p.page.keyboard.press('g')
+    await p.page.waitForTimeout(500)
+  }
+}
+const owns = (p: Player) => get<boolean>(p, `r.flights.some((f) => f.tag === ${tag})`)
+const sees = (p: Player) => get<boolean>(p, `r.peers.has(${tag})`)
+await takeIt(two)
+await one.page.waitForFunction(`window.kitelab.peers.has(${tag})`, undefined, { timeout: 5000 }).catch(() => undefined)
+check('it can be taken in the hand', await owns(two) && !await sees(two) && !await owns(one) && await sees(one), [await owns(two), await sees(two), await owns(one), await sees(one)])
+check('and there is one of it, for both', await reels(one, tag) === 1 && await reels(two, tag) === 1, [await reels(one, tag), await reels(two, tag)])
+const now = await get<number>(two, `r.flights.find((f) => f.tag === ${tag}).session.height`)
+check('and flies on from where it was', Math.abs(now - high) < 8 && now > 3, [high, now])
+// Let go, and taken back at once.
+await two.page.keyboard.press('g')
+await two.page.waitForTimeout(250)
+await takeIt(one)
+await two.page.waitForFunction(`window.kitelab.peers.has(${tag})`, undefined, { timeout: 5000 }).catch(() => undefined)
+check('it can be taken back the moment it is let go', await owns(one) && !await sees(one) && !await owns(two) && await sees(two), [await owns(one), await sees(one), await owns(two), await sees(two)])
+await one.page.keyboard.press('g')
+await one.page.waitForTimeout(300)
+
+// The other player pulls on the line.
+const flying = `r.flights.find((f) => f.tag === ${tag})`
+if (await get(one, `${flying}.session.phase`) !== 'flying') { await get(one, `${flying}.session.launch()`); await sim(one.page, 5) }
+await lock(two)
+for (let i = 0; i < 6 && !await get(two, 'r.pulls.has("flat")'); i += 1) {
+  await face(two, `(() => { const q = r.peers.get(${tag}), n = q.render.nodes; const k = 1.1 / Math.max(1.1, q.flying / (n.length / 3 - 1)); return r.root.localToWorld(r.tip.clone().set(n[0] + (n[3] - n[0]) * k, n[1] + (n[4] - n[1]) * k, n[2] + (n[5] - n[2]) * k)) })()`)
+  await two.page.waitForTimeout(250)
+  await two.page.keyboard.press('g')
+  await two.page.waitForTimeout(400)
+}
+check("somebody else's line can be taken hold of", await get(two, 'r.pulls.has("flat")'))
 await one.page.waitForTimeout(500)
-check('a second reel with a kite is put out', await get(one, 'r.flights.length === 2 && r.flights[0].session.phase === "flying"'), await get(one, 'r.flights.map((f) => f.session.phase)'))
-await get(one, 'r.chosen.session.launch()')
-await two.page.waitForFunction('window.kitelab.others === 2', undefined, { timeout: 20_000 }).catch(() => undefined)
-check('the other player sees both', await get(two, 'r.others') === 2, [await get(two, 'r.others'), await get(one, 'r.flights.map((f) => [f.session.phase, f.session.height, f.session.airTime, f.session.sim.tension])')])
-await sim(one.page, 4)
-const tag = await get<number>(one, 'r.chosen.tag'), high = await get<number>(one, 'r.chosen.session.height')
-await push(two.page, `kitelab-take-${tag}`)
-await two.page.waitForFunction('window.kitelab.flights.length === 2', undefined, { timeout: 10_000 }).catch(() => undefined)
-await two.page.waitForTimeout(800)
-check('it can be taken over', await get(two, 'r.flights.length === 2 && r.chosen.session.phase === "flying" && r.others === 1') && await get(one, 'r.flights.length === 1 && r.others === 1'),
-  [await get(two, '[r.flights.length, r.session.phase, r.others]'), await get(one, '[r.flights.length, r.others]')])
-const now = await get<number>(two, 'r.chosen.session.height')
-check('and flies on from where it was', Math.abs(now - high) < 6, [high, now])
-await sim(two.page, 5)
-check('steadily', await get(two, 'r.chosen.session.phase') === 'flying' && await get<number>(two, 'r.chosen.session.height') > 5, await get(two, '[s.phase, s.height]'))
+const pinched = () => get<number>(one, `${flying}.session.grips.length`)
+check('and its owner feels it', await pinched() === 1, await pinched())
+await two.page.screenshot({ path: `${out}/together-pull.png` }).catch(() => undefined)
+await two.page.keyboard.press('g')
+await two.page.waitForTimeout(1200)
+check('until it is let go', !await get(two, 'r.pulls.has("flat")') && await pinched() === 0, await pinched())
+
+// A line that snaps is seen to snap: the kite stays, no longer tied to the reel.
+if (await get(one, `${flying}.session.phase`) !== 'flying') { await get(one, `${flying}.session.launch()`); await sim(one.page, 5) }
+await one.page.waitForTimeout(600)
+await get(one, `${flying}.session.sim.cut = true`)
+const loose = `(() => { const q = window.kitelab.peers.get(${tag}); return q && q.ready && q.cut && q.start.distanceTo(q.tip) > 1.5 })()`
+await two.page.waitForFunction(loose, undefined, { timeout: 8000 }).catch(() => undefined)
+check('a snapped line drifts off with its kite for the others too', await two.page.evaluate(loose) === true, await get(two, `[...r.peers.values()].map((q) => [q.tag, q.ready, q.cut, q.start.distanceTo(q.tip)])`))
+await two.page.screenshot({ path: `${out}/together-cut.png` }).catch(() => undefined)
 
 await one.page.close()
 await two.page.waitForFunction('window.kitelab.others === 0', undefined, { timeout: 20_000 }).catch(() => undefined)
