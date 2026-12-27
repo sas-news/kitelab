@@ -17,10 +17,10 @@ export function hintFor(session: FlightSession, words: ControlWords, coach = tru
   const { sim } = session
   switch (session.phase) {
     case 'ready':
-      if (session.assist) return session.inHand ? '風を待っています…' : ''
+      if (session.assist) return !session.inHand ? '' : session.launching ? '風を待っています…' : `${words.use}：もう一度揚げる`
       return session.inHand ? `いい風が来たら${words.use}：凧を放す` : ''
     case 'carried': return session.carriedDownwind ? `${words.drop}：手を離して飛ばす` : 'リールの風下へ歩く（吹き流しの向く方）'
-    case 'returning': return '凧をとりに行っています'
+    case 'returning': return session.assist && !session.launching && session.inHand ? `${words.use}：もう一度揚げる` : '凧をとりに行っています'
     case 'fallen': return session.assist ? '落ちました。すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
     case 'lost': return '糸が切れた！'
     case 'flying': {

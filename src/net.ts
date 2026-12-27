@@ -1,20 +1,20 @@
-import { CAMERA_MOUNTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
+import { CAMERA_MOUNTS, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
 import { Object3D, Quaternion, Vector3 } from 'three'
-import { Kap, wrap } from './kap'
+import { AIM_MODES, type AimMode, Kap, wrap } from './kap'
 import { KITE_ORDER, PAINTS } from './kites'
-import type { FlightView, Rig } from './rig'
+import type { Flight, FlightView } from './rig'
 
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 3
-const FIELDS = 34
+const VERSION = 4
+const FIELDS = 36
 const TAG = 33
 const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32
 const NODES = 25
 const MAX_AWAY = 600
 
-export function encode(rig: Rig): number[] {
+export function encode(rig: Flight): number[] {
   const { position: p, quaternion: q } = rig.render
   const { tip, start, kap, design } = rig, { nodes } = rig.render, middle = Math.floor(nodes.length / 6) * 3
   const kite = KITE_ORDER.indexOf(rig.design.shape)
@@ -24,7 +24,7 @@ export function encode(rig: Rig): number[] {
     VERSION, kite, flags, tip.x, tip.y, tip.z, start.x, start.y, start.z, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
     rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
-    nodes[middle]!, nodes[middle + 1]!, nodes[middle + 2]!, design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag,
+    nodes[middle]!, nodes[middle + 1]!, nodes[middle + 2]!, design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag, design.line, AIM_MODES.indexOf(kap.goal.mode),
   ].map((v) => Math.round(v * 1000) / 1000)
 }
 
@@ -42,8 +42,12 @@ export function isPacket(data: unknown): data is Packet {
     && Number.isInteger(data[28]) && between(data[28], TRAIN_RANGE)
     && Number.isInteger(data[29]) && between(data[29], [0, CAMERA_MOUNTS.length - 1])
     && between(data[32], [1, 120])
+    && Number.isInteger(data[34]) && between(data[34], [0, LINE_WEIGHTS.length - 1])
+    && Number.isInteger(data[35]) && between(data[35], [0, AIM_MODES.length - 1])
     && Math.hypot(data[12], data[13], data[14], data[15]) > 0.5
 }
+
+export const tagOf = (packet: Packet): number => packet[TAG]!
 
 /** Sends per second: fewer when the sky is crowded, so that the total stays bounded. */
 export const sendRate = (others: number): number => Math.min(10, Math.max(3, 40 / Math.max(1, others)))
@@ -73,9 +77,11 @@ export class Peer implements FlightView {
   readonly spool = 0
   readonly slackLines = null
   readonly kap = new Kap()
-  /** What orders to this player's camera are addressed to. */
-  tag = 0
+  /** What this camera does by itself. */
+  mode: AimMode = 'follow'
   private readonly middle = new Vector3()
+  /** Of the kite, metres per second. */
+  readonly speed = new Vector3()
   /** A new object only when the kite is a different one. */
   design: KiteDesign = usualDesign('diamond')
   private readonly packets: { at: number; data: Packet }[] = []
@@ -85,7 +91,8 @@ export class Peer implements FlightView {
   /** Smallest seen difference between our clock and the sender's stamps. */
   private skew = Infinity
 
-  constructor(readonly wind: WindField, private readonly parent: { readonly root: Object3D | null }) {}
+  /** `tag` names the flight, `owner` is whoever simulates it. */
+  constructor(readonly wind: WindField, readonly tag: number, readonly owner: string, private readonly parent: { readonly root: Object3D | null }) {}
 
   get root(): Object3D | null { return this.parent.root }
 
@@ -102,7 +109,7 @@ export class Peer implements FlightView {
     const next: KiteDesign = {
       shape: KITE_ORDER[data[1]!]!, size: data[21]!, tail: data[22]!, tailStyle: TAIL_STYLES[data[23]!]!, color: data[24]!,
       hummer: (data[2]! & HUMMER) !== 0, lights: (data[2]! & LIGHTS) !== 0,
-      train: data[28]!, camera: CAMERA_MOUNTS[data[29]!]!,
+      train: data[28]!, camera: CAMERA_MOUNTS[data[29]!]!, line: data[34]!,
     }
     if (JSON.stringify(next) !== JSON.stringify(this.design)) this.design = next
   }
@@ -138,7 +145,9 @@ export class Peer implements FlightView {
     this.kap.pan = from.data[30]! + wrap(to.data[30]! - from.data[30]!) * Math.min(1, t)
     this.kap.tilt = mix(31)
     this.kap.fov = Math.max(1, mix(32))
-    this.tag = to.data[TAG]!
+    this.mode = AIM_MODES[to.data[35]!]!
+    const over = Math.max(0.05, to.at - from.at)
+    this.speed.set(to.data[9]! - from.data[9]!, to.data[10]! - from.data[10]!, to.data[11]! - from.data[11]!).multiplyScalar(to === from ? 0 : 1 / over)
     this.layLine(bridle)
     return true
   }

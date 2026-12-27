@@ -3,7 +3,7 @@ import type { Peer } from './net'
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
 import { buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
-import { Object3D, Vector3, type Quaternion } from 'three'
+import { Euler, type Object3D, Vector3, type Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
 /**
@@ -29,6 +29,7 @@ export const eyeOf = (lean: number, out: Vector3): Vector3 => headOffset(lean, o
 /** What it takes to draw somebody's flight: one's own, or another player's. */
 export interface FlightView {
   readonly wind: WindField
+  readonly carrying: boolean
   readonly root: Object3D | null
   /** The reel's eye, and where the flying part of the line starts (the other hand may have hold of it). */
   readonly tip: Vector3
@@ -56,51 +57,108 @@ export interface FlightView {
 /** The part of the weather all players share. */
 export interface SharedSky { sky: SkyId; custom: boolean; goal: Rig['goal'] }
 
-/** Mutable per-frame state shared by the world's components. Never React state. */
-export interface Rig extends FlightView {
-  readonly wind: Weather
+/** How many sets of reel, line and kite one player can have out. */
+export const MOST_FLIGHTS = 3
+/** Where each of them waits: the first in front of the player, the others beside the boards. */
+const HOMES = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-3.6, REEL_HEIGHT, -0.4), new Vector3(5.2, REEL_HEIGHT, -0.4)] as const
+
+/** Where a reel is put: the middle of its grip, and its turn about each axis. */
+export interface ReelPlace { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number } }
+
+/** One reel with its line and kite, simulated here. */
+export class Flight implements FlightView {
   readonly session: FlightSession
+  readonly tip = new Vector3()
+  readonly start: Vector3
+  /** Names this flight to the other players. */
+  readonly tag = Math.floor(Math.random() * 1e6)
+  readonly kap = new Kap()
+  render: RenderState
+  /** Reel as the platform poses it (pole, VR hand, or a third-person avatar's hand). */
+  reel: Object3D | null = null
+  held = false
+  hand: Side = 'right'
+  lean = 0
+  spool = 0
+  /** The kite itself is in the player's hand. */
+  carrying = false
+  /** Where the reel was last drawn on a flat screen, so that it stays there when let go. */
+  hudPose: { position: Vector3; quaternion: Quaternion } | null = null
+  readonly home: ReelPlace
+  /** Where its reel turns up first. */
+  readonly place: ReelPlace
+
+  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null }, readonly slot: number, public design: KiteDesign, place?: ReelPlace) {
+    const { x, y, z } = HOMES[slot]!
+    this.home = { position: { x, y, z }, rotation: { x: 0, y: 0, z: 0 } }
+    this.place = place ?? this.home
+    const { position: p, rotation: r } = this.place
+    eyeOf(0, this.tip).applyEuler(new Euler(r.x, r.y, r.z)).add(p as Vector3)
+    this.start = this.tip.clone()
+    this.session = new FlightSession(wind, this.tip)
+    this.session.changeKite(buildKite(design))
+    this.render = this.session.sim.getRenderState()
+  }
+
+  get root(): Object3D | null { return this.parent.root }
+  get slackLines() { return this.session.slackLines }
+  get time() { return this.session.sim.time }
+  get flying() { return this.session.sim.lineLength }
+  get out() { return this.session.lineOut }
+  get max() { return this.session.sim.line.maxLength }
+  get tension() { return this.session.sim.tension }
+  get strain() { return this.session.strain }
+  get cut() { return this.session.sim.cut }
+}
+
+/** What the rig passes on from the flight at hand. */
+const OF_FLIGHT = [
+  'session', 'tip', 'start', 'tag', 'kap', 'render', 'reel', 'held', 'hand', 'lean', 'spool', 'carrying', 'hudPose', 'design',
+  'slackLines', 'time', 'flying', 'out', 'max', 'tension', 'strain', 'cut',
+] as const
+type OfFlight = Pick<Flight, typeof OF_FLIGHT[number]>
+
+/** Mutable per-frame state shared by the world's components. Never React state. */
+export interface Rig extends OfFlight {
+  readonly wind: Weather
+  /** Every flight of this player. Everything named after a flight's part, like `rig.session`, is that of the active one. */
+  readonly flights: Flight[]
+  /** The one the player's hands and view are concerned with. */
+  readonly active: Flight
+  /** The one the boards change: whichever reel was last taken or put out. */
+  readonly chosen: Flight
+  /** Tells the world that flights have come, gone or changed. */
+  refresh: () => void
   /** Group all kite coordinates are relative to. */
   root: Object3D | null
-  /** Reel as the platform poses it (pole, VR hand, or a third-person avatar's hand). */
-  reel: Object3D | null
-  held: boolean
   /** Flat screen, first person: the reel is drawn as a view model instead. */
   viewModel: boolean
   inVR: boolean
-  /** Line exit point in root space. */
-  readonly tip: Vector3
-  readonly start: Vector3
-  render: RenderState
-  hand: Side
-  lean: number
-  spool: number
+  /** Where the player's eyes are, in root space. */
+  readonly eye: Vector3
   readonly hands: Hands
   readonly offHands: Readonly<Record<Side, OffHand>>
   /** A hand is at the crank or the line of the standing reel. */
   busy: boolean
   /** On a flat screen: where the hand is that has hold of the line. */
   lineHold: Vector3 | null
-  /** The kite itself is in the player's hand. */
-  carrying: boolean
-  design: KiteDesign
   readonly kite: KiteId
-  /** Where the reel was last drawn on a flat screen, so that it stays there when let go. */
-  hudPose: { position: Vector3; quaternion: Quaternion } | null
   sky: SkyId
   /** What is in the hand instead of the reel. */
   tool: 'camera' | 'glasses' | null
   /** In VR, the hand that has the tool. */
   toolHand: Side
-  /** Asks for things to be put back: all of them to where they were, or just the reel to a place. */
+  /** Asks for things to be put back: all of them to where they were, or just the active reel to a place. */
   recall: { count: number; reel: Vector3 | null }
+  /** Far from the boards, and the way back has never been used. */
+  lost: boolean
   /** Photographs taken, for the sound of it. */
   shots: number
-  /** Names this player's camera to the others. */
-  readonly tag: number
-  /** The other players' flights. */
-  readonly peers: Map<string, Peer>
-  /** Other players flying right now. */
+  /** Names this player to the others. */
+  readonly me: number
+  /** The other players' flights, by tag. */
+  readonly peers: Map<number, Peer>
+  /** Other players' kites up right now. */
   others: number
   /** Tells the other players about a change of sky. */
   publish: ((sky: SharedSky) => void) | null
@@ -113,7 +171,7 @@ export interface Rig extends FlightView {
   /** The player's choice about the line, kept across skies; null leaves it to the sky. */
   unbreakable: boolean | null
   lineScale: number
-  /** Button under the crosshair while the reel is in hand. */
+  /** Button under the crosshair while something is in hand. */
   aimed: Object3D | null
 }
 
@@ -122,27 +180,81 @@ const SEED = 20261
 
 export function createRig(sky: SkyId, speed: number): Rig {
   const wind = new Weather({ speed, seed: SEED, ...SKIES[sky].weather })
-  const tip = new Vector3(0, REEL_HEIGHT, 0).add(eyeOf(0, new Vector3()))
-  const session = new FlightSession(wind, tip)
-  const rig: Rig = {
-    wind, session, root: null, reel: null, held: false, viewModel: false, inVR: false,
-    tip, start: tip.clone(), render: session.sim.getRenderState(), sky, aimed: null,
-    hand: 'right', lean: 0, spool: 0, hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, carrying: false, design: usualDesign('diamond'), hudPose: null,
-    tool: null, toolHand: 'right', recall: { count: 0, reel: null }, shots: 0, tag: Math.floor(Math.random() * 1e6), peers: new Map(), kap: new Kap(),
-    get kite() { return this.design.shape },
-    get slackLines() { return session.slackLines },
+  const state = {
+    wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
+    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null,
+    get kite() { return this.active.design.shape },
+    tool: null, toolHand: 'right', recall: { count: 0, reel: null }, lost: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
-    get time() { return session.sim.time },
-    get flying() { return session.sim.lineLength },
-    get out() { return session.lineOut },
-    get max() { return session.sim.line.maxLength },
-    get tension() { return session.sim.tension },
-    get strain() { return session.strain },
-    get cut() { return session.sim.cut },
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
   }
+  for (const key of OF_FLIGHT) {
+    Object.defineProperty(state, key, {
+      enumerable: true,
+      get: () => state.active[key],
+      set: (value: unknown) => { (state.active as unknown as Record<string, unknown>)[key] = value },
+    })
+  }
+  const rig = state as unknown as Rig
+  addFlight(rig, usualDesign('diamond'))
   setSky(rig, sky)
   return rig
+}
+
+/** The flight at hand changes, and with it everything `rig` passes on. */
+export function activate(rig: Rig, flight: Flight, chosen = true): void {
+  if (rig.active === flight && (!chosen || rig.chosen === flight)) return
+  Object.assign(rig, chosen ? { active: flight, chosen: flight } : { active: flight })
+  rig.refresh()
+}
+
+/** Another reel with a kite, at its own place or where somebody has left it. Null when there are enough. */
+export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace): Flight | null {
+  const slot = HOMES.findIndex((_, i) => !rig.flights.some((f) => f.slot === i))
+  if (slot < 0) return null
+  const first = rig.flights[0], flight = new Flight(rig.wind, rig, slot, design, place)
+  if (first) {
+    // One weather for all: they have to agree on the time.
+    flight.session.sim.time = first.session.sim.time
+    flight.session.sim.line.maxLength = first.session.sim.line.maxLength
+    flight.session.assist = first.session.assist
+  }
+  rig.flights.push(flight)
+  activate(rig, flight)
+  return flight
+}
+
+/** In somebody's hand in one way or another, so not to be taken away. */
+export const inUse = (rig: Rig, flight: Flight): boolean =>
+  flight.held || flight.carrying || (rig.active === flight && (rig.busy || rig.lineHold !== null))
+
+/** Take a flight away; there is always one left to fly. */
+export function removeFlight(rig: Rig, flight: Flight): boolean {
+  const i = rig.flights.indexOf(flight)
+  if (i < 0 || inUse(rig, flight)) return false
+  rig.flights.splice(i, 1)
+  const left = rig.flights[0]
+  if (!left) {
+    const next = addFlight(rig, usualDesign('diamond'))!
+    next.session.sim.time = flight.session.sim.time
+    next.session.sim.line.maxLength = flight.session.sim.line.maxLength
+    next.session.assist = flight.session.assist
+  } else {
+    if (rig.active === flight) activate(rig, left, false)
+    if (rig.chosen === flight) activate(rig, left)
+  }
+  rig.refresh()
+  return true
+}
+
+const idleOne = (rig: Rig) => [...rig.flights].reverse().find((f) => f.session.phase === 'ready' && !inUse(rig, f))
+export const hasRoom = (rig: Rig): boolean => rig.flights.length < MOST_FLIGHTS || idleOne(rig) !== undefined
+
+/** Room for one more, if need be in place of a kite that nobody has flown yet. */
+export function makeRoom(rig: Rig): boolean {
+  if (rig.flights.length < MOST_FLIGHTS) return true
+  const idle = idleOne(rig)
+  return idle !== undefined && removeFlight(rig, idle)
 }
 
 export function setSky(rig: Rig, sky: SkyId): void {
@@ -150,7 +262,7 @@ export function setSky(rig: Rig, sky: SkyId): void {
   rig.goal = { ...SKIES[sky].weather, speed: rig.goal.speed }
   rig.custom = false
   restartEvents(rig)
-  rig.session.assist = SKIES[sky].assist
+  for (const { session } of rig.flights) session.assist = SKIES[sky].assist
   // Stays a usable number even where the line does not break by default.
   rig.lineScale = Math.min(1, SKIES[sky].strength)
   share(rig)
@@ -194,7 +306,7 @@ export function adoptSky(rig: Rig, { sky, custom, goal }: SharedSky): void {
 }
 
 /** Upright on a flat screen, lying along the fingers in VR; let go, it stays as it was. */
-export const leanFor = (rig: Rig) => (rig.held ? (rig.inVR ? VR_LEAN : 0) : rig.lean)
+export const leanFor = (flight: Flight, inVR: boolean) => (flight.held ? (inVR ? VR_LEAN : 0) : flight.lean)
 
 /** Event timing depends on the period, so it switches at once while events are faded out. */
 function restartEvents(rig: Rig): void {
@@ -204,16 +316,19 @@ function restartEvents(rig: Rig): void {
 /** Whether to tell the player what to do about trouble. */
 export const coaches = (rig: Rig) => rig.custom || rig.sky === 'calm' || rig.sky === 'normal'
 
-export function setKite(rig: Rig, design: KiteDesign): void {
-  rig.design = design
-  rig.session.changeKite(buildKite(design))
-  rig.render = rig.session.sim.getRenderState()
+/** Said to a player far out who may not know the way back. */
+export const wayBack = (rig: Rig): string => (rig.lost ? '足もとを見ると、もどるボタンが出ます' : '')
+
+export function setKite(flight: Flight, design: KiteDesign): void {
+  flight.design = design
+  flight.session.changeKite(buildKite(design))
+  flight.render = flight.session.sim.getRenderState()
 }
 
 /** Hang the camera on the line or take it off, with the kite staying up. */
-export function setCamera(rig: Rig, camera: CameraMount): void {
-  rig.design = { ...rig.design, camera }
-  rig.session.refit(buildKite(rig.design))
+export function setCamera(flight: Flight, camera: CameraMount): void {
+  flight.design = { ...flight.design, camera }
+  flight.session.refit(buildKite(flight.design))
 }
 
 /** Put the reel and the tools back where they were, or bring the reel to `to`. */
@@ -225,7 +340,7 @@ export function recall(rig: Rig, to: Vector3 | null = null): void {
 export function easeWeather(rig: Rig, delta: number): void {
   const { config } = rig.wind
   const { goal } = rig
-  rig.session.strength = neverSnaps(rig) ? Infinity : rig.lineScale
+  for (const { session } of rig.flights) session.strength = neverSnaps(rig) ? Infinity : rig.lineScale
   const t = 1 - Math.exp(-delta / 1.5)
   for (const key of Object.keys(goal) as (keyof typeof goal)[]) config[key] += (goal[key] - config[key]) * t
   // Dust devils come by the flyer; with company, by the middle of the field, the same for all.

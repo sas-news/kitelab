@@ -1,7 +1,8 @@
 import { SpawnPoint } from '@xrift/world-components'
 import type { CameraMount, KiteDesign } from '@kitelab/kpe'
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { FlatHud } from './components/FlatHud'
+import { FootMat } from './components/FootMat'
 import { Kite } from './components/Kite'
 import { KiteWorkshop } from './components/KiteWorkshop'
 import { KiteGrab } from './components/KiteGrab'
@@ -14,14 +15,13 @@ import { OffHandGuide } from './components/OffHandGuide'
 import { Others } from './components/Others'
 import { Props } from './components/Props'
 import { Reel } from './components/Reel'
-import { ReturnPost } from './components/ReturnPost'
 import { Scenery } from './components/Scenery'
 import { SharedSky } from './components/SharedSky'
 import { SignBoard } from './components/SignBoard'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
 import { LookContext, type Look } from './graphics'
-import { createRig, DEFAULT_WIND, setCamera, setKite, type Rig } from './rig'
+import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, removeFlight, setCamera, setKite, type Rig } from './rig'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -32,35 +32,55 @@ export interface WorldProps {
 
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
   const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
-  const [design, setDesign] = useState(rig.design)
+  const [, refresh] = useReducer((n: number) => n + 1, 0)
   const [look, setLook] = useState<Look>({ graphics: 'normal', hour: 'noon' })
-  const apply = useCallback((next: KiteDesign) => { setKite(rig, next); setDesign(next) }, [rig])
-  const hang = useCallback((mount: CameraMount) => { setCamera(rig, mount); setDesign(rig.design) }, [rig])
-  useEffect(() => onRig?.(rig), [onRig, rig])
+  const { chosen, design } = rig
+  const apply = useCallback((next: KiteDesign) => { setKite(rig.chosen, next); refresh() }, [rig])
+  const hang = useCallback((mount: CameraMount) => { setCamera(rig.chosen, mount); refresh() }, [rig])
+  const add = useCallback((next: KiteDesign) => { addFlight(rig, next) }, [rig])
+  const remove = useCallback(() => { removeFlight(rig, rig.chosen) }, [rig])
+  const choose = useCallback(() => {
+    const { flights } = rig
+    activate(rig, flights[(flights.indexOf(rig.chosen) + 1) % flights.length]!)
+  }, [rig])
+  useEffect(() => { rig.refresh = refresh; onRig?.(rig) }, [onRig, rig])
   return (
     <LookContext.Provider value={look}>
     <group ref={(node) => { rig.root = node }} position={position} scale={scale}>
       <SpawnPoint position={SPAWN} yaw={0} />
       {/* Order matters: the HUD poses the reel, the simulation reads it, the rest draws. */}
       <SharedSky rig={rig} />
-      <KiteGrab key={design.shape + design.size} rig={rig} />
+      <KiteGrab key={`${rig.tag}${design.shape}${design.size}`} rig={rig} />
       <LineGrab rig={rig} />
       <FlatHud rig={rig} />
       <Simulate rig={rig} />
       <Scenery rig={rig} />
       <Props rig={rig} />
-      <Reel rig={rig} />
-      <Kite view={rig} design={design} />
-      <KiteLine view={rig} />
-      <KapRig view={rig} design={design} />
+      {rig.flights.map((flight) => <OwnFlight key={flight.tag} rig={rig} flight={flight} design={flight.design} />)}
       <Glasses rig={rig} />
-      <Suspense fallback={null}><KapStudio rig={rig} camera={design.camera} onMount={hang} /></Suspense>
-      <Suspense fallback={null}><ReturnPost rig={rig} /></Suspense>
+      <Suspense fallback={null}><KapStudio rig={rig} camera={chosen.design.camera} onMount={hang} /></Suspense>
+      <Suspense fallback={null}><FootMat rig={rig} /></Suspense>
       <OffHandGuide rig={rig} />
       <Others rig={rig} />
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
-      <Suspense fallback={null}><KiteWorkshop design={design} onApply={apply} /></Suspense>
+      <Suspense fallback={null}>
+        <KiteWorkshop
+          key={chosen.tag} design={chosen.design} number={rig.flights.indexOf(chosen) + 1} count={rig.flights.length}
+          onApply={apply} onAdd={add} onRemove={remove} onChoose={choose}
+        />
+      </Suspense>
     </group>
     </LookContext.Provider>
   )
 }
+
+const OwnFlight = memo(function OwnFlight({ rig, flight, design }: { rig: Rig; flight: Flight; design: KiteDesign }) {
+  return (
+    <>
+      <Reel rig={rig} flight={flight} />
+      <Kite view={flight} design={design} />
+      <KiteLine view={flight} />
+      <KapRig view={flight} design={design} />
+    </>
+  )
+})

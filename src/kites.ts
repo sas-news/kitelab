@@ -1,4 +1,4 @@
-import { KITES, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
+import { KITES, LINE_WEIGHTS, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
 import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 
 type Point = [number, number, number]
@@ -239,34 +239,43 @@ export function createPainting(id: KiteId, size = 256, scheme = 0): DataTexture 
   return texture
 }
 
-const next = <T>(list: readonly T[], now: T, by: number): T => list[(list.indexOf(now) + by + list.length) % list.length]!
-const within = (v: number, [low, high]: readonly [number, number]) => Math.round(Math.min(high, Math.max(low, v)) * 100) / 100
+export const LINE_LABELS = ['細い', 'ふつう', '太い', '極太'] as const
+const SIZES = [0.6, 0.8, 1, 1.2, 1.5, 1.8], TAILS = [0, 1, 2, 3, 4, 6, 8]
+/** The next larger step, and from the largest back to the smallest. */
+const step = (list: readonly number[], now: number) => list.find((v) => v > now + 0.01) ?? list[0]!
+const turn = (now: number, count: number) => (now + 1) % count
 
-/** One press of a button on the board. */
-export function changeDesign(d: KiteDesign, id: string): KiteDesign {
-  const [what, way] = id.split('.'), by = way === 'down' ? -1 : 1
-  switch (what) {
+export interface DesignRow { id: string; label: string; show: (d: KiteDesign) => string; next: (d: KiteDesign) => KiteDesign }
+/** What there is to choose about a kite; a press goes on to the next possibility, and round. */
+export const DESIGN_ROWS: readonly DesignRow[] = [
+  {
+    id: 'shape', label: '形', show: (d) => KITE_LOOKS[d.shape].label,
     // Another shape brings its own tail, unless the player has already chosen one.
-    case 'shape': {
-      const shape = next(KITE_ORDER, d.shape, by)
+    next: (d) => {
+      const shape = KITE_ORDER[turn(KITE_ORDER.indexOf(d.shape), KITE_ORDER.length)]!
       return { ...d, shape, tail: d.tail === usualDesign(d.shape).tail ? usualDesign(shape).tail : d.tail }
-    }
-    case 'size': return { ...d, size: within(d.size + by * 0.2, SIZE_RANGE) }
-    // From odd usual lengths on to whole and half metres.
-    case 'tail': return { ...d, tail: within(by > 0 ? Math.floor(d.tail * 2 + 1.001) / 2 : Math.ceil(d.tail * 2 - 1.001) / 2, TAIL_RANGE) }
-    case 'style': return { ...d, tailStyle: next(TAIL_STYLES, d.tailStyle, by) }
-    case 'color': return { ...d, color: (d.color + by + PAINTS.length) % PAINTS.length }
-    case 'hummer': return { ...d, hummer: !d.hummer }
-    case 'lights': return { ...d, lights: !d.lights }
-    case 'train': return { ...d, train: within(d.train + by, TRAIN_RANGE) }
-    case 'usual': return { ...usualDesign(d.shape), camera: d.camera }
-    default: return d
-  }
-}
+    },
+  },
+  { id: 'size', label: '大きさ', show: (d) => `${Math.round(d.size * 100)}%`, next: (d) => ({ ...d, size: step(SIZES, d.size) }) },
+  { id: 'color', label: '色', show: (d) => PAINTS[d.color]!.label, next: (d) => ({ ...d, color: turn(d.color, PAINTS.length) }) },
+  { id: 'tail', label: 'しっぽ', show: (d) => (d.tail > 0 ? `${d.tail.toFixed(1)}m` : 'なし'), next: (d) => ({ ...d, tail: step(TAILS, d.tail) }) },
+  {
+    id: 'style', label: 'しっぽの形', show: (d) => TAIL_LABELS[d.tailStyle],
+    next: (d) => ({ ...d, tailStyle: TAIL_STYLES[turn(TAIL_STYLES.indexOf(d.tailStyle), TAIL_STYLES.length)]! }),
+  },
+  {
+    id: 'extra', label: 'かざり', show: (d) => (d.hummer ? (d.lights ? 'うなりとあかり' : 'うなり') : d.lights ? 'あかり' : 'なし'),
+    next: (d) => ({ ...d, hummer: !d.hummer, lights: d.hummer ? !d.lights : d.lights }),
+  },
+  { id: 'train', label: '連凧', show: (d) => (d.train > 0 ? `${d.train + 1}連` : '1つだけ'), next: (d) => ({ ...d, train: turn(d.train, TRAIN_RANGE[1] + 1) }) },
+  { id: 'line', label: '糸', show: (d) => LINE_LABELS[d.line]!, next: (d) => ({ ...d, line: turn(d.line, LINE_WEIGHTS.length) }) },
+]
+/** One press of a row on the board. */
+export const changeDesign = (d: KiteDesign, id: string): KiteDesign => DESIGN_ROWS.find((row) => row.id === id)?.next(d) ?? d
 export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (keyof KiteDesign)[]).every((k) => a[k] === b[k])
 
 /** Why this kite would hardly fly, from trials of 30 s in winds of 5.5 and 8.5 m/s; null when it does. */
-export function warning({ shape, size, tail, train }: KiteDesign): string | null {
+export function warning({ shape, size, tail, train, line }: KiteDesign): string | null {
   if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
   if (shape === 'rokkaku' || shape === 'yakko') {
@@ -275,5 +284,6 @@ export function warning({ shape, size, tail, train }: KiteDesign): string | null
   }
   if (shape === 'yakko' && tail > 6) return 'しっぽが重くて揚がりにくい'
   if (train >= 4) return '5連から先は強い風（8m/s〜）で'
+  if (LINE_WEIGHTS[line]! < (train >= 3 ? 4 : train >= 1 ? 2 : 0)) return '引きが強い。もっと太い糸に'
   return null
 }

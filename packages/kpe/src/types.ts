@@ -57,8 +57,10 @@ export interface KiteConfig {
   stiff: boolean;
   /** Further kites and whatever else is tied into the line below it. */
   loads?: readonly LineLoad[];
-  /** Breaking strength of the line one would tie to this kite, newtons. */
+  /** Breaking strength of its line, newtons. */
   lineStrength: number;
+  /** Cross-section of that line against the usual one: as many times heavier and stronger. */
+  lineWeight?: number;
 }
 
 export interface LineConfig {

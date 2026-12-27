@@ -51,6 +51,7 @@ export interface RenderState {
 export class KiteSimulation {
   kite!: KiteConfig;
   readonly line: LineConfig;
+  private readonly plainLine: Readonly<LineConfig>;
   readonly wind: WindField;
 
   time = 0;
@@ -118,6 +119,7 @@ export class KiteSimulation {
 
   constructor(options: SimulationOptions) {
     this.line = { ...DEFAULT_LINE, ...options.line };
+    this.plainLine = { ...this.line };
     this.wind = options.wind;
     if (!Number.isInteger(this.line.segments) || this.line.segments < 2) {
       throw new RangeError('The line needs at least 2 segments');
@@ -153,6 +155,9 @@ export class KiteSimulation {
   setKite(kite: KiteConfig): void {
     if (!(kite.mass > 0)) throw new RangeError('Kite mass must be positive');
     this.kite = kite;
+    const line = kite.lineWeight ?? 1;
+    this.line.density = this.plainLine.density * line;
+    this.line.diameter = this.plainLine.diameter * Math.sqrt(line);
     this.hungMass = (kite.loads ?? []).reduce((sum, l) => sum + l.mass, 0);
     this.strips = buildStrips(kite);
     this.sailArea = this.strips.reduce((sum, s) => sum + s.area, 0);
@@ -232,6 +237,15 @@ export class KiteSimulation {
     this.setAnchor(p[0]!, p[1]!, p[2]!);
     copy(this.anchor, this.anchorTarget);
     this.prevNodes.set(p);
+  }
+
+  /** Go on from a flight as seen from outside: pose, speed, and the line as given for `rehang`. */
+  resume(position: Readonly<Vec3>, q: Readonly<Quat>, velocity: Readonly<Vec3>, length: number, sample: (t: number, position: Vec3, velocity: Vec3) => void): void {
+    this.carryPose(position, q);
+    this.cut = false;
+    this.rehang(length, sample);
+    this.savePrevious();
+    this.letGo(velocity);
   }
 
   /** Line node `i` and its speed; may be fractional. */

@@ -23,6 +23,8 @@ function knob(id: Knob, label: string, step: number, min: number, max: number, s
 const percent = (v: number) => `${Math.round(v * 100)}%`
 const speed = (v: number) => `${v.toFixed(1)}m/s`
 
+const STRONGEST = 2
+
 /** Every number behind the skies, within what the simulation can take. */
 export const SETTINGS: readonly Setting[] = [
   knob('speed', '風の強さ', 0.5, 0.5, 15, speed),
@@ -37,23 +39,28 @@ export const SETTINGS: readonly Setting[] = [
   {
     id: 'strength', label: '糸の強さ',
     show: (rig) => (neverSnaps(rig) ? '切れない' : percent(rig.lineScale)),
+    // Beyond the strongest comes one that never snaps.
     step: (rig, d) => {
-      rig.unbreakable = false
-      rig.lineScale = Math.min(3, Math.max(0.2, Math.round(rig.lineScale * 10 + d) / 10))
+      if (neverSnaps(rig)) { if (d < 0) { rig.unbreakable = false; rig.lineScale = STRONGEST } return }
+      rig.unbreakable = d > 0 && rig.lineScale >= STRONGEST
+      rig.lineScale = Math.min(STRONGEST, Math.max(0.2, Math.round(rig.lineScale * 10 + d) / 10))
     },
   },
   {
     id: 'length', label: '糸の長さ',
     show: (rig) => `${rig.session.sim.line.maxLength}m`,
     step: (rig, d) => {
-      const { line } = rig.session.sim
-      line.maxLength = Math.min(300, Math.max(60, line.maxLength + d * 20))
+      const length = Math.min(300, Math.max(60, rig.session.sim.line.maxLength + d * 20))
+      for (const f of rig.flights) f.session.sim.line.maxLength = length
     },
   },
   {
     id: 'assist', label: '自動で揚げる',
     show: (rig) => (rig.session.assist ? 'する' : 'しない'),
-    step: (rig) => { rig.session.assist = !rig.session.assist },
+    step: (rig) => {
+      const assist = !rig.session.assist
+      for (const f of rig.flights) f.session.assist = assist
+    },
   },
 ]
 
@@ -62,5 +69,5 @@ export function resetSettings(rig: Rig): void {
   setSky(rig, rig.sky)
   setGoal(rig, 'speed', DEFAULT_WIND)
   rig.unbreakable = null
-  rig.session.sim.line.maxLength = 120
+  for (const f of rig.flights) f.session.sim.line.maxLength = 120
 }

@@ -8,7 +8,7 @@ import {
 import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
-import { coaches, eyeOf, type Rig } from '../rig'
+import { coaches, eyeOf, wayBack, type Rig } from '../rig'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
@@ -140,9 +140,9 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (!rig.viewModel && !sending) rig.aimed = null
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
-    const held = t.holder.next(hintFor(rig.session, words, coaches(rig)), rig.session.sim.time)
+    const held = t.holder.next(hintFor(rig.session, words, coaches(rig)) || wayBack(rig), rig.session.sim.time)
     const tool = rig.tool === 'glasses' ? `${words.use}：倍率を変える　${words.drop}：はなす`
-      : sending ? `${words.use}：写真をとる　長押し：ズーム　${words.drop}：はなす` : null
+      : sending ? `${words.use}：写真をとる　長押し：見ている方を写す　${words.drop}：はなす` : null
     const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : tool ?? (rig.lineHold && held === '' ? `${words.use}を長押し：たぐり寄せる　${words.drop}：はなす` : held)
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)

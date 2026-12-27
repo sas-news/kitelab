@@ -14,7 +14,7 @@ const PIECES = 80
 const SLACK_PIECES = ROPE_PIECES * 3
 
 /** About a pixel wide at any distance, through whichever lens is drawing: eyes, binoculars, or the camera in the air. */
-function createThread(): MeshBasicMaterial {
+export function createThread(): MeshBasicMaterial {
   const material = new MeshBasicMaterial()
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>

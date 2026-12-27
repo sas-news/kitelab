@@ -17,7 +17,6 @@ const CATCH = 2.5
  * Only an invisible target lives here; the kite is drawn from the simulation as ever.
  */
 export function KiteGrab({ rig }: { rig: Rig }) {
-  const { session } = rig
   const { getViewpoint } = useViewpoint()
   const inner = useRef<Group>(null)
   const [home, setHome] = useState<Transform>(() => ({ position: { ...rig.render.position }, rotation: { x: 0, y: 0, z: 0 } }))
@@ -34,6 +33,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
   useFrame(({ camera }, delta) => {
     const group = inner.current, holder = group?.parent
     if (!group || !holder || !rig.root) return
+    const { session } = rig
     rig.root.updateWorldMatrix(true, false)
     t.root.copy(rig.root.matrixWorld).invert()
     if (rig.carrying) {
@@ -83,7 +83,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
     <Grabbable
       id="kitelab-kite" sync={false} transform={home} enabled={near}
       onGrab={({ isMine }) => { if (isMine) rig.carrying = true }}
-      onRelease={({ isMine }) => { if (isMine) { rig.carrying = false; session.throwKite() } }}
+      onRelease={({ isMine }) => { if (isMine) { rig.carrying = false; rig.session.throwKite() } }}
     >
       <group ref={inner}>
         <mesh position={[0, (k.noseY + k.tailY) / 2, 0]}>

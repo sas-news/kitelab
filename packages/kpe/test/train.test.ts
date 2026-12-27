@@ -20,6 +20,23 @@ describe('things tied into the line', () => {
     expect(fly({ train: 2 }).pull).toBeGreaterThan(2 * fly({}).pull);
   });
 
+  it('a thicker line is stronger, but heavier and lower', () => {
+    const usual = buildKite(usualDesign('diamond')), thick = buildKite({ ...usualDesign('diamond'), line: 3 });
+    expect(thick.lineStrength).toBe(4 * usual.lineStrength);
+    expect(fly({ line: 3 }).s.sim.line.density).toBeCloseTo(4 * fly({}).s.sim.line.density);
+    // What it weighs tells in a light wind, with much of it out.
+    const height = (line: number) => {
+      const s = new FlightSession(new GustyWind({ speed: 3.8, seed: 5 }), { x: 0, y: 1.2, z: 0 });
+      s.changeKite(buildKite({ ...usualDesign('diamond'), line }));
+      s.take();
+      for (let i = 0; i < 1200; i += 1) s.update(1 / 60);
+      s.letOut(true);
+      for (let i = 0; i < 3600; i += 1) s.update(1 / 60);
+      return s.height;
+    };
+    expect(height(3)).toBeLessThan(height(1) - 4);
+  });
+
   it('carries a camera up, which weighs the line down', () => {
     const { camera, s } = fly({ camera: 'picavet' });
     expect(s.phase).toBe('flying');

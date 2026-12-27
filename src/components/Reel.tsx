@@ -3,9 +3,9 @@ import { useFrame } from '@react-three/fiber'
 import { Grabbable, Interactable, useXRift, type GrabbableProps } from '@xrift/world-components'
 import { Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { Euler, type Group, MathUtils, Quaternion, Vector3 } from 'three'
-import { COLORS, FIELD_RADIUS, FONT_PATH, REEL_HEIGHT } from '../constants'
+import { COLORS, FIELD_RADIUS, FONT_PATH } from '../constants'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
-import type { Rig } from '../rig'
+import { activate, type Flight, type Rig } from '../rig'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
 
@@ -17,13 +17,11 @@ type Transform = GrabbableProps['transform']
  * the same object works with a mouse, a thumb or a VR controller. Let go, it stays
  * in the air exactly there, with the kite still flying.
  */
-export function Reel({ rig }: { rig: Rig }) {
-  const [transform, setTransform] = useState<Transform>(() => ({
-    position: { x: 0, y: REEL_HEIGHT, z: 0 }, rotation: { x: 0, y: 0, z: 0 },
-  }))
+export function Reel({ rig, flight }: { rig: Rig; flight: Flight }) {
+  const [transform, setTransform] = useState<Transform>(flight.place)
   const body = useRef<Group>(null)
   const panel = useRef<Group>(null)
-  const { session } = rig
+  const { session } = flight
   const [waiting, setWaiting] = useState(session.assist)
   const [loose, setLoose] = useState(true)
   const [windable, setWindable] = useState(false)
@@ -32,69 +30,77 @@ export function Reel({ rig }: { rig: Rig }) {
   const back = useRef({ seen: rig.recall.count, settle: 0 })
   const onMove = useCallback((next: Transform) => {
     // On a flat screen the platform has it somewhere ahead; it was seen in the corner of the view.
-    const seen = rig.inVR ? null : rig.hudPose
+    const seen = rig.inVR ? null : flight.hudPose
     const { x, y, z } = seen?.position ?? next.position
     const turn = seen ? new Euler().setFromQuaternion(seen.quaternion) : next.rotation
     const scale = Math.min(1, FIELD_RADIUS / Math.max(1, Math.hypot(x, z)))
     setTransform({
       position: { x: x * scale, y: MathUtils.clamp(y, 0.2, 6), z: z * scale }, rotation: { x: turn.x, y: turn.y, z: turn.z },
     })
-  }, [rig])
+  }, [flight, rig])
   // `enabled` only hides the prompt in the preview, so the rule is repeated here.
-  const launch = useCallback(() => { if (session.assist && !rig.held) session.launch() }, [rig, session])
-  const wind = useCallback(() => { if (!rig.held) session.windIn(session.reel !== 'in') }, [rig, session])
+  const launch = useCallback(() => { if (session.assist && !flight.held) session.launch() }, [flight, session])
+  // Each click: wind in, give line, stop. For anyone who cannot take the reel (tracked hands).
+  const wind = useCallback(() => {
+    if (flight.held) return
+    if (session.reel === 'in') session.letOut(true)
+    else session.windIn(session.reel === 'hold')
+  }, [flight, session])
   const handlers = useMemo(() => ({
     onGrab: ({ isMine }: { isMine: boolean }) => {
       if (!isMine) return
-      rig.held = true
-      rig.spool = 0
-      rig.hudPose = null
+      flight.held = true
+      flight.spool = 0
+      flight.hudPose = null
+      activate(rig, flight)
       session.take()
     },
     onRelease: ({ isMine }: { isMine: boolean }) => {
       if (!isMine) return
-      rig.held = false
+      flight.held = false
       session.putDown()
     },
     onUseStart: ({ hand }: { hand: 'left' | 'right' }) => {
-      if (rig.inVR) rig.hand = hand
+      if (rig.inVR) flight.hand = hand
       // XRift keeps clicks for the held object, so pass them on when a button is aimed at.
       const press = rig.aimed?.userData as { id?: string; onInteract?: (id: string) => void } | undefined
       if (press?.onInteract) press.onInteract(press.id ?? '')
       else session.press()
     },
     onUseEnd: () => session.release(),
-  }), [rig, session])
+  }), [flight, rig, session])
 
   useFrame(() => {
     const b = back.current
     if (rig.recall.count !== b.seen) {
       b.seen = rig.recall.count
-      if (!rig.held) {
-        const { x, y, z } = rig.recall.reel ?? { x: 0, y: REEL_HEIGHT, z: 0 }
+      const to = rig.recall.reel ? (flight === rig.active ? { ...rig.recall.reel } : null) : flight.home.position
+      if (!flight.held && to) {
         // Too far to drag the kite along: it starts afresh from there. So it does after a crash.
-        const far = Math.hypot(rig.tip.x - x, rig.tip.z - z) > 5 || session.phase === 'fallen' || session.phase === 'lost'
+        const far = Math.hypot(flight.tip.x - to.x, flight.tip.z - to.z) > 5 || session.phase === 'fallen' || session.phase === 'lost'
         if (far && session.phase !== 'carried') b.settle = 4
-        setTransform({ position: { x, y, z }, rotation: { x: 0, y: 0, z: 0 } })
+        setTransform({ position: { x: to.x, y: to.y, z: to.z }, rotation: { x: 0, y: 0, z: 0 } })
       }
     }
     // The reel has to have got there before the kite is set out from it.
     if (b.settle > 0 && (b.settle -= 1) === 0) session.reset()
-    const idle = session.phase === 'ready' && !rig.held && session.assist
+    const idle = session.phase === 'ready' && !flight.held && session.assist
     if (idle !== waiting) setWaiting(idle)
-    const turns = session.phase === 'flying' && !rig.held
+    const turns = session.phase === 'flying' && !flight.held
     if (turns !== windable) setWindable(turns)
-    if (free === rig.busy) setFree(!rig.busy)
-    if (loose === rig.held) setLoose(!rig.held)
-    if (body.current) body.current.visible = !rig.viewModel
-    if (panel.current) panel.current.visible = rig.held && rig.inVR
+    const busy = rig.busy && flight === rig.active
+    if (free === busy) setFree(!busy)
+    if (loose === flight.held) setLoose(!flight.held)
+    if (body.current) body.current.visible = !(rig.viewModel && flight === rig.active)
+    if (panel.current) panel.current.visible = flight.held && rig.inVR
   })
 
+  const end = flight.slot > 0 ? `-${flight.slot + 1}` : ''
   return (
-    <Grabbable id="kitelab-reel" transform={transform} onMove={onMove} sync={false} enabled={free} {...handlers}>
-      <group ref={(node) => { rig.reel = node }}>
+    <Grabbable id={`kitelab-reel${end}`} transform={transform} onMove={onMove} sync={false} enabled={free} {...handlers}>
+      <group ref={(node) => { flight.reel = node }}>
         <group ref={body}>
-          <ReelModel view={rig} />
+          <ReelModel view={flight} />
           <group ref={panel} position={[0, 0.27, -0.1]} rotation={[-0.6, 0, 0]} scale={0.17}>
             <Suspense fallback={null}><StatusPanel rig={rig} withHints /></Suspense>
           </group>
@@ -104,8 +110,8 @@ export function Reel({ rig }: { rig: Rig }) {
             points several degrees off to its side, and phones have no crosshair to aim. A plain
             click launches too, for anyone who has not found the grab control yet. */}
         <Interactable
-          id="kitelab-reel-launch" onInteract={windable ? wind : launch} enabled={waiting || windable}
-          interactionText={windable ? '糸を巻く／止める' : '凧を揚げる'}
+          id={`kitelab-reel-launch${end}`} onInteract={windable ? wind : launch} enabled={waiting || windable}
+          interactionText={windable ? '糸を巻く→出す→止める' : '凧を揚げる'}
         >
           {/* Slimmer once the kite is up, so that the line beside it can be aimed at. */}
           <mesh position={[0, -0.4, 0]} scale={[windable ? 0.5 : 1, 1, windable ? 0.5 : 1]}>

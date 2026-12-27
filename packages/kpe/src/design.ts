@@ -8,6 +8,10 @@ export type TailStyle = typeof TAIL_STYLES[number];
 export const CAMERA_MOUNTS = ['none', 'picavet', 'rod'] as const;
 export type CameraMount = typeof CAMERA_MOUNTS[number];
 
+/** Cross-section of the line against the usual one. Strength and weight both grow with it. */
+export const LINE_WEIGHTS = [0.5, 1, 2, 4] as const;
+export const USUAL_LINE = 1;
+
 /** A kite as put together by the player. */
 export interface KiteDesign {
   shape: KiteId;
@@ -24,6 +28,8 @@ export interface KiteDesign {
   /** Further kites of the same kind on the same line (連凧). */
   train: number;
   camera: CameraMount;
+  /** Which of LINE_WEIGHTS it is flown on. */
+  line: number;
 }
 
 export const SIZE_RANGE = [0.6, 1.8] as const;
@@ -39,17 +45,26 @@ export const USUAL_TAIL: Readonly<Record<KiteId, number>> = { diamond: 3.9, delt
 const TAIL_DRAG: Readonly<Record<TailStyle, number>> = { ribbon: 1, bows: 1.35, streamers: 1.7 };
 
 export const usualDesign = (shape: KiteId): KiteDesign =>
-  ({ shape, size: 1, tail: USUAL_TAIL[shape], tailStyle: 'ribbon', color: 0, hummer: false, lights: false, train: 0, camera: 'none' });
+  ({ shape, size: 1, tail: USUAL_TAIL[shape], tailStyle: 'ribbon', color: 0, hummer: false, lights: false, train: 0, camera: 'none', line: USUAL_LINE });
 
 export const cameraAt = ({ size, train }: Pick<KiteDesign, 'size' | 'train'>): number => train * trainSpacing(size) + CAMERA_BELOW;
 
+/** The lower kites of a train wear a shorter tail: full ones would hold the whole line down. */
+export const TRAIN_TAIL = 0.4;
+
+function tailOf({ shape, size, tail, tailStyle }: KiteDesign): { drag: number; mass: number } {
+  const base = KITES[shape], usual = USUAL_TAIL[shape];
+  const drag = usual > 0 ? base.tailDragArea / usual : 0.022, mass = usual > 0 ? base.tailMass / usual : 0.008;
+  return { drag: drag * tail * size * TAIL_DRAG[tailStyle], mass: mass * tail * size };
+}
+
 function loadsOf(design: KiteDesign): LineLoad[] {
-  const { shape, size: k, train, camera } = design, base = KITES[shape];
+  const { shape, size: k, train, camera } = design, base = KITES[shape], tail = tailOf(design);
   // The slanted walls of a box catch the air at an angle.
   const area = (shape === 'box' ? 0.6 : 1) * k * k * base.wings.reduce((sum, w) =>
     sum + (w.top[0] - w.bottom[0] + w.top[1] - w.bottom[1]) * Math.hypot(w.x[1] - w.x[0], w.z[1] - w.z[0]), 0);
   const loads: LineLoad[] = Array.from({ length: train }, (_, i) => ({
-    at: (i + 1) * trainSpacing(k), mass: base.mass * k ** 2.2, addedMass: base.addedMass * k ** 3, area, drag: 0.02 * k * k,
+    at: (i + 1) * trainSpacing(k), mass: base.mass * k ** 2.2 + tail.mass * TRAIN_TAIL, addedMass: base.addedMass * k ** 3, area, drag: 0.02 * k * k + tail.drag * TRAIN_TAIL,
   }));
   if (camera !== 'none') loads.push({ at: cameraAt(design), mass: CAMERA_MASS, addedMass: 0, area: 0, drag: 0.012 });
   return loads;
@@ -61,9 +76,8 @@ function loadsOf(design: KiteDesign): LineLoad[] {
  * a big kite pulls hard and turns slowly, a small one is nervous.
  */
 export function buildKite(design: KiteDesign): KiteConfig {
-  const { shape, size: k, tail, tailStyle, hummer, lights, train } = design;
-  const base = KITES[shape], usual = USUAL_TAIL[shape];
-  const drag = usual > 0 ? base.tailDragArea / usual : 0.022, weight = usual > 0 ? base.tailMass / usual : 0.008;
+  const { shape, size: k, hummer, lights } = design;
+  const base = KITES[shape], tail = tailOf(design), line = LINE_WEIGHTS[design.line] ?? 1;
   const extra = (hummer ? 0.012 : 0) + (lights ? 0.01 : 0), heavier = k ** 2.2, inertia = k ** 4.2 * (1 + extra / base.mass);
   const pair = ([a, b]: readonly [number, number]): [number, number] => [a * k, b * k];
   return {
@@ -74,10 +88,10 @@ export function buildKite(design: KiteDesign): KiteConfig {
     noseY: base.noseY * k, tailY: base.tailY * k,
     wings: base.wings.map((w) => ({ x: pair(w.x), z: pair(w.z), top: pair(w.top), bottom: pair(w.bottom) })),
     bridle: { x: 0, y: base.bridle.y * k, z: base.bridle.z * k },
-    tailDragArea: drag * tail * k * TAIL_DRAG[tailStyle],
-    tailMass: weight * tail * k,
+    tailDragArea: tail.drag,
+    tailMass: tail.mass,
     loads: loadsOf(design),
-    // A longer train is flown on a stronger line.
-    lineStrength: base.lineStrength * k * k * (1 + 0.9 * train),
+    lineStrength: base.lineStrength * k * k * line,
+    lineWeight: line,
   };
 }

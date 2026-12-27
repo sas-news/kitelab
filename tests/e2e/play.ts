@@ -147,33 +147,33 @@ const find = (id: string) => page.evaluate(`(() => {
   return { yaw: Math.atan2(local.x, -local.z), pitch: Math.atan2(local.y, Math.hypot(local.x, local.z)),
     at: at.toArray(), eye: eye.toArray(), aimed: r.aimed?.userData.id ?? null }
 })()`) as Promise<{ yaw: number; pitch: number; at: number[]; eye: number[]; aimed: string | null }>
-const lineChoice = () => page.evaluate('window.kitelab.unbreakable') as Promise<boolean | null>
+const windChoice = () => page.evaluate('window.kitelab.goal.speed') as Promise<number>
 if (device === 'desktop') {
   // Headless pointer lock reports positions rather than movements, so send the movement itself.
   const turnTo = async (yaw: number, pitch: number) => {
     await page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: ${yaw * 300}, movementY: ${-pitch * 300} }))`)
     await page.waitForTimeout(400)
   }
-  let target = await find('kitelab-line')
-  for (let i = 0; i < 14 && target.aimed !== 'kitelab-line'; i += 1) {
+  let target = await find('kitelab-wind')
+  for (let i = 0; i < 14 && target.aimed !== 'kitelab-wind'; i += 1) {
     await turnTo(target.yaw, target.pitch)
-    target = await find('kitelab-line')
+    target = await find('kitelab-wind')
     if (process.env.VERBOSE) console.log(target.yaw, target.pitch, target.aimed)
   }
-  check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-line', target)
+  check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-wind', target)
   await shot('1b-aiming')
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
-  check('a click then presses it, not the reel', await lineChoice() === true && (await state()).phase === 'ready', await lineChoice())
+  check('a click then presses it, not the reel', await windChoice() === 8.5 && (await state()).phase === 'ready', await windChoice())
   // Look back up at the kite's side of the field.
   const kite = await find('kitelab-kite-apply')
   await turnTo(kite.yaw - 0.45, 0.35)
   await page.waitForTimeout(600)
-  check('looking away gives clicks back to the reel', (await find('kitelab-line')).aimed === null)
+  check('looking away gives clicks back to the reel', (await find('kitelab-wind')).aimed === null)
 }
 if (device === 'vr') {
   // The free hand: put the left controller right in front of the button, facing it.
-  const target = await find('kitelab-line')
+  const target = await find('kitelab-wind')
   await page.evaluate(`(() => {
     const c = window.headset.controllers.left, h = window.headset.position
     const at = ${JSON.stringify(target.at)}, eye = ${JSON.stringify(target.eye)}
@@ -184,24 +184,25 @@ if (device === 'vr') {
     c.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp)
   })()`)
   await page.waitForTimeout(1200)
-  for (let i = 0; i < 4 && await lineChoice() === null; i += 1) {
+  for (let i = 0; i < 4 && await windChoice() === 5.5; i += 1) {
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
     await page.waitForTimeout(700)
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
     await page.waitForTimeout(500)
   }
-  check('the free hand presses the board while the other holds the reel', await lineChoice() === true && (await state()).held, await lineChoice())
+  check('the free hand presses the board while the other holds the reel', await windChoice() === 8.5 && (await state()).held, await windChoice())
 }
 {
   await fairWeather()
+  for (let i = 0; i < 3 && await windChoice() !== 5.5; i += 1) { await push('kitelab-wind'); await page.waitForTimeout(150) }
   await push('kitelab-launch')
+  await push('kitelab-page')
+  await page.waitForTimeout(500)
   await push('kitelab-graphics')
   await page.waitForTimeout(1500)
   let s = await sim(1.5)
   check('the beta graphics come up in flight', s.phase === 'flying', s)
   await shot('5b-real')
-  await push('kitelab-page')
-  await page.waitForTimeout(500)
   await push('kitelab-speed.up')
   check('the settings page works', await page.evaluate('window.kitelab.goal.speed') === 6, await page.evaluate('window.kitelab.goal.speed'))
   await push('kitelab-graphics')
@@ -293,7 +294,7 @@ if (device === 'mobile') {
       await new Promise((r) => setTimeout(r, 150))
     }
     for (const id of ['delta', 'rokkaku', 'yakko', 'box', 'diamond']) {
-      await press('shape.up')
+      await press('shape')
       await press('apply')
       await new Promise((r) => setTimeout(r, 400))
       flown.push([id, window.kitelab.session.sim.kite.mass, window.kitelab.session.phase])

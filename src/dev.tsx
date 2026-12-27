@@ -5,10 +5,10 @@
  * 本番ビルド（npm run build）では使用されません（vite.config.ts で入口から外しています）。
  */
 
-import { XRiftContext, XRiftProvider, useXRift } from '@xrift/world-components'
+import { UsersProvider, XRiftContext, XRiftProvider, useXRift } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
-import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import type { CameraConfig, PhysicsConfig, PlayerMovement, UsersContextValue } from '@xrift/world-components'
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
 import xriftConfig from '../xrift.json'
@@ -36,16 +36,19 @@ window.addEventListener('keydown', (event) => {
 /** Lets tests/e2e read the flight; dev entry only. */
 const exposeRig = (rig: unknown) => { (window as unknown as { kitelab: unknown }).kitelab = rig }
 
+/** Handed on past DevEnvironment, which knows of nobody else. */
+const Crowd = createContext<UsersContextValue | undefined>(undefined)
+
 /** DevEnvironment supplies '/'; preserve its interaction set but honor Vite's base. */
 function DevWorld() {
-  const context = useXRift()
+  const context = useXRift(), crowd = useContext(Crowd)
   const value = useMemo(() => ({
     ...context,
     baseUrl: import.meta.env.BASE_URL,
   }), [context])
   return (
     <XRiftContext.Provider value={value}>
-      <World onRig={exposeRig} />
+      {crowd ? <UsersProvider implementation={crowd}><World onRig={exposeRig} /></UsersProvider> : <World onRig={exposeRig} />}
     </XRiftContext.Provider>
   )
 }
@@ -77,6 +80,31 @@ function Peers({ children }: { children: ReactNode }) {
       else link.listeners.get(data.name)?.forEach((listener) => listener({ payload: data.payload, senderId: data.senderId, timestamp: data.timestamp }))
     }
   }, [link])
+  // Who else is here and where they stand, for whatever looks at the other players.
+  const [crowd, setCrowd] = useState<string[]>([])
+  const places = useMemo(() => new Map<string, PlayerMovement>(), [])
+  const stand = (x: number, y: number, z: number): PlayerMovement => ({
+    position: { x, y, z }, direction: { x: 0, z: 0 }, horizontalSpeed: 0, verticalSpeed: 0, rotation: { yaw: 0, pitch: 0 }, isGrounded: true, isJumping: false,
+  })
+  useEffect(() => {
+    const said = link.listeners.get('dev-place') ?? new Set()
+    link.listeners.set('dev-place', said)
+    const hear = (event: unknown) => {
+      const { payload, senderId } = event as { payload: [number, number, number]; senderId: string }
+      places.set(senderId, stand(...payload))
+      setCrowd((old) => (old.includes(senderId) ? old : [...old, senderId]))
+    }
+    said.add(hear)
+    const timer = setInterval(() => {
+      const rig = (window as unknown as { kitelab?: { eye?: { toArray: () => number[] } } }).kitelab
+      if (rig?.eye) { const [x, y, z] = rig.eye.toArray(); link.events.emit('dev-place', [x, y! - 1.6, z]) }
+    }, 200)
+    return () => { said.delete(hear); clearInterval(timer) }
+  }, [link, places])
+  const users = useMemo<UsersContextValue>(() => {
+    const user = (id: string) => ({ id, displayName: `Player ${id.slice(0, 3)}`, avatarUrl: null, isGuest: true })
+    return { localUser: user(link.me), remoteUsers: crowd.map(user), getMovement: (id) => places.get(id), getLocalMovement: () => stand(0, 0, 0) }
+  }, [crowd, link, places])
   const shared = useMemo(() => ({
     states,
     sendState: (state: string, payload: unknown) => {
@@ -86,7 +114,7 @@ function Peers({ children }: { children: ReactNode }) {
   }), [link, states])
   return (
     <XRiftProvider baseUrl={import.meta.env.BASE_URL} instanceStateImplementation={shared} instanceEventImplementation={link.events}>
-      {children}
+      <Crowd.Provider value={users}>{children}</Crowd.Provider>
     </XRiftProvider>
   )
 }

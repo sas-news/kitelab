@@ -18,7 +18,6 @@ const TARGET = 1.2
  * this (see OffHand).
  */
 export function LineGrab({ rig }: { rig: Rig }) {
-  const { session } = rig
   const inner = useRef<Group>(null)
   const [home, setHome] = useState<Transform>(() => ({ position: { ...rig.tip }, rotation: { x: 0, y: 0, z: 0 } }))
   const [near, setNear] = useState(false)
@@ -30,6 +29,7 @@ export function LineGrab({ rig }: { rig: Rig }) {
   useFrame(({ camera }, delta) => {
     const group = inner.current, holder = group?.parent
     if (!group || !holder || !rig.root) return
+    const { session } = rig
     camera.updateWorldMatrix(true, false)
     if (rig.lineHold) {
       rig.root.worldToLocal(camera.localToWorld(rig.lineHold.set(0.24, -0.2, -0.7)))
@@ -72,14 +72,14 @@ export function LineGrab({ rig }: { rig: Rig }) {
     }
   })
 
-  const letGo = () => { rig.lineHold = null; session.release(); session.unpinch('flat') }
+  const letGo = () => { rig.lineHold = null; rig.session.release(); rig.session.unpinch('flat') }
   return (
     <Grabbable
       id="kitelab-line-grab" sync={false} transform={home} enabled={near}
-      onGrab={({ isMine }) => { if (isMine && session.pinch(t.along, 'flat')) rig.lineHold = t.at.clone() }}
+      onGrab={({ isMine }) => { if (isMine && rig.session.pinch(t.along, 'flat')) rig.lineHold = t.at.clone() }}
       onRelease={({ isMine }) => { if (isMine) letGo() }}
-      onUseStart={() => { if (rig.lineHold) session.press() }}
-      onUseEnd={() => session.release()}
+      onUseStart={() => { if (rig.lineHold) rig.session.press() }}
+      onUseEnd={() => rig.session.release()}
     >
       <group ref={inner}>
         <mesh>

@@ -1,37 +1,46 @@
 import { CAMERA_MOUNTS, type CameraMount } from '@kitelab/kpe'
-import { Text, useFBO } from '@react-three/drei'
+import { RoundedBox, Text, useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { useInstanceEvent, useXRift } from '@xrift/world-components'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LAYERS, useInstanceEvent, useUsers, useXRift } from '@xrift/world-components'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Euler, type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, PerspectiveCamera, Quaternion, type Texture, Vector3, type WebGLRenderTarget,
 } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
-import { type Aim, FOV_RANGE, isAimOrder, type Kap, TILT_RANGE } from '../kap'
+import { type Aim, AIM_MODES, type AimMode, type AimOrder, isAimOrder, type Kap } from '../kap'
 import { MOUNT_LABELS } from '../kites'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
-import { BoardButton } from './SignBoard'
+import { BoardButton, BoardRow } from './SignBoard'
 import { Surface } from './Surface'
 import { Tool } from './Tool'
 
-const GREEN = '#4d7f52', GREY = '#59656d', ORANGE = '#c8642a'
+const GREY = '#59656d', DARK = '#22313a'
 const STATION = new Vector3(2.75, 0, 0.35)
 /** From here the monitor can be made out at all. */
 const WATCHED = 9
 const PRINTS = 3
-const HOME = { position: { x: -1.92, y: 0.8, z: 0.86 }, rotation: { x: 0, y: Math.PI / 2 - 0.2, z: 0 } }
+/** On its back on the table, screen up. */
+const HOME = { position: { x: -1.94, y: 0.777, z: 0.93 }, rotation: { x: -Math.PI / 2, y: 0, z: Math.PI / 2 - 0.25 } }
+const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', below: '真下を写す', free: 'そのまま' }
+/** Angles across the picture, each half as wide a view as the one before. */
+const ZOOMS = [{ label: '1倍', fov: 60 }, { label: '2倍', fov: 32 }, { label: '4倍', fov: 16.5 }]
+const zoomOf = (fov: number) => ZOOMS.reduce((best, z, i) => (Math.abs(z.fov - fov) < Math.abs(ZOOMS[best]!.fov - fov) ? i : best), 0)
+const after = <T,>(list: readonly T[], now: T): T => list[(list.indexOf(now) + 1) % list.length]!
 
-interface Subject { tag: number | null; kap: Kap; own: boolean }
+interface Subject { tag: number; kap: Kap; own: boolean; mode: AimMode; fov: number; owner: string }
+interface Shown { on: boolean; count: number; mode: AimMode; zoom: number; whom: string }
 
 /**
- * Kite aerial photography from the ground: a board with the live picture and buttons, and a
- * transmitter to take in the hand, whose camera looks wherever its holder looks. Either works
+ * Kite aerial photography from the ground: a board with the live picture and a few buttons, and
+ * a transmitter to take in the hand. What the camera does by itself is chosen on the board; only
+ * while the transmitter's button is held down does it look where the holder does. Either works
  * the player's own camera or, when several are up, anybody's: flying and photographing can be
  * two people's work.
  */
 export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: CameraMount; onMount: (mount: CameraMount) => void }) {
   const { baseUrl } = useXRift()
+  const { localUser, remoteUsers } = useUsers()
   const font = `${baseUrl}${FONT_PATH}`
   const live = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const first = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
@@ -39,72 +48,67 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const third = useFBO(640, 360, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const rolls = useMemo<WebGLRenderTarget[]>(() => [first, second, third], [first, second, third])
   const [shots, setShots] = useState(0)
-  const [others, setOthers] = useState(0)
-  const [on, setOn] = useState(false)
-  const [following, setFollowing] = useState(true)
-  const station = useRef<Group>(null), panel = useRef<Group>(null), hud = useRef<Group>(null), sender = useRef<Group>(null)
+  const [shown, setShown] = useState<Shown>({ on: false, count: 0, mode: 'follow', zoom: 0, whom: '' })
+  const station = useRef<Group>(null), panel = useRef<Group>(null), hud = useRef<Group>(null), sender = useRef<Group>(null), grip = useRef<Group>(null)
   const state = useMemo(() => ({
-    lens: new PerspectiveCamera(60, 16 / 9, 0.12, 1500), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), euler: new Euler(0, 0, 0, 'YXZ'),
-    choice: null as number | null, frame: 0, shoot: false, taken: 0, wish: { pan: 0, tilt: -0.5, fov: 60, follow: true } as Aim, wished: false,
-    zooming: false, inward: false, sent: 0, dirty: false,
+    lens: createLens(), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), euler: new Euler(0, 0, 0, 'YXZ'),
+    choice: null as number | null, frame: 0, shoot: false, taken: 0, steering: false, sent: 0,
+    /** What has last been asked of somebody else's camera. */
+    wish: null as (Omit<AimOrder, 'to' | 'steer'> & { tag: number }) | null,
   }), [])
 
   const emit = useInstanceEvent<unknown>('kitelab-camera', ({ payload }) => {
-    if (isAimOrder(payload) && payload.to === rig.tag) rig.kap.order(payload)
+    if (!isAimOrder(payload)) return
+    const flight = rig.flights.find((f) => f.tag === payload.to)
+    flight?.kap.set(payload.mode, payload.fov, payload.whom)
+    if (payload.steer) flight?.kap.steer(payload.pan, payload.tilt)
   })
 
-  /** The camera being worked: the one chosen, else the player's own, else the first there is. */
+  /** Every camera on a line: the player's own first, beginning with the kite last flown. */
+  const subjects = useCallback((): Subject[] => {
+    const own = [...rig.flights].sort((a, b) => Number(b === rig.chosen) - Number(a === rig.chosen))
+    return [
+      ...own.filter((f) => f.design.camera !== 'none').map((f) => ({ tag: f.tag, kap: f.kap, own: true, mode: f.kap.goal.mode, fov: f.kap.goal.fov, owner: '' })),
+      ...[...rig.peers.values()].filter((p) => p.design.camera !== 'none').map((p) => ({ tag: p.tag, kap: p.kap, own: false, mode: p.mode, fov: p.kap.fov, owner: p.owner })),
+    ]
+  }, [rig])
+  /** The camera being worked. */
   const subject = useCallback((): Subject | null => {
-    const up = [...rig.peers.values()].filter((p) => p.design.camera !== 'none')
-    const chosen = state.choice === null ? undefined : up.find((p) => p.tag === state.choice)
-    if (!chosen && rig.design.camera !== 'none') return { tag: null, kap: rig.kap, own: true }
-    const peer = chosen ?? up[0]
-    return peer ? { tag: peer.tag, kap: peer.kap, own: false } : null
-  }, [rig, state])
+    const all = subjects()
+    return all.find((s) => s.tag === state.choice) ?? all[0] ?? null
+  }, [state, subjects])
 
-  const order = useCallback((change: Partial<Aim>) => {
-    const it = subject()
-    if (!it) return
-    const { wish } = state
-    // Start from where it looks now, unless orders are still on their way.
-    if (it.own) Object.assign(wish, it.kap.goal)
-    else if (!state.wished) { wish.pan = it.kap.pan; wish.tilt = it.kap.tilt; wish.fov = it.kap.fov }
-    Object.assign(wish, change)
-    wish.fov = MathUtils.clamp(wish.fov, ...FOV_RANGE)
-    wish.tilt = MathUtils.clamp(wish.tilt, ...TILT_RANGE)
-    state.wished = true
-    if (it.own) it.kap.order(wish)
-    else state.dirty = true
-  }, [state, subject])
-
-  const shoot = useCallback(() => { state.shoot = true }, [state])
-  const hold = useCallback((down: boolean) => {
-    // Each hold zooms the other way, as on a camcorder.
-    if (down) state.inward = !state.inward
-    state.zooming = down
-  }, [state])
-  const press = useCallback((name: string) => {
-    const id = name.replace('kitelab-kap-', ''), { wish } = state
-    if (id === 'mount') { onMount(CAMERA_MOUNTS[(CAMERA_MOUNTS.indexOf(rig.design.camera) + 1) % CAMERA_MOUNTS.length]!); return }
-    if (id === 'shoot') { shoot(); return }
-    if (id === 'whose') {
-      const tags = [...(rig.design.camera !== 'none' ? [null] : []), ...[...rig.peers.values()].filter((p) => p.design.camera !== 'none').map((p) => p.tag)]
-      if (tags.length > 0) state.choice = tags[(tags.indexOf(subject()?.tag ?? null) + 1) % tags.length]!
-      state.wished = false
+  const order = useCallback((it: Subject, change: Partial<Aim>, steer = false) => {
+    if (it.own) {
+      const { mode, fov, whom } = { ...it.kap.goal, ...change }
+      it.kap.set(mode, fov, whom)
+      if (steer) it.kap.steer(change.pan!, change.tilt!)
       return
     }
-    order({})
-    const step = 0.35 * wish.fov / 60
-    if (id === 'left') order({ pan: wish.pan + step, follow: false })
-    else if (id === 'right') order({ pan: wish.pan - step, follow: false })
-    else if (id === 'up') order({ tilt: wish.tilt + step * 0.7, follow: false })
-    else if (id === 'down') order({ tilt: wish.tilt - step * 0.7, follow: false })
-    else if (id === 'near') order({ fov: wish.fov * 0.75 })
-    else if (id === 'far') order({ fov: wish.fov / 0.75 })
-    else if (id === 'below') order({ tilt: -Math.PI / 2, follow: false })
-    else if (id === 'follow') order({ follow: !wish.follow })
-    setFollowing(state.wish.follow)
-  }, [onMount, order, rig, shoot, state, subject])
+    const wish = state.wish?.tag === it.tag ? state.wish : { tag: it.tag, pan: it.kap.pan, tilt: it.kap.tilt, fov: it.fov, mode: it.mode }
+    state.wish = { ...wish, ...change }
+    const { pan, tilt, fov, mode, whom } = state.wish
+    emit({ to: it.tag, pan, tilt, fov, mode, steer, ...(whom === undefined ? {} : { whom }) } satisfies AimOrder)
+  }, [emit, state])
+
+  const shoot = useCallback(() => { state.shoot = true }, [state])
+  const hold = useCallback((down: boolean) => { state.steering = down; state.sent = 1 }, [state])
+  const people = useRef<string[]>([])
+  people.current = [localUser?.id ?? '', ...remoteUsers.map((u) => u.id)]
+  const press = useCallback((name: string) => {
+    const id = name.replace('kitelab-kap-', '')
+    if (id === 'mount') { onMount(after(CAMERA_MOUNTS, rig.chosen.design.camera)); return }
+    if (id === 'shoot') { shoot(); return }
+    const it = subject()
+    if (!it) return
+    const wish = !it.own && state.wish?.tag === it.tag ? state.wish : { mode: it.mode, fov: it.fov, whom: it.own ? it.kap.goal.whom : '' }
+    if (id === 'whose') {
+      const tags = subjects().map((s) => s.tag)
+      state.choice = after(tags, it.tag)
+    } else if (id === 'mode') order(it, { mode: after(AIM_MODES, wish.mode) })
+    else if (id === 'zoom') order(it, { fov: ZOOMS[(zoomOf(wish.fov) + 1) % ZOOMS.length]!.fov })
+    else if (id === 'whom') order(it, { mode: 'follow', whom: after(people.current, wish.whom || it.owner || people.current[0]!) })
+  }, [onMount, order, rig, shoot, state, subject, subjects])
 
   useEffect(() => forEyesOnly(hud.current), [])
   useEffect(() => forEyesOnly(panel.current), [])
@@ -113,24 +117,24 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     const { lens, m, p, q, s, euler } = state
     const eye = camera as PerspectiveCamera, held = rig.tool === 'camera', it = subject()
     eye.updateWorldMatrix(true, false)
-    const peers = [...rig.peers.values()].filter((v) => v.design.camera !== 'none').length
-    if (peers !== others) setOthers(peers)
     const working = it !== null && it.kap.out
-    if (working !== on) setOn(working)
-    if (it?.own && it.kap.goal.follow !== following) setFollowing(it.kap.goal.follow)
+    const wish = it && !it.own && state.wish?.tag === it.tag ? state.wish : null
+    const next: Shown = {
+      on: working, count: subjects().length, mode: wish?.mode ?? it?.mode ?? 'follow', zoom: zoomOf(wish?.fov ?? it?.fov ?? 60),
+      whom: (it?.own ? it.kap.goal.whom : wish?.whom) || (it?.owner ?? ''),
+    }
+    if ((Object.keys(next) as (keyof Shown)[]).some((k) => next[k] !== shown[k])) setShown(next)
 
-    if (held && working) {
+    // The grip lies along the fingers of a fist, as the reel's does.
+    if (grip.current) grip.current.rotation.x = held && rig.inVR ? -Math.PI / 4 : 0
+    state.sent += delta
+    if (held && working && state.steering && (it.own || state.sent > 0.12)) {
       // The camera looks where its operator does: along the view, or along the transmitter in VR.
+      state.sent = 0
       if (rig.inVR && sender.current) sender.current.getWorldQuaternion(q)
       else eye.matrixWorld.decompose(p, q, s)
       euler.setFromQuaternion(q)
-      const { wish } = state
-      const fov = state.zooming ? wish.fov * Math.exp((state.inward ? -0.9 : 0.9) * delta) : wish.fov
-      order({ pan: euler.y, tilt: euler.x, fov, follow: false })
-    }
-    if (it && !it.own && state.dirty) {
-      state.sent += delta
-      if (state.sent > 0.12) { state.sent = 0; state.dirty = false; emit({ to: it.tag, ...state.wish }) }
+      order(it, { pan: euler.y, tilt: euler.x }, true)
     }
 
     const show = held && !rig.inVR
@@ -140,9 +144,9 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         hud.current.matrix.copy(m.copy(rig.root.matrixWorld).invert()).multiply(eye.matrixWorld)
         hud.current.matrixWorldNeedsUpdate = true
         const halfH = Math.tan(MathUtils.degToRad(eye.fov / 2)), halfW = halfH * eye.aspect, wide = eye.aspect > 1
-        const half = wide ? Math.min(halfW * 0.42, halfH * 0.75) : halfW * 0.92
+        const half = wide ? Math.min(halfW * 0.38, halfH * 0.66) : halfW * 0.92
         const screen = hud.current.children[0]!
-        screen.position.set(0, wide ? -halfH * 0.34 : -halfH * 0.12, -1)
+        screen.position.set(0, wide ? -halfH * 0.24 : -halfH * 0.12, -1)
         screen.scale.setScalar(half * 2)
       }
     }
@@ -169,13 +173,18 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     renderView(gl, scene, lens, live)
   })
 
+  const { on, count, mode, zoom, whom } = shown
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number]) => (
     <BoardButton key={id} id={`kitelab-kap-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} />
+  )
+  const row = (id: string, label: string, value: string, at: [number, number], width: number, plain = false) => (
+    <BoardRow key={id} id={`kitelab-kap-${id}`} label={label} value={value} at={at} width={width} onPress={press} plainFont={plain} />
   )
   const text = (value: string, size: number, x: number, y: number, color: string = COLORS.ink) => (
     <Text font={font} fontSize={size} color={color} position={[x, y, 0.012]} anchorY="middle" textAlign="center" lineHeight={1.4}>{value}</Text>
   )
-  const idle = mount === 'none' && others === 0 ? '下の「吊り方」で、糸にカメラをつける' : '凧が揚がり、糸がのびると映ります'
+  const name = whom === '' || whom === localUser?.id ? 'じぶん' : remoteUsers.find((u) => u.id === whom)?.displayName ?? '揚げている人'
+  const crowd = remoteUsers.length > 0
   return (
     <>
       <group ref={station} position={STATION} rotation={[0, -1.32, 0]} scale={0.86}>
@@ -183,51 +192,65 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
           <mesh key={x} position={[x, 0.95, -0.08]}><cylinderGeometry args={[0.03, 0.035, 1.9, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
         ))}
         <mesh position={[0, 1.3, -0.02]}><boxGeometry args={[1.7, 1.32, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
-        {text('凧から写真をとる', 0.085, 0, 1.888, COLORS.red)}
-        <Screen texture={live.texture} on={on} at={[-0.26, 1.495]} width={1.08} />
-        {!on && text(idle, 0.046, -0.26, 1.495, '#fdf8ec')}
+        {text('凧から写真をとる', 0.08, 0, 1.892, COLORS.red)}
+        <Screen texture={live.texture} on={on} at={[-0.22, 1.49]} width={1.16} />
+        {!on && text(count === 0 ? '下の「カメラ」で、糸につける' : '凧が揚がり、糸がのびると映ります', 0.048, -0.22, 1.49, '#fdf8ec')}
         {Array.from({ length: PRINTS }, (_, i) => {
           const n = shots - 1 - i
-          return <Screen key={i} texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.56, 1.7 - i * 0.215]} width={0.36} />
+          return <Screen key={i} texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.605, 1.714 - i * 0.224]} width={0.35} />
         })}
-        {button('left', '◀', '左を向く', COLORS.navy, [-0.72, 1.1], [0.15, 0.12])}
-        {button('right', '▶', '右を向く', COLORS.navy, [-0.55, 1.1], [0.15, 0.12])}
-        {button('up', '▲', '上を向く', COLORS.navy, [-0.36, 1.1], [0.15, 0.12])}
-        {button('down', '▼', '下を向く', COLORS.navy, [-0.19, 1.1], [0.15, 0.12])}
-        {button('near', '＋', '大きく写す', COLORS.navy, [0, 1.1], [0.15, 0.12])}
-        {button('far', '－', '広く写す', COLORS.navy, [0.17, 1.1], [0.15, 0.12])}
-        {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.54, 1.1], [0.5, 0.12])}
-        {button('follow', following ? '揚げ手を追う：する' : '揚げ手を追う：しない', '凧を揚げている人を写しつづける', following ? ORANGE : GREY, [-0.5, 0.945], [0.6, 0.12])}
-        {button('below', '真下を写す', '真下を写す', GREEN, [0.02, 0.945], [0.4, 0.12])}
-        {button('mount', `吊り方：${MOUNT_LABELS[mount]}`, '自分の凧の糸にカメラをつける／吊り方を変える', mount === 'none' ? COLORS.red : GREY, [0.52, 0.945], [0.54, 0.12])}
-        {others > 0 && button('whose', '映すカメラを替える', '自分の、またはほかの人のカメラを映す', GREY, [0, 0.8], [0.7, 0.1])}
-        {text(others > 0 ? '送信機を持つと、向いた方をカメラが写します' : 'ピカベットは揺れても水平、じか吊りは糸と一緒に揺れます\n左の台の送信機を持つと、向いた方をカメラが写します', 0.038, 0, others > 0 ? 0.71 : 0.775, GREY)}
+        {row('mount', 'カメラ', MOUNT_LABELS[mount], [-0.47, 1.065], 0.72)}
+        {row('mode', '向き', MODE_LABELS[mode], [-0.47, 0.965], 0.72)}
+        {row('zoom', 'ズーム', ZOOMS[zoom]!.label, [-0.47, 0.865], 0.72)}
+        {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.41, 1.03], [0.78, 0.155])}
+        {crowd && mode === 'follow' && row('whom', '追う人', name, [0.41, 0.885], 0.78, true)}
+        {count > 1 && row('whose', '映すカメラ', '次へ', [0.41, 0.785], 0.78)}
+        {text('左の机の送信機でも、写真をとれます。押している間は、向けた方を写します', 0.034, 0, 0.7, GREY)}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>
-          <mesh renderOrder={994}><planeGeometry args={[1.03, 0.6]} /><meshBasicMaterial color="#22313a" {...FLAT} /></mesh>
+          <mesh renderOrder={994}><planeGeometry args={[1.03, 0.6]} /><meshBasicMaterial color={DARK} {...FLAT} /></mesh>
           <mesh renderOrder={995}><planeGeometry args={[1, 0.5625]} />{on ? <meshBasicMaterial key="on" map={live.texture} {...FLAT} /> : <meshBasicMaterial key="off" color="#39464f" {...FLAT} />}</mesh>
           {!on && <Text font={font} fontSize={0.05} color="#fdf8ec" renderOrder={996} material-depthTest={false} material-fog={false}>カメラはまだ揚がっていません</Text>}
         </group>
       </group>
       <Tool rig={rig} tool="camera" home={HOME} onTap={shoot} onHold={hold}>
         <group ref={sender}>
-          <mesh position={[0, 0, 0]}><boxGeometry args={[0.24, 0.05, 0.13]} /><Surface color="#39464f" glow={0.2} /></mesh>
-          {[-0.09, 0.09].map((x) => (
-            <mesh key={x} position={[x, 0.04, 0.03]}><cylinderGeometry args={[0.006, 0.009, 0.04, 8]} /><Surface color="#f7b733" /></mesh>
-          ))}
-          <mesh position={[0.1, 0.09, -0.06]}><cylinderGeometry args={[0.003, 0.004, 0.16, 6]} /><Surface color="#c9ced2" kind="metal" /></mesh>
-          {/* The picture stands up toward the holder. */}
-          <group ref={panel} position={[0, 0.115, -0.075]} rotation={[-0.35, 0, 0]}>
-            <mesh position={[0, 0, -0.006]}><boxGeometry args={[0.31, 0.185, 0.01]} /><Surface color="#22313a" glow={0.2} /></mesh>
-            <Screen texture={live.texture} on={on} at={[0, 0]} width={0.29} bare />
+          <group ref={grip}>
+            <mesh position={[0, -0.012, 0]}><capsuleGeometry args={[0.0165, 0.085, 6, 14]} /><Surface color="#8a5a34" kind="wood" glow={0.15} /></mesh>
+            <mesh position={[0, 0.052, 0]}><cylinderGeometry args={[0.012, 0.0145, 0.022, 14]} /><Surface color="#c9ced2" kind="metal" glow={0.1} /></mesh>
+            {/* The top of the grip carries the picture, turned back to face the holder. */}
+            <group position={[0, 0.06, 0]}><Counter of={grip}>
+              <group position={[0, 0.082, 0]} rotation={[-0.12, 0, 0]}>
+                <RoundedBox args={[0.27, 0.172, 0.014]} radius={0.0065} smoothness={3}><Surface color={DARK} glow={0.15} /></RoundedBox>
+                <group ref={panel} position={[0, 0, 0.0075]}><Screen texture={live.texture} on={on} at={[0, 0]} width={0.25} bare /></group>
+                {/* The lens on its back tells which way it is pointed. */}
+                <mesh position={[0, 0, -0.012]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.02, 0.024, 0.012, 24]} /><Surface color={COLORS.red} glow={0.25} /></mesh>
+                <mesh position={[0, 0, -0.0185]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.014, 0.014, 0.002, 24]} /><Surface color="#6fb7d8" glow={0.4} /></mesh>
+              </group>
+            </Counter></group>
           </group>
-          <mesh position={[0, 0.06, 0]}><boxGeometry args={[0.34, 0.26, 0.26]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+          <mesh position={[0, 0.06, 0]}><boxGeometry args={[0.32, 0.3, 0.2]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
         </group>
       </Tool>
       <Table />
     </>
   )
+}
+
+/** Undoes the lean of what it sits on. */
+function Counter({ of, children }: { of: React.RefObject<Group | null>; children: ReactNode }) {
+  const node = useRef<Group>(null)
+  useFrame(() => { if (node.current && of.current) node.current.rotation.x = -of.current.rotation.x })
+  return <group ref={node}>{children}</group>
+}
+
+/** As a mirror does, it sees players whole: for their own eyes XRift draws them without a head. */
+function createLens(): PerspectiveCamera {
+  const lens = new PerspectiveCamera(60, 16 / 9, 0.12, 1500)
+  lens.layers.disable(LAYERS.FIRST_PERSON_ONLY)
+  lens.layers.enable(LAYERS.THIRD_PERSON_ONLY)
+  return lens
 }
 
 const FLAT = { depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false }

@@ -104,6 +104,11 @@ export class FlightSession {
     return this.letting ? 'out' : 'hold';
   }
 
+  /** Ready to go, and only waiting for a good moment. */
+  get launching(): boolean {
+    return this.launchQueued;
+  }
+
   /** Pull as a fraction of what snaps the line (of a sensible line, if it cannot snap). */
   get strain(): number {
     return this.sim.tension / (Math.min(1, this.strength) * this.sim.kite.lineStrength);
@@ -140,6 +145,21 @@ export class FlightSession {
   /** Tie something into the line of the kite in the air, or take it off, without landing it. */
   refit(kite: KiteConfig): void {
     this.sim.setKite(kite);
+  }
+
+  /** Take over a flight somebody else has been simulating. `nodes` runs from the reel to the kite. */
+  adopt(from: { position: Vec3; quaternion: Quat; velocity: Vec3; nodes: ArrayLike<number>; length: number }): void {
+    const { nodes, velocity: speed } = from, last = nodes.length / 3 - 1;
+    this.sim.resume(from.position, from.quaternion, speed, from.length, (t, p, v) => {
+      const i = Math.min(last - 1, Math.floor(t * last)), u = t * last - i, at = (k: number) => nodes[i * 3 + k]! + (nodes[i * 3 + 3 + k]! - nodes[i * 3 + k]!) * u;
+      p.x = at(0); p.y = at(1); p.z = at(2);
+      v.x = speed.x * t; v.y = speed.y * t; v.z = speed.z * t;
+    });
+    this.moveHand({ x: nodes[0]!, y: nodes[1]!, z: nodes[2]! });
+    this.airTime = 0;
+    this.launchQueued = false;
+    this.stopReel();
+    this.setPhase('flying');
   }
 
   /** Enough line for the kite and all that hangs below it to be well up. */
@@ -198,7 +218,11 @@ export class FlightSession {
     this.windsSlack = false;
     this.pressed = true;
     this.pressTime = 0;
-    if (this.phase === 'ready' && !this.assist) {
+    if (this.assist && !this.launchQueued && (this.phase === 'ready' || this.phase === 'returning')) {
+      // Wound all the way in, it waits: a press sends it up again.
+      this.launchQueued = true;
+      this.launchPress = true;
+    } else if (this.phase === 'ready' && !this.assist) {
       // Letting go is all this press does, unless it is held: then it winds in at once.
       this.letGo();
       this.pressed = true;

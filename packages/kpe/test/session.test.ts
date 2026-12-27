@@ -90,6 +90,34 @@ describe('FlightSession', () => {
     expect(s.sim.lineLength).toBeCloseTo(LAUNCH_LENGTH, 0);
   });
 
+  it('a press sends a kite that was wound in up again, without letting go of the reel', () => {
+    const s = make();
+    s.take();
+    run(s, 25);
+    s.press();
+    for (let i = 0; i < 60 * 60 && s.phase === 'flying'; i += 1) s.update(1 / 60);
+    expect(s.phase).toBe('returning');
+    s.release();
+    run(s, 8);
+    expect([s.phase, s.launching]).toEqual(['ready', false]);
+    s.press(); s.release();
+    run(s, 25);
+    expect(s.phase).toBe('flying');
+    expect(s.height).toBeGreaterThan(8);
+  });
+
+  it('goes on with a flight taken over from somebody else', () => {
+    const s = make(), other = make();
+    s.take();
+    run(s, 30);
+    const { sim } = s, state = sim.getRenderState();
+    other.sim.time = sim.time;
+    other.adopt({ position: { ...state.position }, quaternion: { ...state.quaternion }, velocity: { ...sim.velocity }, nodes: state.nodes, length: s.lineOut });
+    run(other, 10); run(s, 10);
+    expect(other.phase).toBe('flying');
+    expect(Math.hypot(other.sim.position.x - sim.position.x, other.sim.position.y - sim.position.y, other.sim.position.z - sim.position.z)).toBeLessThan(4);
+  });
+
   it('survives walking about and whipping round with the reel', () => {
     const s = make();
     s.take();

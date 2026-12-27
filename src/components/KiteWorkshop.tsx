@@ -1,47 +1,58 @@
-import { buildKite, type KiteDesign } from '@kitelab/kpe'
+import { buildKite, DEFAULT_LINE, type KiteDesign } from '@kitelab/kpe'
 import { Text } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DoubleSide, type Group } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
-import { changeDesign, KITE_LOOKS, PAINTS, sameDesign, TAIL_LABELS, warning } from '../kites'
-import { Bows, TAIL_NODES, tieBows, tailGeometry, tailsOf, tailWidth, type TailPiece } from './Kite'
+import { MOST_FLIGHTS } from '../rig'
+import { changeDesign, DESIGN_ROWS, KITE_LOOKS, sameDesign, warning } from '../kites'
+import { tailsOf, type TailPiece } from '../tails'
+import { Bows, TAIL_NODES, tieBows, tailGeometry, tailWidth } from './Kite'
 import { KiteModel } from './KiteModel'
-import { BoardButton } from './SignBoard'
+import { BoardButton, BoardRow } from './SignBoard'
 import { Surface } from './Surface'
 
-const GREEN = '#4d7f52', GREY = '#59656d', ORANGE = '#c8642a'
+const GREEN = '#4d7f52', GREY = '#59656d'
 /** The preview is this much smaller than the kite, so that sizes can be compared. */
 const PREVIEW = 0.27
-/** Put a kite together on the board, look at it, and swap it for the one on the line. */
-export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply: (design: KiteDesign) => void }) {
+interface Props {
+  design: KiteDesign
+  /** Which of how many kites this is about. */
+  number: number
+  count: number
+  onApply: (design: KiteDesign) => void
+  onAdd: (design: KiteDesign) => void
+  onRemove: () => void
+  onChoose: () => void
+}
+
+/** Put a kite together on the board, look at it, and swap it for the one on the line, or set out one more. */
+export function KiteWorkshop({ design, number, count, onApply, onAdd, onRemove, onChoose }: Props) {
   const { baseUrl } = useXRift()
   const font = `${baseUrl}${FONT_PATH}`
   const [draft, setDraft] = useState(design)
-  const [device] = useState(() => ({ draft, camera: design.camera }))
-  device.draft = draft
-  device.camera = design.camera
+  const [now] = useState(() => ({ draft, camera: design.camera }))
+  now.draft = draft
+  now.camera = design.camera
   const press = useCallback((name: string) => {
     const id = name.replace('kitelab-kite-', '')
-    if (id === 'apply') onApply({ ...device.draft, camera: device.camera })
+    if (id === 'apply') onApply({ ...now.draft, camera: now.camera })
+    else if (id === 'add') onAdd({ ...now.draft, camera: 'none' })
+    else if (id === 'remove') onRemove()
+    else if (id === 'which') onChoose()
     else setDraft((d) => changeDesign(d, id))
-  }, [device, onApply])
+  }, [now, onAdd, onApply, onChoose, onRemove])
   // The camera is put on at its own board, and stays on whichever kite is chosen here.
   const look = KITE_LOOKS[draft.shape], caution = warning(draft), current = sameDesign({ ...draft, camera: design.camera }, design)
-  const pull = useMemo(() => buildKite(draft).lineStrength, [draft])
+  const built = useMemo(() => buildKite(draft), [draft])
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number]) => (
     <BoardButton key={id} id={`kitelab-kite-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} />
   )
   const text = (value: string, size: number, x: number, y: number, color: string = COLORS.ink) => (
     <Text font={font} fontSize={size} color={color} position={[x, y, 0.01]} anchorY="middle">{value}</Text>
   )
-  const rows = [
-    ['shape', '形', look.label], ['size', '大きさ', `${Math.round(draft.size * 100)}%`],
-    ['tail', 'しっぽ', draft.tail > 0 ? `${draft.tail.toFixed(1)}m` : 'なし'],
-    ['style', 'しっぽの形', TAIL_LABELS[draft.tailStyle]], ['color', '色', PAINTS[draft.color]!.label],
-    ['train', '連凧', draft.train > 0 ? `${draft.train + 1}連` : '1つだけ'],
-  ] as const
+  const room = count < MOST_FLIGHTS
   return (
     <group position={[1.5, 0, -1.4]} rotation={[0, -0.47, 0]} scale={0.86}>
       {[-0.8, 0.8].map((x) => (
@@ -54,7 +65,8 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
         <boxGeometry args={[1.7, 1.32, 0.04]} />
         <Surface color={COLORS.paper} kind="paper" glow={0.25} />
       </mesh>
-      {text('凧をつくる', 0.09, 0, 1.885, COLORS.red)}
+      {text('凧をつくる', 0.09, count > 1 ? -0.43 : 0, 1.885, COLORS.red)}
+      {count > 1 && <BoardRow id="kitelab-kite-which" label="どの凧" value={`${number}つめ`} at={[0.4, 1.885]} width={0.76} onPress={press} />}
 
       <mesh position={[-0.43, 1.35, 0.006]}>
         <planeGeometry args={[0.76, 0.92]} />
@@ -63,22 +75,14 @@ export function KiteWorkshop({ design, onApply }: { design: KiteDesign; onApply:
       <Preview key={JSON.stringify(draft)} design={draft} />
       {text(caution ?? look.note, 0.045, -0.43, 0.85, caution ? COLORS.red : COLORS.ink)}
 
-      {rows.map(([id, name, value], i) => {
-        const y = 1.775 - i * 0.123
-        return (
-          <group key={id}>
-            {text(name, 0.034, 0.4, y + 0.04, GREY)}
-            {text(value, 0.054, 0.4, y - 0.016, COLORS.navy)}
-            {button(`${id}.down`, ['size', 'tail', 'train'].includes(id) ? '－' : '＜', `${name}：前へ`, COLORS.navy, [0.08, y], [0.12, 0.108])}
-            {button(`${id}.up`, ['size', 'tail', 'train'].includes(id) ? '＋' : '＞', `${name}：次へ`, COLORS.navy, [0.72, y], [0.12, 0.108])}
-          </group>
-        )
-      })}
-      {button('hummer', `うなり：${draft.hummer ? 'あり' : 'なし'}`, '風で鳴る弓をつける／はずす', draft.hummer ? ORANGE : GREY, [0.2, 1.045], [0.37, 0.11])}
-      {button('lights', `あかり：${draft.lights ? 'あり' : 'なし'}`, '光る玉をつける／はずす', draft.lights ? ORANGE : GREY, [0.6, 1.045], [0.37, 0.11])}
-      {text(`糸の強さの目安 ${pull.toFixed(0)}N`, 0.038, 0.4, 0.945, GREY)}
-      {button('usual', 'もとにもどす', 'この形のふつうの凧にもどす', GREY, [-0.43, 0.735], [0.76, 0.13])}
-      {button('apply', current ? 'いま揚げている凧' : 'この凧にする', '糸の先の凧をこれに替える', current ? GREEN : COLORS.red, [0.4, 0.735], [0.76, 0.13])}
+      {DESIGN_ROWS.map(({ id, label, show }, i) => (
+        <BoardRow key={id} id={`kitelab-kite-${id}`} label={label} value={show(draft)} at={[0.4, 1.76 - i * 0.1]} width={0.76} onPress={press} />
+      ))}
+      {text(`糸の強さ ${built.lineStrength.toFixed(0)}N　重さ 100mで${(DEFAULT_LINE.density * (built.lineWeight ?? 1) * 1e5).toFixed(0)}g`, 0.036, 0.4, 0.95, GREY)}
+      {button('apply', current ? 'いま揚げている凧' : 'この凧にする', '糸の先の凧をこれに替える', current ? GREEN : COLORS.red, [0.4, 0.8], [0.76, 0.14])}
+      {room && button('add', 'もう1つ出す', 'この凧をもう1つ出す。1人3つまで', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}
+      {count > 1 && button('remove', '片づける', 'えらんでいる凧を片づける', GREY, room ? [-0.63, 0.735] : [-0.43, 0.735], [0.36, 0.13])}
+      {text(count > 1 ? '置いたリールは、ほかの人が受け取れます' : 'リールごと増えます。友だちに渡せます', 0.034, 0.4, 0.69, GREY)}
     </group>
   )
 }
