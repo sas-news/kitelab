@@ -5,6 +5,7 @@ import {
   BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, Quaternion,
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
+import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { useDim } from '../graphics'
 import { Surface } from './Surface'
@@ -46,11 +47,11 @@ function createWheel([front, back]: readonly [string, string]): BufferGeometry {
 
 /** Stuck in the ground they turn to the wind by themselves. Take one along, and it is the wind of running that turns it. */
 function Pinwheels({ rig }: { rig: Rig }) {
-  return WHEELS.map(({ tall, colors }, i) => (
-    <Supply key={i} name={`wheel${i}`} single rig={rig} kind="wheel" home={HOMES[i]!}>
+  return PLACE_LIST.flatMap(({ id: place, x }) => WHEELS.map(({ tall, colors }, i) => (
+    <Supply key={`${place}${i}`} name={place === 'field' ? `wheel${i}` : `wheel${i}-${place}`} single rig={rig} kind="wheel" home={{ ...HOMES[i]!, x: HOMES[i]!.x + x }}>
       {(id) => <Pinwheel rig={rig} id={id} tall={tall} colors={colors} />}
     </Supply>
-  ))
+  )))
 }
 
 function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: number; colors: readonly [string, string] }) {

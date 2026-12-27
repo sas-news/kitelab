@@ -7,63 +7,21 @@ import { HOURS, PLAIN, sunOf, useLook } from '../graphics'
 import { createLand, createNoise, type Land, Outlook, REACH, readLand, spotsOf } from '../land'
 import { createLandmarks } from '../landmarks'
 import { detectFlatDevice } from '../platform/device'
+import { BACK, RADIUS, THICK, WALL } from '../town/plan'
 import { lensOnly } from '../platform/view'
+import { AIR, createUniforms, f, PLACE, type Uniforms } from '../shading'
+import { PLACES, placeAt } from '../places'
 import type { Rig } from '../rig'
 import { createStars, MOON, Sky } from '../sky'
+import { createTown } from '../town/build'
 
-const f = (v: number) => v.toFixed(1)
 /** From this height on, a lens may see over the rim. */
 const ABOVE = 7
-/** Nearest thing beyond the bowl, as seen by a kite's camera. */
-const CLOSEST = 40
-/** What everything out there has in common: how it is lit, and how the air lies before it. */
-const AIR = /* glsl */`
-  uniform sampler2D uNoise, uAir; uniform vec3 uSun, uSunlight, uSkylight, uHaze, uGlow; uniform float uTime, uNight, uThick; uniform vec2 uDrift;
-  vec3 hazeAt(vec3 d) {
-    #ifdef REAL
-      // The very air that stands behind it, low over the horizon; see Sky.
-      return textureLod(uAir, vec2(atan(d.x, -d.z) / 6.2831853 + 0.5, 0.12), 0.0).rgb;
-    #else
-      return mix(uHaze, uGlow, 0.55 * pow(max(0.0, dot(d, uSun)), 5.0));
-    #endif
-  }
-  float cloudAt(vec2 at) { return smoothstep(0.5, 0.66, texture2D(uNoise, (at - uDrift) / 7600.0).r); }
-  vec3 through(vec3 c, vec3 way, float far, float high, float edge) {
-    // Thin above, thick in the valleys; blue goes first.
-    float thick = uThick * mix(1.0, 1.35, smoothstep(150.0, -420.0, high));
-    vec3 left = exp(-far * thick / vec3(38000.0, 30000.0, 22000.0)) * (1.0 - edge);
-    return mix(hazeAt(way), c, left);
-  }`
-const PLACE = /* glsl */`
-  vec4 onScreen(vec3 world) {
-    #ifdef FAR
-      // Beyond the bowl there is nothing nearer than this, so depth has a range of its own, a hundred
-      // times finer: a hand's breadth on a house two kilometres away stays in front of the wall behind it.
-      vec4 p = projectionMatrix * viewMatrix * vec4(world, 1.0);
-      p.z = p.w * ${((60000 + CLOSEST) / (60000 - CLOSEST)).toFixed(8)} - ${(2 * 60000 * CLOSEST / (60000 - CLOSEST)).toFixed(6)};
-      return p;
-    #else
-      // Drawn within the reach of any lens: pulled in along the line of sight, so nothing looks different.
-      vec3 d = world - cameraPosition; float far = length(d);
-      if (far > 500.0) world = cameraPosition + d / far * (500.0 + 820.0 * (far - 500.0) / (far + 3500.0));
-      return projectionMatrix * viewMatrix * vec4(world, 1.0);
-    #endif
-  }`
 /** What is drawn first, before the near things and with a depth of its own; the sky goes before that. */
 const FIRST = -8, SKY = { first: -10, last: 5 }
-function createUniforms() {
-  return {
-    uNoise: { value: null as Texture | null }, uAir: { value: null as Texture | null }, uTurf: { value: null as Texture | null }, uColour: { value: null as Texture | null }, uRelief: { value: null as Texture | null },
-    uSun: { value: new Vector3(0, 1, 0) }, uSunlight: { value: new Vector3() }, uSkylight: { value: new Vector3() }, uHaze: { value: new Vector3() }, uGlow: { value: new Vector3() },
-    uTop: { value: new Vector3() }, uCloud: { value: new Vector3() }, uShade: { value: new Vector3() }, uShine: { value: new Vector3() },
-    uWind: { value: new Vector2() }, uTime: { value: 0 }, uNight: { value: 0 }, uThick: { value: 1 }, uDrift: { value: new Vector2() },
-  }
-}
-type Uniforms = ReturnType<typeof createUniforms>
-
-function landMaterial(uniforms: Uniforms, real: boolean, far: boolean): ShaderMaterial {
+function landMaterial(uniforms: Uniforms, real: boolean, far: boolean, walled = false): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms, defines: { ...(real && { REAL: '' }), ...(far && { FAR: '' }) },
+    uniforms, defines: { ...(real && { REAL: '' }), ...(far && { FAR: '' }), ...(walled && { WALLED: '' }) },
     vertexShader: /* glsl */`
       varying vec3 vAt, vWorld;
       ${PLACE}
@@ -81,6 +39,13 @@ function landMaterial(uniforms: Uniforms, real: boolean, far: boolean): ShaderMa
         n = normalize(n);
         float water = smoothstep(0.45, 0.6, relief.b), far = distance(vWorld, cameraPosition), sun = 1.0 - 0.5 * cloudAt(vAt.xz);
         vec3 way = (vWorld - cameraPosition) / far;
+        #ifdef WALLED
+          // The shade of the wall: how high the light passes over it on its way here.
+          vec2 s = normalize(uSun.xz); float rise = uSun.y / length(uSun.xz), b = dot(vAt.xz, s), k = b * b - dot(vAt.xz, vAt.xz) + ${f((RADIUS + THICK) ** 2)}, t = -b - sqrt(max(k, 0.0));
+          if (k > 0.0 && t > 0.0) sun *= smoothstep(${f(WALL - 3)}, ${f(WALL + 3)}, vAt.y + t * rise);
+          t = (${f(BACK)} - vAt.z) / s.y;
+          if (t > 0.0) sun *= smoothstep(${f(WALL - 3)}, ${f(WALL + 3)}, vAt.y + t * rise);
+        #endif
         // Grain where the picture has none left.
         vec4 g1 = texture2D(uNoise, vAt.xz / 210.0), g2 = texture2D(uNoise, vAt.zx / 37.0), g3 = texture2D(uNoise, vAt.xz / 9.0);
         float near = 1.0 - smoothstep(120.0, 2600.0, far), close = 1.0 - smoothstep(30.0, 260.0, far);
@@ -278,7 +243,7 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
   const strong = detectFlatDevice() === 'desktop' && !gl.xr.isPresenting
   // Chosen once: another one is not worth loading halfway through.
   const picture = useMemo(() => (strong ? 'land-colour.jpg' : 'land-colour-small.jpg'), [])
-  const [colour, relief] = useLoader(TextureLoader, [`${baseUrl}${picture}`, `${baseUrl}land-relief.jpg`]) as [Texture, Texture]
+  const [colour, relief, townColour, townRelief] = useLoader(TextureLoader, [`${baseUrl}${picture}`, `${baseUrl}land-relief.jpg`, `${baseUrl}town-land.jpg`, `${baseUrl}town-relief.jpg`]) as [Texture, Texture, Texture, Texture]
   const land = useMemo<Land>(() => readLand(scene), [scene])
   const made = useMemo(() => {
     const uniforms = createUniforms(), lawn = turfMaterial(uniforms, real), ground = landMaterial(uniforms, real, false), foliage = thingMaterial(uniforms, real, true, false)
@@ -298,11 +263,15 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     const noise = createNoise(), deep = real ? new Sky(noise, strong) : null, sky = real ? null : new Mesh(new SphereGeometry(950, 32, 20), skyMaterial(uniforms))
     if (sky) sky.frustumCulled = false
     const stars = deep?.stars ?? plainStars(uniforms)
-    return { uniforms, stars, back: (deep?.mesh ?? sky)!, eye: new Vector3(), ground, lawn, materials: [ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
+    // The same light and air over the other place, with pictures of its own.
+    const other = { ...uniforms, uColour: { value: null as Texture | null }, uRelief: { value: null as Texture | null } }, plain = { land: landMaterial(other, real, true, true), near: landMaterial(other, real, false, true) }
+    const town = createTown(uniforms, real, { ...plain, things, woodland, foliage })
+    town.group.position.x = PLACES.town.x
+    return { other, town, uniforms, stars, back: (deep?.mesh ?? sky)!, eye: new Vector3(), show: (() => {}) as (lens: PerspectiveCamera | null) => void, ground, lawn, materials: [plain.land, plain.near, ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
   }, [land, real])
   useEffect(() => () => {
     for (const m of made.materials) m.dispose()
-    made.deep?.dispose(); made.noise.dispose(); made.marks.dispose()
+    made.deep?.dispose(); made.noise.dispose(); made.marks.dispose(); made.town.dispose()
     for (const { geometry } of [...made.bowl, ...made.lots.map((l) => l.mesh), made.divide]) geometry.dispose()
     made.divide.material.dispose()
     if (made.sky) { made.sky.geometry.dispose(); made.sky.material.dispose(); made.stars.geometry.dispose(); made.stars.material.dispose() }
@@ -314,7 +283,10 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     const u = made.uniforms
     colour.colorSpace = SRGBColorSpace
     relief.colorSpace = NoColorSpace
-    for (const t of [colour, relief]) { t.anisotropy = strong ? 8 : 4; t.needsUpdate = true }
+    townColour.colorSpace = SRGBColorSpace
+    townRelief.colorSpace = NoColorSpace
+    made.other.uColour.value = townColour; made.other.uRelief.value = townRelief
+    for (const t of [colour, relief, townColour, townRelief]) { t.anisotropy = strong ? 8 : 4; t.needsUpdate = true }
     u.uColour.value = colour; u.uRelief.value = relief; u.uNoise.value = made.noise
     if (made.deep && turf) {
       u.uAir.value = made.deep.air.texture; u.uTurf.value = turf
@@ -335,31 +307,40 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
       u.uNight.value = hour.night ? 1 : 0
       made.stars.visible = hour.night
     }
-  }, [colour, gl, hour, made, onReady, plain, relief, strong, turf])
+    const { x, y, z } = u.uSun.value
+    made.town.light([x, y, z])
+  }, [colour, gl, hour, made, onReady, plain, relief, strong, townColour, townRelief, turf])
 
   // Before each picture through a lens: put up what that lens can see. Afterwards nobody else is troubled with it.
   useEffect(() => {
-    const eye = new Vector3(), way = new Vector3(), own = made.eye, { bowl, lots, divide, marks, outlook, uniforms } = made
+    const eye = new Vector3(), way = new Vector3(), local = new Vector3(), own = made.eye, { bowl, lots, divide, marks, outlook, uniforms } = made
     const show = (lens: PerspectiveCamera | null) => {
       if (lens) { eye.setFromMatrixPosition(lens.matrixWorld); way.set(0, 0, -1).transformDirection(lens.matrixWorld) }
-      const over = lens !== null && eye.y > ABOVE
+      const at = lens ? eye : own, here = rig.root ? rig.root.worldToLocal(local.copy(at)) : at, away = placeAt(here.x).id === 'town'
+      const over = lens !== null && eye.y > ABOVE, field = over && !away
       // Looking steeply down or up, a picture takes in every direction.
       const level = Math.hypot(way.x, way.z), half = lens && level > 0.66 ? Math.atan(Math.tan(lens.fov * Math.PI / 360) * Math.hypot(1, lens.aspect)) / level : Math.PI, bearing = Math.atan2(way.x, -way.z)
-      if (over) { outlook.move(eye); marks.move(uniforms.uTime.value) }
-      for (const { mesh, id } of lots) mesh.visible = over && outlook.shows(id, bearing, half)
-      for (const mesh of marks.loose) mesh.visible = over
-      for (const mesh of marks.inner) mesh.visible = over
-      for (const mesh of bowl) mesh.material = lens ? made.ground : made.lawn
+      if (field) { outlook.move(eye); marks.move(uniforms.uTime.value) }
+      for (const { mesh, id } of lots) mesh.visible = field && outlook.shows(id, bearing, half)
+      for (const mesh of marks.loose) mesh.visible = field
+      for (const mesh of marks.inner) mesh.visible = field
+      for (const mesh of bowl) { mesh.material = lens ? made.ground : made.lawn; mesh.visible = !away }
       divide.visible = over
-      marks.approach(lens ? eye : own)
+      marks.approach(at)
+      if (away) for (const mesh of marks.near) mesh.visible = false
+      made.town.group.visible = away
+      made.town.show(away ? lens : null)
+      // The sky is round whoever looks, wherever that is.
+      made.back.position.copy(here); made.stars.position.copy(here)
       // With nothing far to go before it, the sky comes last, and only where nothing hides it.
       made.back.renderOrder = over ? SKY.first : SKY.last
       made.stars.renderOrder = made.back.renderOrder + 1
     }
+    made.show = show
     show(null)
     lensOnly.add(show)
     return () => { lensOnly.delete(show) }
-  }, [made])
+  }, [made, rig])
 
   const air = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
   useFrame(({ camera }, delta) => {
@@ -369,20 +350,19 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     u.uDrift.value.x -= Math.sin(rig.wind.heading) * pace * delta
     u.uDrift.value.y -= Math.cos(rig.wind.heading) * pace * delta
     camera.getWorldPosition(made.eye)
-    made.marks.approach(made.eye)
-    made.back.position.copy(made.eye)
-    rig.root?.worldToLocal(made.back.position)
-    made.stars.position.copy(made.back.position)
+    made.show(null)
+    // Nobody in either place: nothing moves there.
+    if (made.town.group.visible || [...rig.flights, ...rig.peers.values()].some((f) => placeAt(f.tip.x).id === 'town')) made.town.move(u.uTime.value, rig.wind, rig.session.sim.time, delta)
     if (made.deep) {
       made.deep.update(gl, u.uDrift.value, delta)
-      const { x, z } = rig.wind.sample(0, 8, 0, rig.session.sim.time, air), ease = 1 - Math.exp(-delta * 1.2)
+      const { x, z } = rig.wind.sample(rig.place.x, 8, 0, rig.session.sim.time, air), ease = 1 - Math.exp(-delta * 1.2)
       u.uWind.value.x += (x - u.uWind.value.x) * ease; u.uWind.value.y += (z - u.uWind.value.y) * ease
     }
   })
   return (
     <group>
       <primitive object={made.back} /><primitive object={made.stars} />
-      {[...made.bowl, ...made.marks.near, ...made.marks.inner, ...made.lots.map((l) => l.mesh), ...made.marks.loose, made.divide].map((o, i) => <primitive key={i} object={o} />)}
+      {[...made.bowl, ...made.marks.near, ...made.marks.inner, ...made.lots.map((l) => l.mesh), ...made.marks.loose, made.divide, made.town.group].map((o, i) => <primitive key={i} object={o} />)}
     </group>
   )
 }

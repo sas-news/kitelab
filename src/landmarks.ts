@@ -30,7 +30,7 @@ class Shape {
     return g
   }
 }
-const box = (x: number, y: number, z: number) => new BoxGeometry(x, y, z)
+export const box = (x: number, y: number, z: number) => new BoxGeometry(x, y, z)
 /** Boxes of one width on top of each other, from `y` up: height, colour, glow. */
 const stack = (s: Shape, w: number, d: number, x: number, y: number, z: number, parts: [number, string, number?][]) => {
   for (const [h, color, glow] of parts) { s.add(box(w, h, d), color, [x, y + h / 2, z], [0, 0, 0], [1, 1, 1], glow ?? 0); y += h }
@@ -92,7 +92,7 @@ function lump(r: number, fine: number, at: [number, number, number], low: Color,
 /** How a tree is made: with leaves, from some way off, or as one of a wood a kilometre away. */
 type Make = 'leaves' | 'crown' | 'lumps'
 /** A crown of several uneven masses, lighter toward the top. One metre tall. */
-function broadleaf(make: Make): BufferGeometry {
+export function broadleaf(make: Make): BufferGeometry {
   const s = new Shape(), next = random(9), low = new Color('#35592f'), high = new Color('#7ba052')
   if (make !== 'leaves') {
     const dark = new Color('#456b38'), light = new Color('#84ab58'), fine = make === 'crown' ? 1 : 0
@@ -111,7 +111,7 @@ function broadleaf(make: Make): BufferGeometry {
     return 0.062 + 0.02 * next()
   }, 21))
 }
-function fir(make: Make): BufferGeometry {
+export function fir(make: Make): BufferGeometry {
   if (make !== 'leaves') {
     const near = make === 'crown', s = new Shape().add(new CylinderGeometry(0.02, 0.028, 0.24, 5, 1, true), '#54402f', [0, 0.1, 0]), tiers = near ? 5 : 3
     for (let i = 0; i < tiers; i += 1) {
@@ -150,9 +150,9 @@ function gable(w: number, d: number, tall: number, eaves = 0.8): BufferGeometry 
   return g
 }
 /** In metres, the front toward z: a house with a wing and a chimney; a barn with its silo; a cabin of logs. */
-const farmhouse = (roof: string) => new Shape().add(box(12, 6, 8), '#ffffff', [0, 2, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(12, 8, 4), roof, [0, 5, 0])
+export const farmhouse = (roof: string) => new Shape().add(box(12, 6, 8), '#ffffff', [0, 2, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(12, 8, 4), roof, [0, 5, 0])
   .add(box(6, 4.4, 6), '#f4efe4', [-6.5, 1.2, 4.5], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(6, 6, 2.6), roof, [-6.5, 3.4, 4.5], [0, Math.PI / 2, 0]).add(box(1.1, 3.4, 1.1), '#94604c', [3.4, 8.2, -1.2]).build()
-const barn = () => new Shape().add(box(18, 7, 11), '#a5402f', [0, 2.5, 0]).add(gable(18, 11, 5.5), '#6c6f73', [0, 6, 0]).add(box(0.8, 4.6, 5), '#efe7d8', [9.1, 1.8, 0]).add(new CylinderGeometry(2.6, 2.6, 13, 12), '#c9cdd0', [-12.5, 6, -2]).add(new SphereGeometry(2.6, 12, 6, 0, 6.3, 0, 1.6), '#aab0b5', [-12.5, 12.5, -2]).build()
+export const barn = () => new Shape().add(box(18, 7, 11), '#a5402f', [0, 2.5, 0]).add(gable(18, 11, 5.5), '#6c6f73', [0, 6, 0]).add(box(0.8, 4.6, 5), '#efe7d8', [9.1, 1.8, 0]).add(new CylinderGeometry(2.6, 2.6, 13, 12), '#c9cdd0', [-12.5, 6, -2]).add(new SphereGeometry(2.6, 12, 6, 0, 6.3, 0, 1.6), '#aab0b5', [-12.5, 12.5, -2]).build()
 const cabin = () => new Shape().add(box(8, 4.4, 7), '#8a6242', [0, 1.6, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(8, 7, 4.6, 1.2), '#3f4a45', [0, 3.8, 0]).add(box(9.5, 0.4, 3), '#a98560', [0, 0.2, 5]).build()
 
 /** White walls in five storeys under curved grey roofs, on a stone base. */
@@ -173,14 +173,14 @@ function castle(): BufferGeometry {
   s.add(box(22, 9, 14), '#f4f1e8', [-34, 4, 8]).add(frustum(28, 14, 5), '#4a545e', [-34, 10.5, 8], [0, 0, 0], [1, 1, 0.75])
   return s.build()
 }
-const lighthouse = () => new Shape().add(new CylinderGeometry(3.2, 5, 30, 14), '#fbfaf5', [0, 13, 0]).add(new CylinderGeometry(4, 4, 1.2, 14), '#d8dde0', [0, 28.5, 0]).add(new CylinderGeometry(2.4, 2.4, 4.5, 10), '#fff2b8', [0, 31, 0], [0, 0, 0], [1, 1, 1], 1).add(new ConeGeometry(3.2, 3, 12), '#c8442f', [0, 34.6, 0]).add(box(14, 5, 8), '#f5f1e6', [10, 1.5, 0]).build()
+export const lighthouse = () => new Shape().add(new CylinderGeometry(3.2, 5, 30, 14), '#fbfaf5', [0, 13, 0]).add(new CylinderGeometry(4, 4, 1.2, 14), '#d8dde0', [0, 28.5, 0]).add(new CylinderGeometry(2.4, 2.4, 4.5, 10), '#fff2b8', [0, 31, 0], [0, 0, 0], [1, 1, 1], 1).add(new ConeGeometry(3.2, 3, 12), '#c8442f', [0, 34.6, 0]).add(box(14, 5, 8), '#f5f1e6', [10, 1.5, 0]).build()
 const mast = () => new Shape().add(new CylinderGeometry(1.3, 2.4, 84, 10), '#eef1f3', [0, 40, 0]).add(box(4, 4, 10), '#e6eaec', [0, 83, -1.5]).build()
 const blades = () => [0, 1, 2].reduce((s, i) => s.add(new CylinderGeometry(0.35, 1.7, 36, 5).translate(0, 19, 0), '#f7f9fa', [0, 0, 0], [0, 0, i * Math.PI * 2 / 3], [1, 1, 0.35]), new Shape().add(new SphereGeometry(2, 10, 8), '#e6eaec')).build()
-const ship = () => new Shape().add(new CylinderGeometry(7, 5, 58, 6).rotateX(Math.PI / 2), '#f4f6f7', [0, 0.5, 0], [0, 0, 0], [1, 0.75, 1]).add(box(9, 3, 32), '#ffffff', [0, 5, 4]).add(box(9, 1.3, 32), '#3b5468', [0, 7.15, 4], [0, 0, 0], [1, 1, 1], 1).add(box(9, 1.7, 32), '#ffffff', [0, 8.65, 4]).add(box(7, 4, 14), '#ffffff', [0, 11, 8]).add(new CylinderGeometry(1.6, 1.8, 6, 8), '#d2502f', [0, 15, 11])
+export const ship = () => new Shape().add(new CylinderGeometry(7, 5, 58, 6).rotateX(Math.PI / 2), '#f4f6f7', [0, 0.5, 0], [0, 0, 0], [1, 0.75, 1]).add(box(9, 3, 32), '#ffffff', [0, 5, 4]).add(box(9, 1.3, 32), '#3b5468', [0, 7.15, 4], [0, 0, 0], [1, 1, 1], 1).add(box(9, 1.7, 32), '#ffffff', [0, 8.65, 4]).add(box(7, 4, 14), '#ffffff', [0, 11, 8]).add(new CylinderGeometry(1.6, 1.8, 6, 8), '#d2502f', [0, 15, 11])
   // Its wake, opening behind it.
   .add(new CylinderGeometry(1, 13, 170, 3, 1).rotateX(-Math.PI / 2), '#e8f3f5', [0, 0.35, 112], [0, 0, 0], [1, 0.01, 1]).build()
-const sail = () => new Shape().add(new CylinderGeometry(2.6, 1.6, 15, 6).rotateX(Math.PI / 2), '#ffffff', [0, 0.6, 0], [0, 0, 0], [1, 0.8, 1]).add(new ConeGeometry(6, 24, 3), '#fbfbf7', [0, 14, 1], [0, 0.5, 0], [0.16, 1, 1]).build()
-function balloon(a: string, b: string): BufferGeometry {
+export const sail = () => new Shape().add(new CylinderGeometry(2.6, 1.6, 15, 6).rotateX(Math.PI / 2), '#ffffff', [0, 0.6, 0], [0, 0, 0], [1, 0.8, 1]).add(new ConeGeometry(6, 24, 3), '#fbfbf7', [0, 14, 1], [0, 0.5, 0], [0.16, 1, 1]).build()
+export function balloon(a: string, b: string): BufferGeometry {
   const s = new Shape(), profile = [[0.9, -11], [3.6, -8.2], [7.4, -3.4], [9.2, 1], [8.8, 5], [6.2, 8.4], [2.8, 10], [0, 10.4]].map(([x, y]) => new Vector2(x, y))
   for (let i = 0; i < 12; i += 1) s.add(new LatheGeometry(profile, 2, i * Math.PI / 6, Math.PI / 6), i % 2 ? a : b, [0, 0, 0], [0, 0, 0], [1, 1, 1], 0.35)
   return s.add(box(2.2, 1.8, 2.2), '#7a5434', [0, -15.5, 0]).build()
@@ -192,8 +192,8 @@ function pagoda(): BufferGeometry {
   return s.add(new CylinderGeometry(0.25, 0.5, 11, 6), '#c8a04a', [0, 38, 0]).build()
 }
 const torii = () => new Shape().add(new CylinderGeometry(1, 1.25, 20, 10), '#d5402b', [-8, 9, 0], [0, 0, -0.04]).add(new CylinderGeometry(1, 1.25, 20, 10), '#d5402b', [8, 9, 0], [0, 0, 0.04]).add(box(21, 1.3, 1.4), '#d5402b', [0, 14.4, 0]).add(box(27, 1.7, 2.4), '#d5402b', [0, 19, 0]).add(box(29, 0.8, 3.2), '#33383b', [0, 20.3, 0]).add(box(1.3, 3.4, 1.2), '#d5402b', [0, 16.7, 0]).build()
-const mill = () => new Shape().add(new CylinderGeometry(3.4, 5.4, 15, 8), '#f1ead9', [0, 6.5, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(new CylinderGeometry(0.4, 4.2, 4.2, 8), '#7c4a34', [0, 16, 0]).add(new CylinderGeometry(6.4, 6.4, 0.6, 8), '#7a5c40', [0, 5, 0]).build()
-const vanes = () => [0, 1, 2, 3].reduce((s, i) => s.add(box(0.5, 12, 0.4).translate(0, 6, 0), '#6d4c34', [0, 0, 0], [0, 0, i * Math.PI / 2]).add(box(2.4, 9, 0.2).translate(1.5, 7, 0), '#fbf6ea', [0, 0, 0], [0, 0, i * Math.PI / 2]), new Shape()).build()
+export const mill = () => new Shape().add(new CylinderGeometry(3.4, 5.4, 15, 8), '#f1ead9', [0, 6.5, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(new CylinderGeometry(0.4, 4.2, 4.2, 8), '#7c4a34', [0, 16, 0]).add(new CylinderGeometry(6.4, 6.4, 0.6, 8), '#7a5c40', [0, 5, 0]).build()
+export const vanes = () => [0, 1, 2, 3].reduce((s, i) => s.add(box(0.5, 12, 0.4).translate(0, 6, 0), '#6d4c34', [0, 0, 0], [0, 0, i * Math.PI / 2]).add(box(2.4, 9, 0.2).translate(1.5, 7, 0), '#fbf6ea', [0, 0, 0], [0, 0, i * Math.PI / 2]), new Shape()).build()
 /** Its red band is a part of the hull, not laid over it. */
 function airship(): BufferGeometry {
   const s = new Shape()

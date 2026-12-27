@@ -13,6 +13,7 @@ import { MOUNT_LABELS } from '../kites'
 import { detectFlatDevice } from '../platform/device'
 import { developPhoto, keepPhoto } from '../platform/photo'
 import { forEyesOnly, renderView } from '../platform/view'
+import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
 import { BoardButton, BoardRow } from './SignBoard'
@@ -314,7 +315,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const whose = title(shown), film = inHand.apart ? apart : live
   return (
     <>
-      <group ref={station} position={STATION} rotation={[0, -1.32, 0]} scale={0.86}>
+      <group ref={station} position={[STATION.x + rig.place.x, STATION.y, STATION.z]} rotation={[0, -1.32, 0]} scale={0.86}>
         {[-0.8, 0.8].map((x) => (
           <mesh key={x} position={[x, 0.95, -0.08]}><cylinderGeometry args={[0.03, 0.035, 1.9, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
         ))}
@@ -351,10 +352,10 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
           </group>
         </group>
       </group>
-      <Supply name="camera" rig={rig} kind="camera" home={HOME} rest={REST} onTap={tap} onHold={hold}>{(id) => (
+      {PLACE_LIST.map(({ id: place, x }) => <Supply key={place} name={place === 'field' ? 'camera' : `camera-${place}`} rig={rig} kind="camera" home={{ ...HOME, x: HOME.x + x }} rest={REST} onTap={tap} onHold={hold}>{(id) => (
         <Transmitter rig={rig} id={id} senders={senders} texture={film.texture} on={inHand.on} name={count > 1 ? title(inHand) : ''} />
-      )}</Supply>
-      <Table />
+      )}</Supply>)}
+      {PLACE_LIST.map(({ id, x }) => <group key={id} position={[x, 0, 0]}><Table /></group>)}
     </>
   )
 }

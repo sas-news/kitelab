@@ -11,6 +11,10 @@ import { lensOnly } from '../platform/view'
 import type { Rig } from '../rig'
 import { PLAIN, useDim, useLook } from '../graphics'
 import { EDGE } from '../land'
+import { PLACE_LIST, PLACES } from '../places'
+import { town } from '../town/build'
+import { MIDDLE } from '../town/plan'
+import { barriers } from '../town/shapes'
 import { Landscape } from './Landscape'
 import { RealScenery } from './RealScenery'
 import { Surface } from './Surface'
@@ -91,6 +95,9 @@ function createFlower(): BufferGeometry {
   return geometry
 }
 
+/** The ground goes down this far: while the world is loading, a frame can be long enough to fall right through a thin one. */
+const DEEP = 16
+
 const LOTS = 6
 function createProps(): InstancedMesh[] {
   const next = random(11)
@@ -116,7 +123,7 @@ export function Scenery({ rig }: { rig: Rig }) {
     <>
       {/* Neither is seen: without `includeInvisible` there would be nothing to stand on. */}
       <RigidBody type="fixed" colliders="cuboid" friction={0.8} includeInvisible>
-        <mesh position={[0, -0.55, 0]} visible={false}><boxGeometry args={[600, 1, 600]} /></mesh>
+        <mesh position={[0, -DEEP / 2 - 0.05, 0]} visible={false}><boxGeometry args={[600, DEEP, 600]} /></mesh>
       </RigidBody>
       {/* A quiet end to the field, so that nobody walks off it. */}
       <RigidBody type="fixed" colliders="cuboid" includeInvisible>
@@ -124,9 +131,10 @@ export function Scenery({ rig }: { rig: Rig }) {
           <mesh key={a} position={[Math.sin(a) * (EDGE + 1), 10, Math.cos(a) * (EDGE + 1)]} rotation={[0, a, 0]} visible={false}><boxGeometry args={[EDGE * 0.42, 24, 2]} /></mesh>
         ))}
       </RigidBody>
+      <TownGround />
       {/* The simple field stays until the photographs have arrived. */}
       {real ? <Suspense fallback={<SimpleScenery rig={rig} />}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
-      <Windsock rig={rig} />
+      {PLACE_LIST.map(({ id, x }) => <Windsock key={id} rig={rig} x={x} />)}
       <DustDevil rig={rig} />
     </>
   )
@@ -168,13 +176,27 @@ const Bare = ({ sky }: { sky: string }) => (
 
 const SOCK_PARTS = 5
 
-function Windsock({ rig }: { rig: Rig }) {
+/** What stands under and round those in the town. */
+function TownGround() {
+  const walls = useMemo(() => barriers(town().plan.blocks), [])
+  useEffect(() => () => walls.dispose(), [walls])
+  return (
+    <group position={[PLACES.town.x, 0, 0]}>
+      <RigidBody type="fixed" colliders="cuboid" friction={0.8} includeInvisible>
+        <mesh position={[0, -DEEP / 2 - 0.05, MIDDLE]} visible={false}><boxGeometry args={[560, DEEP, 560]} /></mesh>
+      </RigidBody>
+      <RigidBody type="fixed" colliders="trimesh" includeInvisible><mesh geometry={walls} visible={false} /></RigidBody>
+    </group>
+  )
+}
+
+function Windsock({ rig, x }: { rig: Rig; x: number }) {
   const joints = useRef<(Group | null)[]>([])
   const yaw = useRef<Group>(null)
   const air = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
   useFrame((_, delta) => {
     const time = rig.session.sim.time
-    rig.wind.sample(4, 4, -4, time, air)
+    rig.wind.sample(x + 4, 4, -4, time, air)
     const speed = Math.hypot(air.x, air.z)
     const ease = 1 - Math.exp(-delta * 4)
     if (yaw.current && speed > 0.3) {
@@ -199,7 +221,7 @@ function Windsock({ rig }: { rig: Rig }) {
     </group>
   )
   return (
-    <group position={[4, 0, -4]}>
+    <group position={[x + 4, 0, -4]}>
       <mesh position={[0, 2, 0]}>
         <cylinderGeometry args={[0.03, 0.04, 4, 8]} />
         <Surface color="#e8edf0" />

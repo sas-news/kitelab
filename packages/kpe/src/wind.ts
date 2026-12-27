@@ -84,7 +84,7 @@ function hash(ix: number, iy: number, seed: number): number {
 }
 
 /** Smooth 2D value noise in [-1, 1]. */
-function noise(x: number, y: number, seed: number): number {
+export function noise(x: number, y: number, seed: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   let fx = x - ix;

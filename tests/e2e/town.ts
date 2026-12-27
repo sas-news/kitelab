@@ -1,0 +1,32 @@
+/** Through the gate into the walled town: arriving, a flight from the square, and back. */
+import { check, launch, open, out, push } from './common'
+
+const browser = await launch()
+const context = await browser.newContext({ viewport: { width: 640, height: 360 } })
+const { page, errors } = await open(context)
+const get = <T>(code: string) => page.evaluate(`(() => { const r = window.kitelab, s = r.session; return ${code} })()`) as Promise<T>
+const until = (what: string, timeout = 15_000) => page.waitForFunction(`(() => { const r = window.kitelab, s = r.session; return ${what} })()`, undefined, { timeout }).then(() => true, () => false)
+const state = () => get('[r.place.id, r.eye.x, r.eye.y, r.tip.x, r.render.position.x, s.phase].join()')
+const standing = 'r.eye.y > 0.9 && r.eye.y < 2.4'
+
+check('one starts in the field, on the ground', await until(`r.place.id === 'field' && ${standing}`), await state())
+await push(page, 'kitelab-portal-town')
+check('the gate leads into the town, onto its ground', await until(`r.place.id === 'town' && r.eye.x > 2500 && ${standing}`), await state())
+check('a reel and a kite are set out there', await until('Math.abs(r.tip.x - 2600) < 5 && Math.abs(r.render.position.x - 2600) < 30 && s.phase === "ready"'), await state())
+check('with line enough', await get('s.sim.line.maxLength >= 220'))
+await page.screenshot({ path: `${out}/town-1-square.png` }).catch(() => undefined)
+
+for (let i = 0; i < 5 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(150) }
+await push(page, 'kitelab-kap-mount')
+await page.waitForTimeout(300)
+await get('(s.take(), s.launch(), 0)')
+check('a kite goes up from the square', await until('s.phase === "flying" && r.render.position.y > 10', 60_000), await state())
+check('and the camera on its line sees the town', await until('r.kap.out && r.kap.position.y > 8', 60_000), await state())
+await page.waitForTimeout(1500)
+await page.screenshot({ path: `${out}/town-2-flight.png` }).catch(() => undefined)
+
+await push(page, 'kitelab-portal-field')
+check('the other gate leads back', await until(`r.place.id === 'field' && Math.abs(r.eye.x) < 50 && ${standing}`), await state())
+check('where a kite is waiting again', await until('Math.abs(r.tip.x) < 5 && Math.abs(r.render.position.x) < 60'), await state())
+check('no errors', errors.length === 0, errors.slice(0, 5))
+await browser.close()

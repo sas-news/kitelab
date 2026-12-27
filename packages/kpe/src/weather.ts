@@ -1,4 +1,5 @@
-import type { Vec3, WindField } from './types.js';
+import { eddies, type Rampart, type WallFlow } from './rampart.js';
+import type { Contact, Vec3, WindField } from './types.js';
 import { GustyWind, type WindConfig } from './wind.js';
 
 /** What the sky throws at the flyer on top of ordinary gusts. All values may be changed mid-flight. */
@@ -34,6 +35,9 @@ export class Weather implements WindField {
   readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
   /** Seconds added to every time asked for, so that players sharing a clock share the wind. */
   clock = 0;
+  /** A walled town somewhere in the field, and how high its roofs are; elsewhere it makes no difference. */
+  rampart: Rampart | null = null;
+  roofs: ((x: number, z: number) => number) | null = null;
 
   constructor(overrides: Partial<WeatherConfig> = {}) {
     this.base = new GustyWind();
@@ -47,19 +51,21 @@ export class Weather implements WindField {
   sample(x: number, y: number, z: number, at: number, out: Vec3): Vec3 {
     const c = this.config;
     const time = at + this.clock;
-    this.base.sample(x, y, z, time, out);
+    // A shift swings the whole field round together.
+    const turn = c.shift > 0 ? this.turn(time) : 0;
+    const wall = this.rampart?.flow(x, y, z, c.heading + turn, time, flow);
+    this.base.sample(x, wall ? wall.at : y, z, time, out);
     const down = -(x * Math.sin(c.heading) + z * Math.cos(c.heading));
     const local = time - down / 7;
     const calm = c.calm * pulse(local, c.period, CALM + c.seed, c.period * 0.25, c.period * 0.5, 2.2);
     const squall = c.squall * pulse(local, c.period * 1.15, SQUALL + c.seed, 3, 8, 0.9);
     const scale = (1 - calm) * (1 + squall);
-    // A shift swings the whole field round together.
-    const turn = c.shift > 0 ? this.turn(time) : 0;
     const cos = Math.cos(turn), sin = Math.sin(turn);
     const ax = out.x * scale, az = out.z * scale;
     out.x = ax * cos + az * sin;
     out.z = -ax * sin + az * cos;
     out.y *= scale;
+    if (wall && wall.much > 0) this.addWall(x, y, z, c.heading + turn, time, wall, out);
     if (c.thermal > 0) {
       // Columns some 30 m wide drifting by: strong lift with weaker, wider sink between.
       const s = (down - 3 * time) / 30, k = (x * Math.cos(c.heading) - z * Math.sin(c.heading)) / 26;
@@ -68,6 +74,28 @@ export class Weather implements WindField {
     }
     if (c.whirl > 0) this.addWhirl(x, y, z, time, out);
     return out;
+  }
+
+  solid(x: number, y: number, z: number, out: Contact): boolean {
+    if (this.rampart?.solid(x, y, z, out)) return true;
+    const roof = this.roofs?.(x, z) ?? 0;
+    if (y >= roof) return false;
+    out.depth = roof - y; out.nx = 0; out.ny = 1; out.nz = 0;
+    return true;
+  }
+
+  /** The wind as the wall has it: turned over, sped up or lifted, and stirred. */
+  private addWall(x: number, y: number, z: number, heading: number, time: number, wall: WallFlow, out: Vec3): void {
+    const ex = -Math.sin(heading), ez = -Math.cos(heading), along = out.x * ex + out.z * ez, free = Math.abs(along);
+    // What blows across is not turned over, but there is less of it down there.
+    const left = 1 - 0.45 * wall.much * Math.min(1, Math.max(0, wall.at - y) / 15), more = along * wall.along;
+    out.x = (out.x - along * ex) * left + more * ex;
+    out.z = (out.z - along * ez) * left + more * ez;
+    out.y = out.y * left + free * wall.up;
+    if (wall.rough <= 0) return;
+    eddies(x, y, z, heading, time, this.config.seed, stir);
+    const amount = 1.5 * wall.rough * free, low = Math.min(1, 0.35 + y / 8);
+    out.x += amount * stir.x * low; out.z += amount * stir.z * low; out.y += amount * stir.y * Math.min(1, y / 6);
   }
 
   /** The event dominating the air at a place, if any. For signs and sounds, not for physics. */
@@ -126,7 +154,8 @@ export class Weather implements WindField {
   }
 }
 
-const scratch: Vec3 = { x: 0, y: 0, z: 0 };
+const scratch: Vec3 = { x: 0, y: 0, z: 0 }, stir: Vec3 = { x: 0, y: 0, z: 0 };
+const flow: WallFlow = { much: 0, along: 1, up: 0, at: 0, rough: 0 };
 
 function random(i: number, seed: number): number {
   let h = Math.imul(i + 1013, 0x1f123bb5) ^ Math.imul(seed, 0x5f356495);

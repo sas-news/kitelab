@@ -6,7 +6,12 @@ export interface WindField {
   /** Mean direction the air moves toward, radians about +y; 0 = toward -z. */
   readonly heading: number;
   sample(x: number, y: number, z: number, time: number, out: Vec3): Vec3;
+  /** Whether a point sticks in something that stands there, and the way out of it. The ground at 0 needs no mention. */
+  solid?(x: number, y: number, z: number, out: Contact): boolean;
 }
+
+/** How deep something is stuck, metres, and the direction out of it. */
+export interface Contact { depth: number; nx: number; ny: number; nz: number }
 
 /** A trapezoid of cloth. Each pair gives the value at its inner and outer edge. */
 export interface Wing {

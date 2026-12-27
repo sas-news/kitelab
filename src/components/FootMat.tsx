@@ -32,7 +32,7 @@ export function FootMat({ rig }: { rig: Rig }) {
     const { eye, look } = t
     rig.root.worldToLocal(camera.getWorldPosition(eye))
     camera.getWorldDirection(look)
-    const home = Math.hypot(eye.x - SPAWN[0], eye.z - SPAWN[2])
+    const home = Math.hypot(eye.x - rig.place.x - SPAWN[0], eye.z - SPAWN[2])
     rig.lost = home > FAR && !t.known
     if (offer) {
       const { position: p } = mat.current
@@ -57,6 +57,7 @@ export function FootMat({ rig }: { rig: Rig }) {
     t.known = true
     if (id === 'kitelab-home') {
       const p = new Vector3(...SPAWN)
+      p.x += rig.place.x
       rig.root?.localToWorld(p)
       teleport({ position: [p.x, p.y, p.z], yaw: 0 })
     } else {

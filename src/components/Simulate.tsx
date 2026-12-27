@@ -7,7 +7,8 @@ import { LineHaptics, pulse } from '../platform/haptics'
 import { other, type Side } from '../platform/hands'
 import { tieKnots, updateTangles } from '../tangles'
 import { nearestLine, touch } from '../together'
-import { activate, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
+import { placeAt } from '../places'
+import { activate, arrive, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
 
 const SIDES = ['left', 'right'] as const
 /** A standing reel or a kite this near has the player's attention, if it is nearer by a step than the one before. */
@@ -58,12 +59,13 @@ export function Simulate({ rig }: { rig: Rig }) {
     rig.inVR = gl.xr.isPresenting
     hands.update(gl, camera as PerspectiveCamera)
     if (rig.root) rig.root.worldToLocal(camera.getWorldPosition(rig.eye))
+    if (rig.root && placeAt(rig.eye.x) !== rig.place) arrive(rig, placeAt(rig.eye.x))
     attend(rig, rig.eye)
     rig.viewModel = rig.held && !rig.inVR && getViewpoint() === 'first-person'
     temp.heldFor = rig.held ? temp.heldFor + 1 : 0
     for (const flight of flights) {
       flight.lean = leanFor(flight, rig.inVR)
-      const { reel } = flight
+      const { reel } = flight, there = placeAt(flight.tip.x)
       if (!rig.inVR) flight.hand = 'right'
       else if (reel && flight.held && (flight !== rig.active || temp.heldFor > 2)) {
         // XRift does not say which hand has the reel, but it is the one the reel is in.
@@ -76,6 +78,8 @@ export function Simulate({ rig }: { rig: Rig }) {
         flight.tip.copy(rig.root.worldToLocal(reel.localToWorld(eyeOf(flight.lean, temp.tip))))
         reel.getWorldQuaternion(flight.turn).premultiply(rig.root.getWorldQuaternion(temp.q).invert())
       } else if (flight.hudPose) flight.turn.copy(flight.hudPose.quaternion)
+      // Through the gate, in hand or set out anew: no line is as long as that, so it starts afresh.
+      if (placeAt(flight.tip.x) !== there) { flight.session.moveHand(flight.tip); flight.session.reset() }
       if (flight.held || flight.carrying || flight.session.phase !== 'ready') flight.used = true
     }
     const { session } = rig, holding = hands[rig.hand]

@@ -6,6 +6,7 @@ import { Euler, type Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'thre
 import { COLORS, FIELD_RADIUS, FONT_PATH } from '../constants'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Peer } from '../net'
+import { placeAt } from '../places'
 import { activate, Flight, hasRoom, type Rig } from '../rig'
 import { canTake, gripOf, takeOver } from '../together'
 import { useLook } from '../graphics'
@@ -55,9 +56,9 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     const seen = rig.inVR ? null : flight.hudPose
     const { x, y, z } = seen?.position ?? next.position
     const turn = seen ? new Euler().setFromQuaternion(seen.quaternion) : next.rotation
-    const scale = Math.min(1, FIELD_RADIUS / Math.max(1, Math.hypot(x, z)))
+    const middle = placeAt(x).x, scale = Math.min(1, FIELD_RADIUS / Math.max(1, Math.hypot(x - middle, z)))
     setTransform({
-      position: { x: x * scale, y: MathUtils.clamp(y, 0.2, 6), z: z * scale }, rotation: { x: turn.x, y: turn.y, z: turn.z },
+      position: { x: middle + (x - middle) * scale, y: MathUtils.clamp(y, 0.2, 6), z: z * scale }, rotation: { x: turn.x, y: turn.y, z: turn.z },
     })
   }, [own, rig])
   // `enabled` only hides the prompt in the preview, so the rule is repeated here.

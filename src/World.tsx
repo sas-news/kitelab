@@ -13,6 +13,7 @@ import { KiteLine } from './components/KiteLine'
 import { LineGrab } from './components/LineGrab'
 import { OffHandGuide } from './components/OffHandGuide'
 import { Others } from './components/Others'
+import { Portals } from './components/Portals'
 import { Props } from './components/Props'
 import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
@@ -68,6 +69,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Suspense fallback={null}><FootMat rig={rig} /></Suspense>
       <OffHandGuide rig={rig} />
       <Others rig={rig} />
+      <Suspense fallback={null}><Portals rig={rig} /></Suspense>
+      {/* The boards are each player's own, and wherever they are. */}
+      <group position={[rig.place.x, 0, 0]}>
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}>
         <KiteWorkshop
@@ -75,6 +79,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
           onApply={apply} onAdd={add} onRemove={remove} onChoose={choose}
         />
       </Suspense>
+      </group>
     </group>
     </LookContext.Provider>
   )

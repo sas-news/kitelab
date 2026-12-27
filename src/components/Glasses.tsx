@@ -6,6 +6,7 @@ import {
 } from 'three'
 import { useLook } from '../graphics'
 import { forEyesOnly, renderView } from '../platform/view'
+import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { Surface } from './Surface'
 import { Supply } from './Tool'
@@ -97,7 +98,7 @@ export function Glasses({ rig }: { rig: Rig }) {
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <mesh ref={quad} position={[0, 0, -1]} material={state.material} renderOrder={990} frustumCulled={false}><planeGeometry args={[1, 1]} /></mesh>
       </group>
-      <Supply name="glasses" rig={rig} kind="glasses" home={HOME} rest={REST} onTap={next}>{(id) => (
+      {PLACE_LIST.map(({ id: place, x }) => <Supply key={place} name={place === 'field' ? 'glasses' : `glasses-${place}`} rig={rig} kind="glasses" home={{ ...HOME, x: HOME.x + x }} rest={REST} onTap={next}>{(id) => (
         <group ref={(node) => { if (node) bodies.set(id, node); else bodies.delete(id) }}>
           <group position={ABOVE}>
           {[-0.036, 0.036].map((x) => (
@@ -111,7 +112,7 @@ export function Glasses({ rig }: { rig: Rig }) {
           </group>
           <mesh><boxGeometry args={[0.26, 0.2, 0.26]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
         </group>
-      )}</Supply>
+      )}</Supply>)}
     </>
   )
 }

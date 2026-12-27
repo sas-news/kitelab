@@ -3,7 +3,7 @@ import type { Snag } from './tangle.js';
 import { loadForce, loadOut } from './train.js';
 import {
   DEFAULT_LINE,
-  type KiteConfig, type LineConfig, type Quat, type Vec3, type WindField,
+  type Contact, type KiteConfig, type LineConfig, type Quat, type Vec3, type WindField,
 } from './types.js';
 
 export const FIXED_DT = 1 / 120;
@@ -42,6 +42,10 @@ export interface RenderState {
   /** xyz triples: node 0 is the flyer's hand, the last node is the bridle. */
   nodes: Float32Array;
 }
+
+/** How fast what is stuck in a wall or a roof is eased out of it, m/s. */
+const EASE = 12;
+const contact: Contact = { depth: 0, nx: 0, ny: 1, nz: 0 };
 
 /**
  * Single-line kite: a rigid sail made of strips, towed by a chain of line
@@ -636,6 +640,12 @@ export class KiteSimulation {
       v[j] = keep * (p[j]! - q[j]!) / h;
       v[j + 1] = (p[j + 1]! - q[j + 1]!) / h;
       v[j + 2] = keep * (p[j + 2]! - q[j + 2]!) / h;
+      if (this.wind.solid?.(p[j]!, p[j + 1]!, p[j + 2]!, contact)) {
+        // Eased out rather than thrown out, and dragged along the edge it lies on.
+        const { nx, ny, nz } = contact, push = Math.min(contact.depth, EASE * h), into = Math.min(0, v[j]! * nx + v[j + 1]! * ny + v[j + 2]! * nz);
+        p[j] = p[j]! + nx * push; p[j + 1] = p[j + 1]! + ny * push; p[j + 2] = p[j + 2]! + nz * push;
+        v[j] = friction * (v[j]! - into * nx); v[j + 1] = friction * (v[j + 1]! - into * ny); v[j + 2] = friction * (v[j + 2]! - into * nz);
+      }
     }
 
     if (this.held) return;
@@ -653,38 +663,47 @@ export class KiteSimulation {
     p[end] = x.x + tow.x; p[end + 1] = x.y + tow.y; p[end + 2] = x.z + tow.z;
   }
 
-  /** Inelastic, frictional contact at the four corners of the frame. */
+  /** Inelastic, frictional contact at the corners of the frame, with the ground and whatever stands on it. */
   private collideKite(h: number): void {
-    const { position: x, velocity: v, omega, quaternion: q, kite: k } = this;
+    const { position: x } = this;
     this.grounded = false;
-    if (x.y > this.reach) return;
-    const w = 1 / (k.mass + k.addedMass);
+    const low = x.y <= this.reach;
+    if (!low && !this.wind.solid) return;
     for (const c of this.corners) {
-      const r = rotate(q, c, this.a);
+      const r = rotate(this.quaternion, c, this.a);
       const depth = 0.02 - (x.y + r.y);
-      if (depth < 0) continue;
-      this.grounded = true;
-      x.y += depth;
-      const vx = v.x + omega.y * r.z - omega.z * r.y;
-      const vy = v.y + omega.z * r.x - omega.x * r.z;
-      const vz = v.z + omega.x * r.y - omega.y * r.x;
-      const lever = r.x * r.x + r.y * r.y + r.z * r.z;
-      const jn = vy < 0 ? -vy / (w + lever / 0.075) : 0;
-      const slide = Math.hypot(vx, vz);
-      const jt = slide > 1e-6 ? Math.min(0.6 * jn + 0.3 * h * k.mass * GRAVITY, slide / (w + lever / 0.075)) / slide : 0;
-      const fx = -jt * vx, fz = -jt * vz;
-      v.x += w * fx; v.y += w * jn; v.z += w * fz;
-      const b = this.b;
-      b.x = r.y * fz - r.z * jn; b.y = r.z * fx - r.x * fz; b.z = r.x * jn - r.y * fx;
-      rotateInv(q, b, b);
-      b.x /= k.inertia.x; b.y /= k.inertia.y; b.z /= k.inertia.z;
-      rotate(q, b, b);
-      omega.x += b.x; omega.y += b.y; omega.z += b.z;
+      if (low && depth >= 0) { x.y += depth; this.strike(r, 0, 1, 0, h); }
+      if (!this.wind.solid?.(x.x + r.x, x.y + r.y, x.z + r.z, contact)) continue;
+      const { nx, ny, nz } = contact, push = Math.min(contact.depth, EASE * h);
+      x.x += nx * push; x.y += ny * push; x.z += nz * push;
+      this.strike(r, nx, ny, nz, h);
     }
     if (this.grounded) {
-      const damp = Math.exp(-3 * h);
+      const damp = Math.exp(-3 * h), { omega } = this;
       omega.x *= damp; omega.y *= damp; omega.z *= damp;
     }
+  }
+
+  /** The point `r` of the kite is stopped by a surface that faces `n`, and rubs along it. */
+  private strike(r: Vec3, nx: number, ny: number, nz: number, h: number): void {
+    const { velocity: v, omega, quaternion: q, kite: k } = this, w = 1 / (k.mass + k.addedMass);
+    this.grounded = true;
+    const vx = v.x + omega.y * r.z - omega.z * r.y;
+    const vy = v.y + omega.z * r.x - omega.x * r.z;
+    const vz = v.z + omega.x * r.y - omega.y * r.x;
+    const into = vx * nx + vy * ny + vz * nz, sx = vx - into * nx, sy = vy - into * ny, sz = vz - into * nz;
+    const lever = r.x * r.x + r.y * r.y + r.z * r.z;
+    const jn = into < 0 ? -into / (w + lever / 0.075) : 0;
+    const slide = Math.hypot(sx, sy, sz);
+    const jt = slide > 1e-6 ? Math.min(0.6 * jn + 0.3 * h * k.mass * GRAVITY * Math.max(0, ny), slide / (w + lever / 0.075)) / slide : 0;
+    const fx = jn * nx - jt * sx, fy = jn * ny - jt * sy, fz = jn * nz - jt * sz;
+    v.x += w * fx; v.y += w * fy; v.z += w * fz;
+    const b = this.b;
+    b.x = r.y * fz - r.z * fy; b.y = r.z * fx - r.x * fz; b.z = r.x * fy - r.y * fx;
+    rotateInv(q, b, b);
+    b.x /= k.inertia.x; b.y /= k.inertia.y; b.z /= k.inertia.z;
+    rotate(q, b, b);
+    omega.x += b.x; omega.y += b.y; omega.z += b.z;
   }
 
   private setAttitude(yaw: number, lean: number): void {

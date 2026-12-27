@@ -18,7 +18,8 @@ const PHASES: readonly FlightPhase[] = ['ready', 'carried', 'flying', 'fallen', 
 const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
 const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256
 const NODES = 25
-const MAX_AWAY = 600, MOST = 599
+/** Far enough for either place, see places.ts. */
+const MAX_AWAY = 4000, MOST = 3999
 const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY]
 
 export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0): number[] {

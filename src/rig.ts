@@ -4,6 +4,7 @@ import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
 import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
 import type { Land } from './land'
+import { type Place, PLACES, rampart, roofs } from './places'
 import type { Knot } from './tangles'
 import { Euler, type Object3D, Vector3, Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
@@ -106,11 +107,11 @@ export class Flight implements FlightView {
   /** Where its reel turns up first. */
   readonly place: ReelPlace
 
-  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null }, readonly slot: number, public design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }) {
+  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null; readonly place: Place }, readonly slot: number, public design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }) {
     this.tag = from?.tag ?? Math.floor(Math.random() * 1e6)
     this.gen = from?.gen ?? 0
     const { x, y, z } = HOMES[slot]!
-    this.home = { position: { x, y, z }, rotation: { x: 0, y: 0, z: 0 } }
+    this.home = { position: { x: x + parent.place.x, y, z }, rotation: { x: 0, y: 0, z: 0 } }
     this.place = place ?? this.home
     const { position: p, rotation: r } = this.place
     this.turn.setFromEuler(new Euler(r.x, r.y, r.z))
@@ -167,6 +168,8 @@ export interface Rig extends OfFlight {
   busy: boolean
   /** On a flat screen: where the hand is that has hold of the line. */
   lineHold: Vector3 | null
+  /** Where the player is. */
+  place: Place
   /** The land beyond the rim, once it has been loaded. */
   land: Land | null
   /** Somebody else's line in the player's hands: which, how far from its reel, and where the hand is. */
@@ -217,9 +220,11 @@ const SEED = 20261
 
 export function createRig(sky: SkyId, speed: number): Rig {
   const wind = new Weather({ speed, seed: SEED, ...SKIES[sky].weather })
+  wind.rampart = rampart
+  wind.roofs = roofs
   const state = {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
-    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, land: null, pulls: new Map<Side | 'flat', Pull>(),
+    viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
     inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
@@ -373,6 +378,17 @@ export function recall(rig: Rig, to: Vector3 | null = null): void {
   rig.recall = { count: rig.recall.count + 1, reel: to }
 }
 
+/** The player is somewhere else: what they have is set out for them there, but for what they have in their hands. */
+export function arrive(rig: Rig, place: Place): void {
+  rig.place = place
+  for (const f of rig.flights) {
+    f.home.position.x = HOMES[f.slot]!.x + place.x
+    f.session.sim.line.maxLength = Math.max(f.session.sim.line.maxLength, place.line)
+  }
+  recall(rig)
+  rig.refresh()
+}
+
 /** Ease the weather toward the chosen sky and strength, so nothing snaps in flight. */
 export function easeWeather(rig: Rig, delta: number): void {
   const { config } = rig.wind
@@ -381,7 +397,7 @@ export function easeWeather(rig: Rig, delta: number): void {
   const t = 1 - Math.exp(-delta / 1.5)
   for (const key of Object.keys(goal) as (keyof typeof goal)[]) config[key] += (goal[key] - config[key]) * t
   // Dust devils come by the flyer; with company, by the middle of the field, the same for all.
-  rig.wind.centre.x = rig.others > 0 ? 0 : rig.tip.x
+  rig.wind.centre.x = rig.others > 0 ? rig.place.x : rig.tip.x
   rig.wind.centre.z = rig.others > 0 ? 0 : rig.tip.z
 }
 

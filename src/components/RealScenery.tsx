@@ -167,6 +167,8 @@ export function RealScenery({ rig }: { rig: Rig }) {
     rig.wind.sample(eye.x, 1.5, eye.z, sim.time, air)
     const g = objects.grass.uniforms
     g.uTime.value = sim.time
+    // No grass between the cobbles.
+    objects.grass.mesh.visible = rig.place.id === 'field'
     g.uCentre.value.copy(eye)
     // Ease the direction and force so that blades swing rather than snap.
     g.uWind.value.lerp({ x: air.x, y: air.z } as Vector2, 1 - Math.exp(-delta * 3))

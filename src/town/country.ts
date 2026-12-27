@@ -1,0 +1,83 @@
+/**
+ * The country round the walled town, reckoned out from its middle: a plain with hedged fields and
+ * woods, falling gently to the sea in the north; behind the long wall it rises to the mountains.
+ * scripts/country.ts paints it, the world builds it, and both ask here how high it is.
+ */
+import { random, REACH } from '../land'
+import { RADIUS } from './plan'
+
+export const SEA_LEVEL = -34
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t
+export const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
+export function hash(i: number, j: number): number { let h = Math.imul(i | 0, 0x1f123bb5) ^ Math.imul(j | 0, 0x5f356495); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296 }
+export function noise(x: number, y: number): number {
+  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * u * (u * (u * 6 - 15) + 10), b = v * v * v * (v * (v * 6 - 15) + 10)
+  return mix(mix(hash(i, j), hash(i + 1, j), a), mix(hash(i, j + 1), hash(i + 1, j + 1), a), b) * 2 - 1
+}
+export function fbm(x: number, y: number, n: number): number { let s = 0, a = 0.5; for (let i = 0; i < n; i += 1) { s += a * noise(x, y); [x, y] = [1.6 * x + 1.2 * y + 17, -1.2 * x + 1.6 * y - 9]; a *= 0.5 } return s }
+
+/** How far north the land goes. */
+export const coast = (x: number) => 3900 + 700 * Math.sin(x / 2700 + 0.9) + 1900 * fbm(x / 2600, 7.7, 5) + 0.00004 * x * x
+const ISLES = [[-900, -6900, 700, 120], [1500, -8300, 1100, 190], [-3900, -8800, 900, 150], [4300, -7400, 800, 130], [300, -12500, 1900, 330]] as const
+/** The road from the gate to the harbour, and the river from the canal: x for a given z, north of the wall. */
+export const roadAt = (z: number) => 230 * Math.sin((z + 300) / 780) * smooth(-300, -1100, z) + 60 * noise(z / 400, 3) * smooth(-300, -900, z)
+export const riverAt = (z: number) => -158 - 210 * smooth(-205, -520, z) - 850 * smooth(-400, -2600, z) + 260 * Math.sin(z / 520) * smooth(-300, -1200, z) + 90 * noise(z / 260, 9)
+export const HARBOUR = { x: roadAt(-3300), z: -3350, r: 300 }
+export const VILLAGES = [HARBOUR, { x: 1500, z: -1500, r: 170 }, { x: -1900, z: -900, r: 190 }, { x: 900, z: 1900, r: 260 }, { x: -1500, z: 2300, r: 240 }] as const
+/** Trees taller than any house, all in one place. */
+export const GIANTS = { x: 820, z: -760, r: 230 } as const
+/** The knoll with the lone tree. */
+export const KNOLL = { x: -250, z: -620, r: 170, h: 24 } as const
+
+export function groundAt(x: number, z: number): number {
+  const r = Math.hypot(x, z), shore = z + coast(x), open = smooth(330, 1300, r), rear = smooth(400, 2600, z)
+  // Low swells on the plain, hills behind, and mountains a day's walk away.
+  let y = open * (13 * fbm(x / 900, z / 900, 4) + 9 * fbm(x / 330 + 7, z / 330, 3) + 4)
+  y += rear * (60 * (0.5 + fbm(x / 2300 + 3, z / 2300, 4))) + smooth(4200, 12500, z) * (1500 * clamp(0.42 + fbm(x / 4600, z / 4600, 6) * 1.25) + 260)
+  y += KNOLL.h * Math.exp(-(((x - KNOLL.x) ** 2 + (z - KNOLL.z) ** 2) / KNOLL.r ** 2))
+  if (z < 0) {
+    y -= 20 * smooth(2600, 300, shore)
+    const d = Math.abs(x - riverAt(z))
+    if (z < -205) y -= smooth(90, 8, d) * 4 * smooth(-205, -400, z)
+    y = mix(SEA_LEVEL - 24, y, smooth(-420, 130, shore))
+    for (const [ix, iz, ir, ih] of ISLES) { const k = 1.2 - Math.hypot(x - ix, z - iz) / ir + 0.5 * fbm(x / 400, z / 400, 4); if (k > 0) y = Math.max(y, mix(SEA_LEVEL - 20, SEA_LEVEL + ih, smooth(0, 1.4, k))) }
+  }
+  return y
+}
+export const wet = (x: number, z: number) => groundAt(x, z) < SEA_LEVEL || (z < -205 && Math.abs(x - riverAt(z)) < 9 && Math.hypot(x, z) > RADIUS + 12)
+/** Where woods stand, from 0 to 1. */
+export function woodAt(x: number, z: number): number {
+  const r = Math.hypot(x, z), g = GIANTS
+  // A clear view from the wall was worth more than timber.
+  const away = smooth(380, 620, r)
+  const wood = smooth(0.06, 0.2, fbm(x / 760 + 21, z / 760, 4)) * smooth(-4, 6, groundAt(x, z) - SEA_LEVEL - 6) * (1 - smooth(500, 800, groundAt(x, z)))
+  return away * Math.max(wood, smooth(1.1, 0.8, Math.hypot(x - g.x, z - g.z) / g.r)) * smooth(1.05, 1.6, Math.hypot(x - KNOLL.x, z - KNOLL.z) / KNOLL.r + 0.7 * fbm(x / 130, z / 130, 3))
+}
+export const villageAt = (x: number, z: number) => { let best = 0; for (const v of VILLAGES) best = Math.max(best, 1.2 - Math.hypot(x - v.x, z - v.z) / v.r + 0.3 * noise(x / 90, z / 90)); return best }
+
+export interface Stand { x: number; y: number; z: number; size: number; kind: number }
+/** Trees that can be told apart, farmhouses of the villages, and the giants. */
+export function growth(): { trees: Stand[]; giants: Stand[]; houses: Stand[] } {
+  const trees: Stand[] = [], giants: Stand[] = [], houses: Stand[] = [], next = random(104)
+  for (let i = 0; trees.length < 3400 && i < 60000; i += 1) {
+    const a = next() * Math.PI * 2, r = 420 + 2500 * next() ** 1.7, x = Math.sin(a) * r, z = -Math.cos(a) * r, size = 7 + 7 * next(), k = next(), wood = woodAt(x, z)
+    if (k > (wood > 0.5 ? 0.8 : 0.03) || wet(x, z) || Math.abs(x - roadAt(z)) < 9 || villageAt(x, z) > 0.35 || Math.hypot(x - GIANTS.x, z - GIANTS.z) < GIANTS.r) continue
+    trees.push({ x, y: groundAt(x, z), z, size, kind: next() < 0.35 ? 1 : 0 })
+  }
+  for (let i = 0; i < 2000 && giants.length < 95; i += 1) {
+    const a = next() * 6.283, r = GIANTS.r * Math.sqrt(next()), x = GIANTS.x + Math.sin(a) * r, z = GIANTS.z + Math.cos(a) * r
+    if (giants.some((g) => Math.hypot(g.x - x, g.z - z) < 24)) continue
+    giants.push({ x, y: groundAt(x, z), z, size: 62 + 24 * next(), kind: 1 })
+  }
+  for (const v of VILLAGES) for (let i = 0; i < 700; i += 1) {
+    const a = next() * 6.283, r = v.r * Math.sqrt(next()), x = v.x + Math.sin(a) * r, z = v.z + Math.cos(a) * r
+    if (wet(x, z) || groundAt(x, z) < SEA_LEVEL + 3 || (z < 0 && Math.abs(x - roadAt(z)) < 13) || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 21)) continue
+    houses.push({ x, y: groundAt(x, z), z, size: 0.85 + 0.35 * next(), kind: next() })
+  }
+  return { trees, giants, houses }
+}
+
+export const OUTER = { first: 300, round: 256, rings: 92, near: 24 } as const
+/** Rings that widen outward, from just beyond the wall to where nothing can be seen any more. */
+export const ringAt = (i: number) => OUTER.first * (REACH / OUTER.first) ** (i / OUTER.rings)
