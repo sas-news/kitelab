@@ -15,8 +15,8 @@ check('the sky is shared', await get(two, 'r.sky') === 'calm', await get(two, 'r
 const [a, b] = await Promise.all([one, two].map((p) => get<number>(p, '(s.sim.time + r.wind.clock) - (Date.now() / 1000 % 604800)')))
 check('and so is the clock of its wind', Math.abs(a! - b!) < 0.5, [a, b])
 
-for (const id of ['shape', 'shape', 'size', 'apply']) { await push(one.page, `kitelab-kite-${id}`); await one.page.waitForTimeout(150) }
-check('the workshop puts the new kite on the line', await get(one, 'r.kite === "rokkaku" && r.design.size === 1.2'), await get(one, 'r.design'))
+for (const id of ['shape', 'shape', 'color', 'apply']) { await push(one.page, `kitelab-kite-${id}`); await one.page.waitForTimeout(150) }
+check('the workshop puts the new kite on the line', await get(one, 'r.kite === "rokkaku" && r.design.color === 1'), await get(one, 'r.design'))
 await push(one.page, 'kitelab-kap-mount')
 await get(one, 's.launch()')
 await two.page.waitForFunction('window.kitelab.others === 1', undefined, { timeout: 20_000 }).catch(() => undefined)

@@ -155,7 +155,7 @@ if (device === 'desktop') {
     await page.waitForTimeout(400)
   }
   let target = await find('kitelab-wind')
-  for (let i = 0; i < 14 && target.aimed !== 'kitelab-wind'; i += 1) {
+  for (let i = 0; i < 20 && (target.aimed !== 'kitelab-wind' || Math.hypot(target.yaw, target.pitch) > 0.012); i += 1) {
     await turnTo(target.yaw, target.pitch)
     target = await find('kitelab-wind')
     if (process.env.VERBOSE) console.log(target.yaw, target.pitch, target.aimed)
@@ -164,7 +164,7 @@ if (device === 'desktop') {
   await shot('1b-aiming')
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
-  check('a click then presses it, not the reel', await windChoice() === 8.5 && (await state()).phase === 'ready', await windChoice())
+  check('a click then moves the slider there, not the reel', Math.abs(await windChoice() - 7.75) < 1.1 && (await state()).phase === 'ready', await windChoice())
   // Look back up at the kite's side of the field.
   const kite = await find('kitelab-kite-apply')
   await turnTo(kite.yaw - 0.45, 0.35)
@@ -190,11 +190,23 @@ if (device === 'vr') {
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
     await page.waitForTimeout(500)
   }
-  check('the free hand presses the board while the other holds the reel', await windChoice() === 8.5 && (await state()).held, await windChoice())
+  check('the free hand works the board while the other holds the reel', Math.abs(await windChoice() - 7.75) < 2 && (await state()).held, await windChoice())
+  const before = await windChoice()
+  await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
+  await page.waitForTimeout(700)
+  await page.evaluate('window.headset.controllers.left.position.x += 0.12')
+  await page.waitForTimeout(500)
+  await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
+  await page.waitForTimeout(500)
+  const dragged = await windChoice()
+  check('with the trigger held, the slider comes along', dragged > before + 1, [before, dragged])
+  await page.evaluate('window.headset.controllers.left.position.x -= 0.2')
+  await page.waitForTimeout(500)
+  check('and stays when it is let go', await windChoice() === dragged, [dragged, await windChoice()])
 }
 {
   await fairWeather()
-  for (let i = 0; i < 3 && await windChoice() !== 5.5; i += 1) { await push('kitelab-wind'); await page.waitForTimeout(150) }
+  await page.evaluate('window.kitelab.goal.speed = 5.5')
   await push('kitelab-launch')
   await push('kitelab-page')
   await page.waitForTimeout(500)
@@ -203,8 +215,9 @@ if (device === 'vr') {
   let s = await sim(1.5)
   check('the beta graphics come up in flight', s.phase === 'flying', s)
   await shot('5b-real')
-  await push('kitelab-speed.up')
-  check('the settings page works', await page.evaluate('window.kitelab.goal.speed') === 6, await page.evaluate('window.kitelab.goal.speed'))
+  await push('kitelab-tangling')
+  check('the settings page works', await page.evaluate('window.kitelab.tangling') === false)
+  await push('kitelab-tangling')
   await push('kitelab-graphics')
   await page.waitForTimeout(800)
   s = await sim(0.5)

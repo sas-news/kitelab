@@ -1,6 +1,6 @@
 /**
  * Things other than the reel: binoculars, the camera on the line and its transmitter, and putting it all back.
- *   tsx tests/e2e/tools.ts [glasses|camera|home|vr]
+ *   tsx tests/e2e/tools.ts [glasses|camera|home|wheel|vr]
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
 
@@ -17,6 +17,11 @@ const get = <T>(code: string) => page.evaluate(`(() => { const r = window.kitela
 const camera = 'r.root.__r3f.root.getState().camera'
 const find = (id: string) => `(() => { let t = r.root; while (t.parent) t = t.parent; let hit = null
   t.traverse((o) => { if (Object.values(o.userData).includes('${id}')) hit ??= o }); return hit })()`
+/** Every one of a kind of tool there is, by number: the last is the one waiting to be taken. */
+const all = (tool: string) => get<{ id: string; at: number[] }[]>(`(() => { let t = r.root; while (t.parent) t = t.parent; const list = []
+  t.traverse((o) => { for (const v of Object.values(o.userData)) if (/^kitelab-${tool}-\\d+$/.test(v)) list.push({ id: v, at: o.getWorldPosition(r.tip.clone()).toArray() }) })
+  return list.sort((a, b) => Number(a.id.split('-').pop()) - Number(b.id.split('-').pop())) })()`)
+const waiting = async (tool: string) => (await all(tool)).pop()!
 const place = (id: string) => get<number[]>(`${find(id)}.getWorldPosition(r.tip.clone()).toArray()`)
 const eye = () => get<number[]>(`${camera}.getWorldPosition(r.tip.clone()).toArray()`)
 const turn = (dx: number, dy: number) => page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { movementX: ${dx}, movementY: ${dy}, bubbles: true }))`)
@@ -29,9 +34,9 @@ async function face(at: number[]): Promise<void> {
     await page.waitForTimeout(110)
   }
 }
-async function take(tool: string): Promise<void> {
-  for (let i = 0; i < 6 && await get('r.tool') !== tool; i += 1) {
-    await face(await place(`kitelab-${tool}`))
+async function take(tool: string, kind = tool): Promise<void> {
+  for (let i = 0; i < 6 && await get('r.tool') !== kind; i += 1) {
+    await face((await waiting(tool)).at)
     await page.keyboard.press('g')
     await page.waitForTimeout(450)
   }
@@ -61,9 +66,33 @@ if (part === 'glasses') {
   await page.mouse.click(320, 180)
   await page.waitForTimeout(1200)
   await page.screenshot({ path: `${out}/tools-2-nearer.png` })
+  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! + 2.02) < 0.05, await all('glasses'))
   await page.keyboard.press('g')
   await page.waitForTimeout(500)
   check('and lets go of them', await get('r.tool === null'), await get('r.tool'))
+  const [left] = await all('glasses')
+  await take('glasses')
+  await page.keyboard.press('g')
+  await page.waitForTimeout(500)
+  check('each time one more', (await all('glasses')).length === 3, await all('glasses'))
+  check('and the first stays where it was left', (await all('glasses'))[0]!.at.every((v, i) => Math.abs(v - left!.at[i]!) < 0.02), [left, await all('glasses')])
+}
+
+if (part === 'wheel') {
+  await take('wheel0', 'wheel')
+  check('a pinwheel can be carried', await get('r.tool === "wheel"'), await get('r.tool'))
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: `${out}/tools-7-wheel.png` })
+  // Its speed, over a while: which way it goes round, and how fast.
+  const spin = () => page.evaluate(`(async () => { const r = window.kitelab, id = r.inHand[0].id; let t = r.root, hit; t.traverse((o) => { if (Object.values(o.userData).includes(id)) hit = o })
+    let wheel; hit.traverse((o) => { if (o.geometry?.attributes.color && !wheel) wheel = o })
+    const from = wheel.rotation.z, at = performance.now(); await new Promise((ok) => setTimeout(ok, 500)); return (wheel.rotation.z - from) / (performance.now() - at) * 1000 })()`) as Promise<number>
+  await get('Object.assign(r.goal, { speed: 0.5, gust: 0, turbulence: 0 })')
+  await page.waitForTimeout(5000)
+  const still = await spin()
+  await page.keyboard.down('w'); await page.waitForTimeout(1500); const ahead = await spin(); await page.keyboard.up('w')
+  await page.keyboard.down('s'); await page.waitForTimeout(1500); const back = await spin(); await page.keyboard.up('s')
+  check('running turns it, and running backwards turns it the other way', Math.abs(still) < 3 && Math.sign(ahead) === -Math.sign(back) && Math.min(Math.abs(ahead), Math.abs(back)) > 3, [still, ahead, back])
 }
 
 if (part === 'camera') {
@@ -90,9 +119,11 @@ if (part === 'camera') {
   await page.mouse.click(320, 180)
   await page.waitForTimeout(500)
   check('a click takes a photograph', await get<number>('r.shots') === shots + 1, await get('r.shots'))
-  await push(page, 'kitelab-kap-zoom')
+  await face(await place('kitelab-kap-zoom'))
+  await page.waitForTimeout(400)
+  await page.mouse.click(320, 180)
   await sim(page, 1.5)
-  check('the board zooms', await get<number>('r.kap.fov') < wide * 0.6, [wide, await get('r.kap.fov')])
+  check('pointing at the zoom moves it there', Math.abs(Math.tan(Math.PI / 6) / Math.tan(await get<number>('r.kap.fov') * Math.PI / 360) - 2.5) < 0.4 && await get('r.shots') === shots + 1, [wide, await get('r.kap.fov')])
   // As XRift draws the player: headless for their own eyes, whole for everybody else's.
   const head = await get<number>(`(() => { const lens = { layers: null }; const gl = r.root.__r3f.root.getState().gl, draw = gl.render
     let seen = -1; gl.render = function (scene, camera) { if (camera !== ${camera} && Math.abs(camera.aspect - 16 / 9) < 0.01) seen = camera.layers.mask; return draw.call(this, scene, camera) }
@@ -100,6 +131,23 @@ if (part === 'camera') {
   await page.waitForTimeout(700)
   const mask = await page.evaluate('window.seenBy()') as number
   check('players have their heads in its picture', head === 0 && (mask & (1 << 10)) !== 0 && (mask & (1 << 9)) === 0, mask)
+  // A second kite with a camera: two clicks go from one to the other, and take no photograph.
+  await push(page, 'kitelab-kite-add')
+  await page.waitForTimeout(300)
+  await push(page, 'kitelab-kap-mount')
+  await page.waitForFunction('window.kitelab.cameras === 2', undefined, { timeout: 5000 }).catch(() => undefined)
+  await turn(0, -200)
+  await page.waitForTimeout(400)
+  const owner = () => get<string>(`(() => { let t = r.root, hit = ''; t.traverse((o) => { if (typeof o.text === 'string' && /^じぶん \\dつめ$/.test(o.text)) hit = o.text }); return hit })()`)
+  await page.waitForFunction('true')
+  const showing = await owner()
+  await page.mouse.click(320, 180); await page.mouse.click(320, 180)
+  await page.waitForTimeout(1200)
+  check('two clicks go to the other camera', showing === 'じぶん 2つめ' && await owner() === 'じぶん 1つめ' && await get('r.shots') === shots + 1, [showing, await owner(), await get('r.shots')])
+  await page.mouse.click(320, 180)
+  await page.waitForTimeout(1200)
+  check('one still takes a photograph', await get('r.shots') === shots + 2, await get('r.shots'))
+  await push(page, 'kitelab-kite-which')
   await page.keyboard.press('g')
   await page.waitForTimeout(300)
   for (const id of ['mount', 'mount']) { await push(page, `kitelab-kap-${id}`); await page.waitForTimeout(150) }
@@ -137,8 +185,8 @@ if (part === 'home') {
   check('the player goes back to the start', Math.hypot(hx!, hz! - 1.6) < 0.6, [hx, hz])
   await push(page, 'kitelab-recall')
   await sim(page, 1)
-  const reel = await get<number[]>('r.reel.getWorldPosition(r.tip.clone()).toArray()'), glasses = await place('kitelab-glasses')
-  check('the reel and the tools go back to their places', Math.hypot(reel[0]!, reel[2]!) < 0.1 && Math.hypot(glasses[0]! + 2.02, glasses[2]! - 0.42) < 0.1, [reel, glasses])
+  const reel = await get<number[]>('r.reel.getWorldPosition(r.tip.clone()).toArray()'), glasses = await all('glasses')
+  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! + 2.02, glasses[0]!.at[2]! - 0.42) < 0.1, [reel, glasses])
 }
 
 if (part === 'vr') {
@@ -156,7 +204,7 @@ if (part === 'vr') {
     }
   }
   const grab = async (tool: string) => {
-    await reach(`${find(`kitelab-${tool}`)}.getWorldPosition(new V())`)
+    await reach(`${find((await waiting(tool)).id)}.getWorldPosition(new V())`)
     for (let i = 0; i < 4 && await get('r.tool') !== tool; i += 1) {
       await button('squeeze', 0); await page.waitForTimeout(250); await button('squeeze', 1); await page.waitForTimeout(500)
     }
@@ -172,7 +220,7 @@ if (part === 'vr') {
   await button('trigger', 1)
   await sim(page, 3)
   const turned = await get<number>('r.kap.pan') - pan
-  const aside = await get<number>(`(() => { const o = ${find('kitelab-camera')}, V = r.tip.constructor, d = new V(0, 0, -1).applyQuaternion(o.getWorldQuaternion(r.hudPose?.quaternion.clone() ?? o.quaternion.clone())), a = Math.atan2(-d.x, -d.z) - r.kap.pan; return Math.atan2(Math.sin(a), Math.cos(a)) })()`)
+  const aside = await get<number>(`(() => { const o = ${find((await all('camera'))[0]!.id)}, V = r.tip.constructor, d = new V(0, 0, -1).applyQuaternion(o.getWorldQuaternion(r.hudPose?.quaternion.clone() ?? o.quaternion.clone())), a = Math.atan2(-d.x, -d.z) - r.kap.pan; return Math.atan2(Math.sin(a), Math.cos(a)) })()`)
   check('with the trigger held, the camera looks where it points', Math.abs(aside) < 0.2, [aside, turned])
   await button('trigger', 0)
   // Held up before the face, as one would to look at it.

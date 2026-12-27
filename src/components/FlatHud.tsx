@@ -8,6 +8,7 @@ import {
 import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
+import { knotHint } from '../tangles'
 import { coaches, eyeOf, wayBack, type Rig } from '../rig'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
@@ -63,7 +64,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const group = hud.current
     if (!group || !rig.root) return
     // With the kite itself in hand there is no reel to show, only what to do next.
-    const carrying = (rig.carrying || rig.tool === 'glasses') && !rig.inVR
+    const carrying = (rig.carrying || rig.tool === 'glasses' || rig.tool === 'wheel') && !rig.inVR
     const sending = rig.tool === 'camera' && !rig.inVR
     const watching = rig.viewModel || sending || rig.lineHold !== null
     group.visible = watching || carrying
@@ -140,9 +141,10 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (!rig.viewModel && !sending) rig.aimed = null
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
-    const held = t.holder.next(hintFor(rig.session, words, coaches(rig)) || wayBack(rig), rig.session.sim.time)
+    const held = t.holder.next(knotHint(rig) || hintFor(rig.session, words, coaches(rig)) || wayBack(rig), rig.session.sim.time)
     const tool = rig.tool === 'glasses' ? `${words.use}：倍率を変える　${words.drop}：はなす`
-      : sending ? `${words.use}：写真をとる　長押し：見ている方を写す　${words.drop}：はなす` : null
+      : rig.tool === 'wheel' ? `走ると、その風でも回ります　${words.drop}：はなす`
+      : sending ? `${words.use}：写真をとる　長押し：見ている方を写す　${rig.cameras > 1 ? '2回押す：カメラを切りかえる' : `${words.drop}：はなす`}` : null
     const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : tool ?? (rig.lineHold && held === '' ? `${words.use}を長押し：たぐり寄せる　${words.drop}：はなす` : held)
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)

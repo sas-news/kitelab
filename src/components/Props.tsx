@@ -1,24 +1,30 @@
 import { useFrame } from '@react-three/fiber'
-import { Interactable } from '@xrift/world-components'
+import { Interactable, useViewpoint } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion,
+  BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, type PerspectiveCamera, Quaternion,
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import type { Rig } from '../rig'
 import { Surface } from './Surface'
+import { Supply } from './Tool'
+
+const AXIS_X = new Vector3(1, 0, 0)
 
 /** Small things that show the wind where the player stands: pinwheels and soap bubbles. */
 export function Props({ rig }: { rig: Rig }) {
   return <><Pinwheels rig={rig} /><Bubbles rig={rig} /></>
 }
 
+/** In a row between the table and the first board, in sight from where one arrives. */
 const WHEELS = [
-  { at: [-2.9, 0, -2.6], tall: 0.75, colors: ['#e0432f', '#fdf8ec'] },
-  { at: [-3.3, 0, -2.9], tall: 0.95, colors: ['#f7b733', '#24457a'] },
-  { at: [-3.75, 0, -3.05], tall: 0.7, colors: ['#1f9e95', '#fdf8ec'] },
-  { at: [-4.15, 0, -3.35], tall: 0.9, colors: ['#d9679a', '#f7b733'] },
+  { at: [-1.86, -0.62], tall: 0.8, colors: ['#e0432f', '#fdf8ec'] },
+  { at: [-2.1, -0.5], tall: 0.98, colors: ['#f7b733', '#24457a'] },
+  { at: [-2.3, -0.3], tall: 0.8, colors: ['#1f9e95', '#fdf8ec'] },
+  { at: [-2.5, -0.1], tall: 0.98, colors: ['#d9679a', '#f7b733'] },
 ] as const
+/** Where the hand holds the stick, above its foot. */
+const HOLD = 0.38
 
 /** Four folded sails, each with a corner bent to the hub. */
 function createWheel([front, back]: readonly [string, string]): BufferGeometry {
@@ -37,44 +43,73 @@ function createWheel([front, back]: readonly [string, string]): BufferGeometry {
   return geometry
 }
 
+/** Stuck in the ground they turn to the wind by themselves. Take one along, and it is the wind of running that turns it. */
 function Pinwheels({ rig }: { rig: Rig }) {
-  const heads = useRef<(Group | null)[]>([])
-  const wheels = useMemo(() => WHEELS.map((w) => createWheel(w.colors)), [])
-  const state = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, speed: WHEELS.map(() => 0) }), [])
-  useEffect(() => () => wheels.forEach((w) => w.dispose()), [wheels])
-  useFrame((_, delta) => {
-    WHEELS.forEach(({ at, tall }, i) => {
-      const head = heads.current[i], wheel = head?.children[0]
-      if (!head || !wheel) return
-      const { air, speed } = state
-      rig.wind.sample(at[0], tall, at[2], rig.session.sim.time, air)
-      const wind = Math.hypot(air.x, air.z), ease = 1 - Math.exp(-delta * 1.5)
-      // Heavy enough to run on through a lull; faces the wind like a vane.
-      speed[i]! += (Math.max(0, wind - 0.6) * 4.5 - speed[i]!) * ease
-      wheel.rotation.z -= speed[i]! * delta
-      if (wind > 0.4) {
-        const off = Math.atan2(-air.x, -air.z) - head.rotation.y
-        head.rotation.y += Math.atan2(Math.sin(off), Math.cos(off)) * ease
-      }
-    })
-  })
-  return WHEELS.map(({ at, tall }, i) => (
-    <group key={i} position={[at[0], 0, at[2]]}>
-      <mesh position={[0, tall / 2, 0]}>
-        <cylinderGeometry args={[0.008, 0.01, tall, 6]} />
-        <Surface color="#c79a5b" kind="wood" />
-      </mesh>
-      <group ref={(node) => { heads.current[i] = node }} position={[0, tall, 0]}>
-        <mesh geometry={wheels[i]} position={[0, 0, 0.035]}>
-          <meshBasicMaterial vertexColors side={DoubleSide} />
-        </mesh>
-      </group>
-    </group>
+  return WHEELS.map(({ at, tall, colors }, i) => (
+    <Supply key={i} name={`wheel${i}`} rig={rig} kind="wheel" home={{ position: { x: at[0], y: HOLD, z: at[1] }, rotation: { x: 0, y: 0, z: 0 } }}>
+      {(id) => <Pinwheel rig={rig} id={id} tall={tall} colors={colors} />}
+    </Supply>
   ))
 }
 
+function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: number; colors: readonly [string, string] }) {
+  const body = useRef<Group>(null), head = useRef<Group>(null)
+  const wheel = useMemo(() => createWheel(colors), [colors])
+  const { getViewpoint } = useViewpoint()
+  const state = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, spin: 0, at: new Vector3(), was: new Vector3(NaN), moving: new Vector3(), face: new Vector3(), q: new Quaternion(), m: new Matrix4(), s: new Vector3() }), [])
+  useEffect(() => () => wheel.dispose(), [wheel])
+  useFrame(({ camera }, delta) => {
+    if (!head.current || !body.current || !rig.root || delta <= 0) return
+    const { air, at, was, moving, face, q, m, s } = state, held = rig.toolsHeld.has(id), mine = rig.inHand.some((t) => t.id === id)
+    if (mine && !rig.inVR && getViewpoint() === 'first-person') {
+      // On a flat screen it is carried low at the side, clear of the crosshair.
+      const eye = camera as PerspectiveCamera, half = Math.tan(eye.fov * Math.PI / 360)
+      eye.updateWorldMatrix(true, false)
+      body.current.parent!.updateWorldMatrix(true, false)
+      m.copy(body.current.parent!.matrixWorld).invert().multiply(eye.matrixWorld).decompose(at, q, s)
+      body.current.position.set(half * Math.min(0.5, eye.aspect * 0.5), -half * 0.55 - 0.28, -0.95).applyQuaternion(q).add(at)
+      body.current.quaternion.copy(q)
+    } else {
+      body.current.position.set(0, 0, 0)
+      // In a fist a stick leans back from where the controller points.
+      body.current.quaternion.setFromAxisAngle(AXIS_X, mine && rig.inVR ? -Math.PI / 4 : 0)
+    }
+    head.current.updateWorldMatrix(true, false)
+    rig.root.worldToLocal(at.setFromMatrixPosition(head.current.matrixWorld))
+    // How it is moved about, a little smoothed: hands and packets jerk. A leap is no wind.
+    if (held && Number.isFinite(was.x) && at.distanceTo(was) < 3) moving.lerp(s.subVectors(at, was).multiplyScalar(1 / delta), 1 - Math.exp(-delta * 8))
+    else moving.set(0, 0, 0)
+    was.copy(at)
+    rig.wind.sample(at.x, Math.max(0.2, at.y), at.z, rig.session.sim.time, air)
+    const x = air.x - moving.x, y = air.y - moving.y, z = air.z - moving.z, ease = 1 - Math.exp(-delta * 1.5)
+    if (held) head.current.rotation.y = Math.PI
+    else if (Math.hypot(x, z) > 0.4) {
+      // Free on its stick it faces the wind like a vane.
+      s.set(-x, -y, -z).transformDirection(m.copy(body.current.matrixWorld).invert().multiply(rig.root.matrixWorld))
+      const off = Math.atan2(s.x, s.z) - head.current.rotation.y
+      head.current.rotation.y += Math.atan2(Math.sin(off), Math.cos(off)) * ease
+    }
+    // Only air along the axle turns it: from the front one way, from behind the other.
+    face.set(0, 0, 1).transformDirection(m.copy(rig.root.matrixWorld).invert().multiply(head.current.matrixWorld))
+    const through = -(x * face.x + y * face.y + z * face.z)
+    const target = Math.sign(through) * Math.min(26, Math.max(0, Math.abs(through) - 0.5) * 4.5)
+    // Heavy enough to run on through a lull, light enough to follow a run.
+    state.spin += (target - state.spin) * (1 - Math.exp(-delta * (held ? 4 : 1.5)))
+    head.current.children[0]!.rotation.z -= state.spin * delta
+  })
+  return (
+    <group ref={body}>
+      <mesh position={[0, tall / 2 - HOLD, 0]}><cylinderGeometry args={[0.008, 0.01, tall, 6]} /><Surface color="#c79a5b" kind="wood" /></mesh>
+      <group ref={head} position={[0, tall - HOLD, 0]}>
+        <mesh geometry={wheel} position={[0, 0, 0.035]}><meshBasicMaterial vertexColors side={DoubleSide} /></mesh>
+      </group>
+      <mesh position={[0, tall / 2 - HOLD + 0.05, 0]}><cylinderGeometry args={[0.11, 0.11, tall + 0.1, 8]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+    </group>
+  )
+}
+
 const COUNT = 60, LIFE = 11
-const MACHINE = new Vector3(3.5, 0, -2.1)
+const MACHINE = new Vector3(2.34, 0, -0.82)
 
 /** A bubble machine to switch on: the bubbles go exactly where the air does. */
 function Bubbles({ rig }: { rig: Rig }) {

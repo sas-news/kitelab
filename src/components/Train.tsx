@@ -45,18 +45,18 @@ const strings = (shape: KiteDesign['shape']) => 1 + KITE_LOOKS[shape].ties.lengt
  * has their pull; here each is set into its own wind at the end of its lead.
  */
 export function Train({ view, design }: { view: FlightView; design: KiteDesign }) {
-  const { shape, color } = design
+  const { shape, color, line } = design
   const state = useMemo(() => {
     const sails = new InstancedMesh(createSail(shape), new MeshBasicMaterial({ map: paintingOf(shape, color), vertexColors: true, side: DoubleSide, toneMapped: false }), MOST)
     const frames = new InstancedMesh(createFrame(shape), new MeshLambertMaterial({ color: '#6b4a2f' }), MOST)
-    const cords = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), createThread(), MOST * strings(shape))
+    const cords = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), createThread(line), MOST * strings(shape))
     for (const mesh of [sails, frames, cords]) { mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.frustumCulled = false }
     return {
       sails, frames, cords, m: new Matrix4(), p: new Vector3(), s: new Vector3(), off: new Vector3(), q: new Quaternion(), roll: new Quaternion(), knot: new Vector3(), tow: new Vector3(), end: new Vector3(),
       turns: Array.from({ length: MOST }, () => new Quaternion()), leads: Array.from({ length: MOST }, () => new Vector3(0, 1, 0)),
       pose: { x: 0, y: 0, z: 0, w: 1 }, air: { x: 0, y: 0, z: 0 }, pull: { x: 0, y: 0, z: 0 }, ready: false,
     }
-  }, [shape, color])
+  }, [shape, color, line])
   useEffect(() => () => {
     for (const mesh of [state.sails, state.frames, state.cords]) { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); mesh.dispose() }
   }, [state])

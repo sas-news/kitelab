@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useRef } from 'react'
 import type { Group, Mesh } from 'three'
 import { AXLE, CRANK_ARM, CRANK_OUT, headOffset, LINE_PER_RADIAN, REEL_TIP, type FlightView } from '../rig'
+import { LINE_LOOKS } from '../kites'
 import { Surface } from './Surface'
 
 const WOOD = '#b98350', DARK = '#7a4f2c', RED = '#d8402d', STEEL = '#c9d1d6'
@@ -13,7 +14,7 @@ const WOOD = '#b98350', DARK = '#7a4f2c', RED = '#d8402d', STEEL = '#c9d1d6'
 export function ReelModel({ view }: { view: FlightView }) {
   const spool = useRef<Group>(null)
   const wound = useRef<Mesh>(null)
-  const lead = useRef<Mesh>(null)
+  const lead = useRef<Mesh>(null), cotton = useRef<Group>(null)
   const head = useRef<Group>(null)
   const grip = useRef<Group>(null)
   const crank = useRef<Mesh>(null)
@@ -26,6 +27,8 @@ export function ReelModel({ view }: { view: FlightView }) {
     // The line runs onto the top of the bobbin, so winding in brings the top toward the
     // hand (+x turn).
     if (spool.current) spool.current.rotation.x = view.spool - view.out / LINE_PER_RADIAN
+    // Only the colour of the line in use is shown.
+    cotton.current?.children.forEach((c, i) => { c.visible = i === view.design.line })
     if (wound.current) {
       // The bobbin gets visibly thinner as line goes out.
       const fat = 0.024 + 0.022 * (1 - view.out / view.max)
@@ -88,8 +91,15 @@ export function ReelModel({ view }: { view: FlightView }) {
             <Surface color={STEEL} kind="metal" />
           </mesh>
           <mesh ref={wound} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[1, 1, 0.08, 20]} />
-            <Surface color="#fffaf0" kind="cloth" />
+            <group ref={cotton}>
+              {LINE_LOOKS.map(({ colors, twist }, k) => (
+                <group key={k}>
+                  {(twist > 0 ? [-0.03, -0.01, 0.01, 0.03] : [0]).map((y, i, all) => (
+                    <mesh key={y} position={[0, y, 0]}><cylinderGeometry args={[1, 1, 0.08 / all.length, 20]} /><Surface color={twist > 0 ? colors[i % 2]! : k === 1 ? '#fffaf0' : colors[0]} kind="cloth" /></mesh>
+                  ))}
+                </group>
+              ))}
+            </group>
           </mesh>
           {[-0.043, 0.043].map((x) => (
             <group key={x} position={[x, 0, 0]} rotation={[0, Math.PI / 2, 0]}>

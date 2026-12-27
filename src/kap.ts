@@ -29,6 +29,8 @@ export class Kap {
   /** What the servos have been told, and where they have got to. */
   readonly goal: Aim = { pan: 0, tilt: -0.5, fov: 60, mode: 'follow', whom: '' }
   private steered = 0
+  /** Whoever is steering has it to themselves until they let go. */
+  private operator = ''
   pan = 0
   tilt = -0.5
   fov = 60
@@ -36,6 +38,8 @@ export class Kap {
   out = false
   readonly position = new Vector3()
   readonly quaternion = new Quaternion()
+
+  get steering(): boolean { return this.steered > 0 }
 
   /** What it does by itself, and how wide it sees. */
   set(mode: AimMode, fov: number, whom = this.goal.whom): void {
@@ -45,10 +49,13 @@ export class Kap {
   }
 
   /** Look there, for as long as this is called; what it does by itself is not changed by it. */
-  steer(pan: number, tilt: number): void {
+  steer(pan: number, tilt: number, by = '', first = false): boolean {
+    if (this.steering && this.operator !== by && !first) return false
+    this.operator = by
     this.goal.pan = wrap(pan)
     this.goal.tilt = clamp(tilt, TILT_RANGE)
     this.steered = STEER_FOR
+    return true
   }
 
   /** Turn toward the goal at the speed of small servos. `player` is where the one to follow is, in the same space as `position`. */

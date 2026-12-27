@@ -5,6 +5,7 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { type Group, Vector3 } from 'three'
 import { encode, isPacket, Peer, sendRate, tagOf } from '../net'
 import { addFlight, eyeOf, hasRoom, inUse, makeRoom, MOST_FLIGHTS, removeFlight, type Rig } from '../rig'
+import { reportOf } from '../tangles'
 import { Kite } from './Kite'
 import { KapRig } from './KapRig'
 import { KiteLine } from './KiteLine'
@@ -89,7 +90,7 @@ export function Others({ rig }: { rig: Rig }) {
       s.since = 0
       // A reel standing unused with its kite waiting is nobody's business.
       const out = rig.flights.filter((f) => f.held || f.session.phase !== 'ready')
-      if (out.length > 0 || s.sending) emit(out.map(encode))
+      if (out.length > 0 || s.sending) emit(out.map((f) => encode(f, rig.tangling, reportOf(rig, f))))
       s.sending = out.length > 0
     }
     if (now - s.checked > 1) { s.checked = now; drop((peer) => peer.gone(now)) }
@@ -136,7 +137,7 @@ const Other = memo(function Other({ rig, peer, design, onAsk }: { rig: Rig; peer
         </Interactable>
       </group>
       <Kite view={peer} design={design} />
-      <KiteLine view={peer} />
+      <KiteLine view={peer} line={design.line} />
       <KapRig view={peer} design={design} />
     </group>
   )

@@ -6,6 +6,7 @@ import { Color, type Mesh, type MeshBasicMaterial } from 'three'
 import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor, reelLabel } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
+import { knotHint } from '../tangles'
 import { coaches, wayBack, type Rig } from '../rig'
 
 const BAR = 0.9
@@ -41,7 +42,7 @@ export function StatusPanel({ rig, withHints = false, overlay = false }: {
     const next = {
       main: `高さ ${session.height.toFixed(0)}m　糸 ${session.lineOut.toFixed(0)}m　風 ${Math.hypot(temp.air.x, temp.air.z).toFixed(0)}m/s`,
       reel: reelLabel(session),
-      hint: withHints ? temp.holder.next(hintFor(session, CONTROL_WORDS[device], coaches(rig)) || wayBack(rig), session.sim.time) : '',
+      hint: withHints ? temp.holder.next(knotHint(rig) || hintFor(session, CONTROL_WORDS[device], coaches(rig)) || wayBack(rig), session.sim.time) : '',
     }
     setText((old) => (old.main === next.main && old.reel === next.reel && old.hint === next.hint ? old : next))
   })

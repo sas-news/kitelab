@@ -5,11 +5,12 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { FlightSession, GustyWind, KITES, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TRAIN_RANGE, usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
 import { hintFor, reelLabel } from '../../src/hints'
-import { changeDesign, DESIGN_ROWS, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign, warning } from '../../src/kites'
+import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, LINE_LOOKS, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign, warning } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
 import { encode, isPacket, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
-import { resetSettings, SETTINGS } from '../../src/settings'
+import { resetSettings, SLIDES, SWITCHES, valueAt } from '../../src/settings'
+import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
 
 const run = (s: FlightSession, seconds: number) => { for (let i = 0; i < seconds * 60; i += 1) s.update(1 / 60) }
@@ -85,6 +86,16 @@ describe('the kite workshop', () => {
       expect(sameDesign(d, start), id).toBe(true)
       expect(seen.size, id).toBeGreaterThan(2)
     }
+    expect(LINE_LOOKS.length).toBe(LINE_WEIGHTS.length)
+  })
+
+  it('slides its numbers from one end to the other, and the usual kite is among them', () => {
+    for (const slide of [...DESIGN_SLIDES, ...SLIDES]) {
+      expect(valueAt(slide, -1)).toBe(slide.range[0]); expect(valueAt(slide, 2)).toBeCloseTo(slide.range[1], 6)
+      expect(slide.show(valueAt(slide, 0.5))).not.toContain('NaN')
+    }
+    const [size] = DESIGN_SLIDES
+    expect(Array.from({ length: 200 }, (_, i) => valueAt(size!, i / 199))).toContain(1)
   })
 
   it('warns of kites that would fall, not of the usual ones', () => {
@@ -153,11 +164,13 @@ describe('settings', () => {
     expect(rig.session.strength).toBe(Infinity)
   })
 
-  it('stays within bounds however often a button is pressed, and resets', () => {
+  it('takes every number to either end, and resets', () => {
     const rig = createRig('normal', 5.5)
-    const before = SETTINGS.map((s) => s.show(rig))
-    for (const direction of [1, -1] as const) {
-      for (const s of SETTINGS) for (let i = 0; i < 60; i += 1) s.step(rig, direction)
+    const all = () => [...SLIDES.map((s) => s.show(s.get(rig))), ...SWITCHES.map((s) => s.show(rig))], before = all()
+    for (const s of SWITCHES) { const was = s.show(rig); s.flip(rig); expect(s.show(rig)).not.toBe(was) }
+    for (const end of [1, 0]) {
+      for (const s of SLIDES) { s.set(rig, valueAt(s, end)); expect(s.get(rig)).toBeCloseTo(s.range[end]!, 6) }
+      expect(neverSnaps(rig)).toBe(end === 1)
       for (const value of Object.values(rig.goal)) expect(Number.isFinite(value)).toBe(true)
       expect(rig.goal.period).toBeGreaterThanOrEqual(20)
       expect(rig.goal.speed).toBeGreaterThan(0)
@@ -165,12 +178,12 @@ describe('settings', () => {
       expect(rig.session.sim.line.maxLength).toBeGreaterThanOrEqual(60)
     }
     resetSettings(rig)
-    expect(SETTINGS.map((s) => s.show(rig))).toEqual(before)
+    expect(all()).toEqual(before)
   })
 
   it('weather follows an adjusted goal', () => {
     const rig = createRig('normal', 5.5)
-    SETTINGS.find((s) => s.id === 'whirl')!.step(rig, 1)
+    SLIDES.find((s) => s.id === 'whirl')!.set(rig, 3)
     for (let i = 0; i < 60 * 15; i += 1) easeWeather(rig, 1 / 60)
     expect(rig.custom).toBe(true)
     expect(rig.wind.config.whirl).toBeCloseTo(rig.goal.whirl, 1)
@@ -245,10 +258,41 @@ describe('playing together', () => {
     expect(rig.session.phase).toBe('ready')
   })
 
+  it('two players find their lines crossed alike, and part them alike', () => {
+    const one = createRig('calm', 5.5), two = createRig('calm', 5.5), rigs = [one, two]
+    const [a, b] = [new Peer(two.wind, one.tag, 'one', two), new Peer(one.wind, two.tag, 'two', one)]
+    two.peers.set(one.tag, a); one.peers.set(two.tag, b)
+    setKite(one.active, usualDesign('delta'))
+    for (const r of rigs) r.session.take()
+    // They hear of each other a quarter of a second late, and may differ for about as long.
+    let either = 0, differ = 0, longest = 0
+    for (let i = 0; i < 70 * 60; i += 1) {
+      const now = i / 60, turn = Math.min(1, Math.max(0, now - 30) / 8) * Math.PI * 2
+      one.active.tip.set(-1.5, 1.2, 0); two.active.tip.set(-1.5 + 3 * Math.cos(turn), 1.2, 3 * Math.sin(turn))
+      a.update(now, KITES.delta.bridle); b.update(now, KITES.diamond.bridle)
+      for (const r of rigs) {
+        r.active.start.copy(r.active.tip)
+        updateTangles(r, 1 / 60)
+        r.session.moveHand(r.active.tip); r.session.update(1 / 60)
+        r.render = r.session.sim.getRenderState()
+      }
+      if (i % 6 === 0) { a.push(encode(one.active, true, reportOf(one, one.active)), now, now + 0.05); b.push(encode(two.active, true, reportOf(two, two.active)), now, now + 0.05) }
+      if (one.active.knot !== 0 || two.active.knot !== 0) either += 1
+      differ = Math.sign(one.active.knot) === Math.sign(two.active.knot) ? 0 : differ + 1
+      longest = Math.max(longest, differ)
+    }
+    expect(either).toBeGreaterThan(300)
+    expect(longest / 60).toBeLessThan(0.6)
+    two.tangling = false
+    updateTangles(two, 1 / 60)
+    expect(two.session.sim.snags).toEqual([])
+    expect(a.catches).toBe(true)
+  })
+
   it('ignores anything that is not a flight', () => {
     const good = encode(createRig('calm', 5.5).active)
     expect(isPacket(good)).toBe(true)
-    expect(JSON.stringify(good).length).toBeLessThan(320)
+    expect(JSON.stringify(good).length).toBeLessThan(400)
     for (const bad of [null, {}, [], good.slice(1), good.map((v, i) => (i === 9 ? 1e9 : v)), good.map((v, i) => (i === 1 ? 9 : v)), good.map(String)]) {
       expect(isPacket(bad)).toBe(false)
     }

@@ -7,7 +7,7 @@ import {
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
 import { Surface } from './Surface'
-import { Tool } from './Tool'
+import { Supply } from './Tool'
 
 const POWERS = [4, 8, 16]
 /** How near the eyes they work, in VR. */
@@ -18,7 +18,8 @@ const HOME = { position: { x: -2.02, y: 0.81, z: 0.42 }, rotation: { x: 0, y: Ma
 
 /** Binoculars: held to the eyes they fill the view, 4 to 16 times nearer. The use button changes the power. */
 export function Glasses({ rig }: { rig: Rig }) {
-  const hud = useRef<Group>(null), quad = useRef<Mesh>(null), body = useRef<Group>(null), barrels = useRef<Group>(null)
+  const hud = useRef<Group>(null), quad = useRef<Mesh>(null)
+  const bodies = useMemo(() => new Map<string, Group>(), [])
   const target = useFBO(1024, 640, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const state = useMemo(() => ({
     power: 1, zoom: POWERS[1]!, on: false, lens: new PerspectiveCamera(5, WIDE, 0.3, 1500), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), at: new Vector3(),
@@ -49,11 +50,15 @@ export function Glasses({ rig }: { rig: Rig }) {
     const eye = camera as Eye, { lens, m, p, q, s, at, material } = state
     eye.updateWorldMatrix(true, false)
     eye.matrixWorld.decompose(p, q, s)
-    let on = rig.tool === 'glasses'
-    if (on && rig.inVR && body.current) on = body.current.getWorldPosition(at).distanceTo(p) < NEAR_EYES
+    // In VR a pair in either hand will do, once it is held to the eyes.
+    let on = rig.tool === 'glasses', used = ''
+    if (rig.inVR) {
+      on = false
+      for (const { id, kind } of rig.inHand) if (kind === 'glasses' && (bodies.get(id)?.getWorldPosition(at).distanceTo(p) ?? Infinity) < NEAR_EYES) { on = true; used = id }
+    }
     group.visible = on
     // Right before the eyes the barrels would only be in the way.
-    if (barrels.current) barrels.current.visible = !(on && rig.inVR)
+    for (const [id, body] of bodies) body.children[0]!.visible = id !== used
     if (!on) { state.on = false; return }
     group.matrix.copy(m.copy(rig.root.matrixWorld).invert()).multiply(eye.matrixWorld)
     group.matrixWorldNeedsUpdate = true
@@ -85,9 +90,9 @@ export function Glasses({ rig }: { rig: Rig }) {
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <mesh ref={quad} position={[0, 0, -1]} material={state.material} renderOrder={990} frustumCulled={false}><planeGeometry args={[1, 1]} /></mesh>
       </group>
-      <Tool rig={rig} tool="glasses" home={HOME} onTap={next}>
-        <group ref={body}>
-          <group ref={barrels}>
+      <Supply name="glasses" rig={rig} kind="glasses" home={HOME} onTap={next}>{(id) => (
+        <group ref={(node) => { if (node) bodies.set(id, node); else bodies.delete(id) }}>
+          <group>
           {[-0.036, 0.036].map((x) => (
             <group key={x} position={[x, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
               <mesh position={[0, -0.035, 0]}><cylinderGeometry args={[0.024, 0.032, 0.09, 18]} /><Surface color="#22313a" glow={0.15} /></mesh>
@@ -99,7 +104,7 @@ export function Glasses({ rig }: { rig: Rig }) {
           </group>
           <mesh><boxGeometry args={[0.26, 0.2, 0.26]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
         </group>
-      </Tool>
+      )}</Supply>
     </>
   )
 }

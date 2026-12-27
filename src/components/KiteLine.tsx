@@ -1,9 +1,10 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import {
-  Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3,
+  Color, CylinderGeometry, InstancedBufferAttribute, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3,
 } from 'three'
 import { ROPE_PIECES } from '@kitelab/kpe'
+import { LINE_LOOKS } from '../kites'
 import type { FlightView } from '../rig'
 
 const UP = new Vector3(0, 1, 0)
@@ -13,13 +14,26 @@ const PIECES = 80
 /** Room for the slack behind three hands. */
 const SLACK_PIECES = ROPE_PIECES * 3
 
+/** `aRun`: how far along the line this piece starts, and how long it is. */
+const RUN = 'aRun'
 /** About a pixel wide at any distance, through whichever lens is drawing: eyes, binoculars, or the camera in the air. */
-export function createThread(): MeshBasicMaterial {
-  const material = new MeshBasicMaterial()
+export function createThread(line: number, twisted = false): MeshBasicMaterial {
+  const { wide, colors, twist } = LINE_LOOKS[line] ?? LINE_LOOKS[1], material = new MeshBasicMaterial(), pattern = twisted && twist > 0
+  if (!pattern) material.color.set(colors[0]).lerp(new Color(colors[1]), 0.5)
+  material.customProgramCacheKey = () => `thread${line}${pattern}`
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
       float away = distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0.0, position.y, 0.0, 1.0)).xyz);
-      transformed.xz *= max(0.0004, away * 0.001 / projectionMatrix[1][1]);`)
+      transformed.xz *= ${(0.0004 * wide * wide).toFixed(6)} + away * ${(0.001 * wide).toFixed(6)} / projectionMatrix[1][1];${pattern ? `
+      vRun = ${RUN}.x + (position.y + 0.5) * ${RUN}.y; vRound = atan(position.x, position.z) / 6.2832; vAway = away * 0.0025 / projectionMatrix[1][1];` : ''}`)
+    if (!pattern) return
+    shader.vertexShader = `attribute vec2 ${RUN}; varying float vRun; varying float vRound; varying float vAway;\n${shader.vertexShader}`
+    const [a, b] = colors.map((c) => { const { r, g, b: blue } = new Color(c); return `vec3(${[r, g, blue].map((v) => v.toFixed(4)).join()})` })
+    // Two strands laid round each other; far away, where they would only flicker, longer bands take their place.
+    shader.fragmentShader = `varying float vRun; varying float vRound; varying float vAway;\n${shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      float pitch = ${(twist / 100).toFixed(3)} * exp2(ceil(max(0.0, log2(vAway * 8.0 / ${(twist / 100).toFixed(3)}))));
+      float strand = smoothstep(0.42, 0.58, abs(fract(vRun / pitch + vRound) * 2.0 - 1.0));
+      diffuseColor.rgb *= mix(${a}, ${b}, strand);`)}`
   }
   return material
 }
@@ -29,13 +43,15 @@ export function createThread(): MeshBasicMaterial {
  * hand where it is seen up close, and shivering in the wind. The shiver is
  * drawn only; sag and bow come from the simulation.
  */
-export function KiteLine({ view }: { view: FlightView }) {
+export function KiteLine({ view, line }: { view: FlightView; line: number }) {
   const mesh = useMemo(() => {
-    const m = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), createThread(), PIECES + SLACK_PIECES)
+    const { twist } = LINE_LOOKS[line]!, m = new InstancedMesh(new CylinderGeometry(1, 1, 1, twist > 0 ? 7 : 4, 1, true), createThread(line, true), PIECES + SLACK_PIECES)
+    m.geometry.setAttribute(RUN, new InstancedBufferAttribute(new Float32Array((PIECES + SLACK_PIECES) * 2), 2).setUsage(DynamicDrawUsage))
     m.instanceMatrix.setUsage(DynamicDrawUsage)
     m.frustumCulled = false
     return m
-  }, [])
+  }, [line])
+  const plain = useMemo(() => (LINE_LOOKS[line]!.twist > 0 ? SLACK : new Color(LINE_LOOKS[line]!.colors[0])), [line])
   const temp = useMemo(() => ({
     a: new Vector3(), b: new Vector3(), dir: new Vector3(), mid: new Vector3(), scale: new Vector3(),
     side: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
@@ -53,6 +69,9 @@ export function KiteLine({ view }: { view: FlightView }) {
     const shiver = 0.018 * Math.min(1.5, Math.hypot(air.x, air.z) / 5) / (1 + view.tension / 25)
     side.set(n[last * 3 + 2]! - view.start.z, 0, view.start.x - n[last * 3]!).normalize()
 
+    // Measured from the reel, so that the pattern runs out with the line.
+    const run = mesh.geometry.getAttribute(RUN), behind = view.out - view.flying
+    let along = behind - view.out
     a.set(at(0, 0), at(0, 1), at(0, 2))
     for (let i = 0; i < PIECES; i += 1) {
       // Quadratic spacing: centimetres at the hand, metres near the kite.
@@ -75,20 +94,23 @@ export function KiteLine({ view }: { view: FlightView }) {
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
       m.compose(mid, q, scale.set(1, length, 1))
       mesh.setMatrixAt(i, m)
+      run.setXY(i, along, length)
+      along += length
       a.copy(b)
     }
     let used = PIECES
+    along = -view.out
     const piece = (x: number, y: number, z: number) => {
       b.set(x, Math.max(0.01, y), z)
       dir.subVectors(b, a)
       const length = Math.max(1e-6, dir.length())
       mid.addVectors(a, b).multiplyScalar(0.5)
       q.setFromUnitVectors(UP, dir.multiplyScalar(1 / length))
-      if (used < PIECES + SLACK_PIECES) mesh.setMatrixAt(used, m.compose(mid, q, scale.set(1, length, 1)))
+      if (used < PIECES + SLACK_PIECES) { mesh.setMatrixAt(used, m.compose(mid, q, scale.set(1, length, 1))); run.setXY(used, along, length) }
+      along += length
       used += 1
       a.copy(b)
     }
-    const behind = view.out - view.flying
     if (view.slackLines) {
       for (const rope of view.slackLines) {
         a.fromArray(rope)
@@ -106,7 +128,8 @@ export function KiteLine({ view }: { view: FlightView }) {
     }
     mesh.count = Math.min(used, PIECES + SLACK_PIECES)
     mesh.instanceMatrix.needsUpdate = true
-    color.lerpColors(SLACK, TIGHT, Math.min(1, Math.max(0, (view.strain - 0.35) / 0.5)))
+    run.needsUpdate = true
+    color.lerpColors(plain, TIGHT, Math.min(1, Math.max(0, (view.strain - 0.35) / 0.5)))
     ;(mesh.material as MeshBasicMaterial).color.copy(color)
   })
 

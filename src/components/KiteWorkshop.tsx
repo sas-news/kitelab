@@ -5,18 +5,21 @@ import { useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DoubleSide, type Group } from 'three'
 import { COLORS, FONT_PATH } from '../constants'
-import { MOST_FLIGHTS } from '../rig'
-import { changeDesign, DESIGN_ROWS, KITE_LOOKS, sameDesign, warning } from '../kites'
+import { MOST_FLIGHTS, type Rig } from '../rig'
+import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, KITE_LOOKS, sameDesign, warning } from '../kites'
 import { tailsOf, type TailPiece } from '../tails'
 import { Bows, TAIL_NODES, tieBows, tailGeometry, tailWidth } from './Kite'
 import { KiteModel } from './KiteModel'
+import { BoardSlider } from './BoardSlider'
 import { BoardButton, BoardRow } from './SignBoard'
 import { Surface } from './Surface'
 
 const GREEN = '#4d7f52', GREY = '#59656d'
 /** The preview is this much smaller than the kite, so that sizes can be compared. */
 const PREVIEW = 0.27
+const ORDER = ['shape', 'size', 'color', 'tail', 'style', 'extra', 'train', 'line']
 interface Props {
+  rig: Rig
   design: KiteDesign
   /** Which of how many kites this is about. */
   number: number
@@ -28,7 +31,7 @@ interface Props {
 }
 
 /** Put a kite together on the board, look at it, and swap it for the one on the line, or set out one more. */
-export function KiteWorkshop({ design, number, count, onApply, onAdd, onRemove, onChoose }: Props) {
+export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRemove, onChoose }: Props) {
   const { baseUrl } = useXRift()
   const font = `${baseUrl}${FONT_PATH}`
   const [draft, setDraft] = useState(design)
@@ -75,9 +78,11 @@ export function KiteWorkshop({ design, number, count, onApply, onAdd, onRemove, 
       <Preview key={JSON.stringify(draft)} design={draft} />
       {text(caution ?? look.note, 0.045, -0.43, 0.85, caution ? COLORS.red : COLORS.ink)}
 
-      {DESIGN_ROWS.map(({ id, label, show }, i) => (
-        <BoardRow key={id} id={`kitelab-kite-${id}`} label={label} value={show(draft)} at={[0.4, 1.76 - i * 0.1]} width={0.76} onPress={press} />
-      ))}
+      {ORDER.map((id, i) => {
+        const at: [number, number] = [0.4, 1.76 - i * 0.1], slide = DESIGN_SLIDES.find((d) => d.id === id), row = DESIGN_ROWS.find((d) => d.id === id)
+        if (slide) return <BoardSlider key={id} rig={rig} id={`kitelab-kite-${id}`} slide={slide} value={draft[slide.key]} at={at} width={0.76} onChange={(v) => setDraft((d) => ({ ...d, [slide.key]: v }))} />
+        return row && <BoardRow key={id} id={`kitelab-kite-${id}`} label={row.label} value={row.show(draft)} at={at} width={0.76} onPress={press} />
+      })}
       {text(`糸の強さ ${built.lineStrength.toFixed(0)}N　重さ 100mで${(DEFAULT_LINE.density * (built.lineWeight ?? 1) * 1e5).toFixed(0)}g`, 0.036, 0.4, 0.95, GREY)}
       {button('apply', current ? 'いま揚げている凧' : 'この凧にする', '糸の先の凧をこれに替える', current ? GREEN : COLORS.red, [0.4, 0.8], [0.76, 0.14])}
       {room && button('add', 'もう1つ出す', 'この凧をもう1つ出す。1人3つまで', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}

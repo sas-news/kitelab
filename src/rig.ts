@@ -2,7 +2,7 @@ import { Kap } from './kap'
 import type { Peer } from './net'
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
-import { buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
+import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
 import { Euler, type Object3D, Vector3, type Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
@@ -52,6 +52,7 @@ export interface FlightView {
   readonly spool: number
   /** The camera on the line, if the design has one. */
   readonly kap: Kap
+  readonly design: KiteDesign
 }
 
 /** The part of the weather all players share. */
@@ -73,6 +74,10 @@ export class Flight implements FlightView {
   /** Names this flight to the other players. */
   readonly tag = Math.floor(Math.random() * 1e6)
   readonly kap = new Kap()
+  /** Where its line is caught in others, how far round (0 when free), and how many reports of it have gone out. */
+  readonly snags: Snag[] = []
+  knot = 0
+  told = 0
   render: RenderState
   /** Reel as the platform poses it (pole, VR hand, or a third-person avatar's hand). */
   reel: Object3D | null = null
@@ -118,6 +123,10 @@ const OF_FLIGHT = [
 ] as const
 type OfFlight = Pick<Flight, typeof OF_FLIGHT[number]>
 
+export type ToolKind = 'camera' | 'glasses' | 'wheel'
+/** `hand` matters in VR only. */
+export interface HeldTool { id: string; kind: ToolKind; hand: Side }
+
 /** Mutable per-frame state shared by the world's components. Never React state. */
 export interface Rig extends OfFlight {
   readonly wind: Weather
@@ -144,10 +153,18 @@ export interface Rig extends OfFlight {
   lineHold: Vector3 | null
   readonly kite: KiteId
   sky: SkyId
-  /** What is in the hand instead of the reel. */
-  tool: 'camera' | 'glasses' | null
-  /** In VR, the hand that has the tool. */
-  toolHand: Side
+  /** What is in the player's hands besides a reel, the last taken at the end. */
+  readonly inHand: HeldTool[]
+  /** The kind of the last of them. */
+  readonly tool: ToolKind | null
+  /** Ids of tools in anybody's hand. */
+  readonly toolsHeld: Set<string>
+  /** Cameras up or waiting that the player can look through. */
+  cameras: number
+  /** Which lines are round which, by the tags of both. */
+  readonly tangles: Map<string, Tangle>
+  /** Whether the player's lines catch in others at all. */
+  tangling: boolean
   /** Asks for things to be put back: all of them to where they were, or just the active reel to a place. */
   recall: { count: number; reel: Vector3 | null }
   /** Far from the boards, and the way back has never been used. */
@@ -184,7 +201,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null,
     get kite() { return this.active.design.shape },
-    tool: null, toolHand: 'right', recall: { count: 0, reel: null }, lost: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
   }

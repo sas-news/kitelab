@@ -1,4 +1,4 @@
-import { KITES, LINE_WEIGHTS, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
+import { KITES, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
 import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 
 type Point = [number, number, number]
@@ -240,10 +240,22 @@ export function createPainting(id: KiteId, size = 256, scheme = 0): DataTexture 
 }
 
 export const LINE_LABELS = ['細い', 'ふつう', '太い', '極太'] as const
-const SIZES = [0.6, 0.8, 1, 1.2, 1.5, 1.8], TAILS = [0, 1, 2, 3, 4, 6, 8]
-/** The next larger step, and from the largest back to the smallest. */
-const step = (list: readonly number[], now: number) => list.find((v) => v > now + 0.01) ?? list[0]!
+/** How each looks: how many times the width of the usual one, its colours, and how many centimetres its twist is long (0 for a plain one). */
+export const LINE_LOOKS = [
+  { wide: 0.75, colors: ['#bfe6f7', '#bfe6f7'], twist: 0 },
+  { wide: 1, colors: ['#ffffff', '#ffffff'], twist: 0 },
+  { wide: 1.7, colors: ['#fff3dc', '#e8743a'], twist: 5 },
+  { wide: 2.6, colors: ['#f6c22f', '#2b3440'], twist: 9 },
+] as const
 const turn = (now: number, count: number) => (now + 1) % count
+
+/** What about a kite is a number. */
+export interface DesignSlide { id: string; key: 'size' | 'tail' | 'train'; label: string; range: readonly [number, number]; step: number; show: (value: number) => string }
+export const DESIGN_SLIDES: readonly DesignSlide[] = [
+  { id: 'size', key: 'size', label: '大きさ', range: SIZE_RANGE, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
+  { id: 'tail', key: 'tail', label: 'しっぽ', range: TAIL_RANGE, step: 0.5, show: (v) => (v > 0 ? `${v.toFixed(1)}m` : 'なし') },
+  { id: 'train', key: 'train', label: '連凧', range: TRAIN_RANGE, step: 1, show: (v) => (v > 0 ? `${v + 1}連` : '1つだけ') },
+]
 
 export interface DesignRow { id: string; label: string; show: (d: KiteDesign) => string; next: (d: KiteDesign) => KiteDesign }
 /** What there is to choose about a kite; a press goes on to the next possibility, and round. */
@@ -256,9 +268,7 @@ export const DESIGN_ROWS: readonly DesignRow[] = [
       return { ...d, shape, tail: d.tail === usualDesign(d.shape).tail ? usualDesign(shape).tail : d.tail }
     },
   },
-  { id: 'size', label: '大きさ', show: (d) => `${Math.round(d.size * 100)}%`, next: (d) => ({ ...d, size: step(SIZES, d.size) }) },
   { id: 'color', label: '色', show: (d) => PAINTS[d.color]!.label, next: (d) => ({ ...d, color: turn(d.color, PAINTS.length) }) },
-  { id: 'tail', label: 'しっぽ', show: (d) => (d.tail > 0 ? `${d.tail.toFixed(1)}m` : 'なし'), next: (d) => ({ ...d, tail: step(TAILS, d.tail) }) },
   {
     id: 'style', label: 'しっぽの形', show: (d) => TAIL_LABELS[d.tailStyle],
     next: (d) => ({ ...d, tailStyle: TAIL_STYLES[turn(TAIL_STYLES.indexOf(d.tailStyle), TAIL_STYLES.length)]! }),
@@ -267,7 +277,6 @@ export const DESIGN_ROWS: readonly DesignRow[] = [
     id: 'extra', label: 'かざり', show: (d) => (d.hummer ? (d.lights ? 'うなりとあかり' : 'うなり') : d.lights ? 'あかり' : 'なし'),
     next: (d) => ({ ...d, hummer: !d.hummer, lights: d.hummer ? !d.lights : d.lights }),
   },
-  { id: 'train', label: '連凧', show: (d) => (d.train > 0 ? `${d.train + 1}連` : '1つだけ'), next: (d) => ({ ...d, train: turn(d.train, TRAIN_RANGE[1] + 1) }) },
   { id: 'line', label: '糸', show: (d) => LINE_LABELS[d.line]!, next: (d) => ({ ...d, line: turn(d.line, LINE_WEIGHTS.length) }) },
 ]
 /** One press of a row on the board. */

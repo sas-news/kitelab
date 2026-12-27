@@ -1,5 +1,5 @@
 import type { PerspectiveCamera, WebGLRenderer } from 'three'
-import { Matrix4, Quaternion, Vector3 } from 'three'
+import { Matrix4, Quaternion, Ray, Vector3 } from 'three'
 import type { HapticGamepad } from './haptics'
 
 export type Side = 'left' | 'right'
@@ -10,6 +10,8 @@ export interface Hand {
   /** Palm, in world space. */
   readonly position: Vector3
   readonly quaternion: Quaternion
+  /** Where the controller points, in world space, as the platform's own pointer does. */
+  readonly ray: Ray
   /** Fist closed, with the platform's own thresholds. */
   grip: boolean
   trigger: number
@@ -42,6 +44,13 @@ export class Hands {
         if (camera.parent) this.pose.premultiply(camera.parent.matrixWorld)
         this.pose.decompose(hand.position, hand.quaternion, this.scale)
         hand.tracked = true
+        const aim = frame.getPose(source.targetRaySpace, space)
+        if (aim) {
+          this.pose.fromArray(aim.transform.matrix)
+          if (camera.parent) this.pose.premultiply(camera.parent.matrixWorld)
+          hand.ray.origin.setFromMatrixPosition(this.pose)
+          hand.ray.direction.set(0, 0, -1).transformDirection(this.pose)
+        }
         const squeeze = source.gamepad?.buttons[1]?.value ?? 0
         hand.grip = squeeze > (hand.grip ? RELEASE : PRESS)
         hand.trigger = source.gamepad?.buttons[0]?.value ?? 0
@@ -54,5 +63,5 @@ export class Hands {
 }
 
 function createHand(): Hand {
-  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), grip: false, trigger: 0, gamepad: null }
+  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), ray: new Ray(), grip: false, trigger: 0, gamepad: null }
 }

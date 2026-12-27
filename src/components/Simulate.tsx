@@ -5,6 +5,7 @@ import { type PerspectiveCamera, Vector3 } from 'three'
 import { KiteAudio } from '../platform/audio'
 import { LineHaptics, pulse } from '../platform/haptics'
 import { other, type Side } from '../platform/hands'
+import { updateTangles } from '../tangles'
 import { activate, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
 
 const SIDES = ['left', 'right'] as const
@@ -63,7 +64,7 @@ export function Simulate({ rig }: { rig: Rig }) {
     const { session } = rig, holding = hands[rig.hand]
     for (const side of SIDES) {
       const full = flights.some((f) => f.held && f.hand === side) || (rig.held && temp.heldFor <= 3)
-      const free = rig.inVR && !rig.carrying && !full && !(rig.tool && side === rig.toolHand)
+      const free = rig.inVR && !rig.carrying && !full && !rig.inHand.some((t) => t.hand === side)
       rig.offHands[side].update(rig, free ? hands[side] : null, rig.offHands[other(side)])
     }
     // A hand on the grip wins: the reel can be picked up while the other one works it.
@@ -72,6 +73,7 @@ export function Simulate({ rig }: { rig: Rig }) {
     rig.busy = !rig.held && !taking && SIDES.some((side) => rig.offHands[side].claims)
     if (rig.lineHold) session.moveGrip('flat', rig.lineHold)
     easeWeather(rig, delta)
+    updateTangles(rig, delta)
     for (const flight of flights) {
       const { session } = flight, wasLost = session.phase === 'lost'
       // A trigger can be squeezed gently; a mouse button cannot.

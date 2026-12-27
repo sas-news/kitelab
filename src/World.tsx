@@ -65,7 +65,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}>
         <KiteWorkshop
-          key={chosen.tag} design={chosen.design} number={rig.flights.indexOf(chosen) + 1} count={rig.flights.length}
+          key={chosen.tag} rig={rig} design={chosen.design} number={rig.flights.indexOf(chosen) + 1} count={rig.flights.length}
           onApply={apply} onAdd={add} onRemove={remove} onChoose={choose}
         />
       </Suspense>
@@ -79,7 +79,7 @@ const OwnFlight = memo(function OwnFlight({ rig, flight, design }: { rig: Rig; f
     <>
       <Reel rig={rig} flight={flight} />
       <Kite view={flight} design={design} />
-      <KiteLine view={flight} />
+      <KiteLine view={flight} line={design.line} />
       <KapRig view={flight} design={design} />
     </>
   )

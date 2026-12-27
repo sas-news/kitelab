@@ -6,21 +6,27 @@ import { COLORS, SPAWN } from '../constants'
 import { recall, type Rig } from '../rig'
 import { BoardButton } from './SignBoard'
 
-/** Looking down as steeply as this (the height of the gaze on a unit circle) brings the buttons up, and looking up again takes them away. */
-const DOWN = -0.62, UP_AGAIN = -0.3
+/** Looking down as steeply as this (the height of the gaze on a unit circle) brings the buttons up. */
+const DOWN = -0.62
 const PATIENCE = 0.35
+/**
+ * They come up closer and higher than the ground itself: in a headset one looks further down with
+ * the eyes than with the head. For the same reason the head may turn well away from them before
+ * they go, and only once it has stayed away.
+ */
+const AHEAD = 0.72, HEIGHT = 0.42, AWAY = Math.cos(1.15), LINGER = 1.2
 /** With home, or the reel, nearer than this there is nothing to go back to. */
 const NEAR = 4
 /** From here on, players are told about it. */
 const FAR = 15
 type Offer = { home: boolean; reel: boolean }
 
-/** Wherever the player is: a look at the ground before their feet shows the way home, and calls the reel. */
+/** Wherever the player is: a look at the ground before their feet brings up the button for the way home, and calls the reel. */
 export function FootMat({ rig }: { rig: Rig }) {
   const { teleport } = useTeleport()
   const mat = useRef<Group>(null)
   const [offer, setOffer] = useState<Offer | null>(null)
-  const t = useMemo(() => ({ eye: new Vector3(), look: new Vector3(), since: 0, known: false }), [])
+  const t = useMemo(() => ({ eye: new Vector3(), look: new Vector3(), to: new Vector3(), since: 0, away: 0, known: false }), [])
   useFrame(({ camera }, delta) => {
     if (!rig.root || !mat.current) return
     const { eye, look } = t
@@ -30,7 +36,8 @@ export function FootMat({ rig }: { rig: Rig }) {
     rig.lost = home > FAR && !t.known
     if (offer) {
       const { position: p } = mat.current
-      if (look.y > UP_AGAIN || Math.hypot(eye.x - p.x, eye.z - p.z) > 2.6) { setOffer(null); t.since = 0 }
+      t.away = look.dot(t.to.copy(p).sub(eye).normalize()) < AWAY ? t.away + Math.min(delta, 0.1) : 0
+      if (t.away > LINGER || Math.hypot(eye.x - p.x, eye.z - p.z) > 2.2) { setOffer(null); t.since = 0 }
       return
     }
     t.since = look.y < DOWN ? t.since + Math.min(delta, 0.1) : 0
@@ -41,7 +48,8 @@ export function FootMat({ rig }: { rig: Rig }) {
     // Looking straight down there is no heading in the gaze; the top of the head points there.
     if (flat < 0.2) look.set(0, 1, 0).transformDirection(camera.matrixWorld)
     const heading = Math.atan2(look.x, look.z)
-    mat.current.position.set(eye.x + Math.sin(heading) * 1.05, 0.12, eye.z + Math.cos(heading) * 1.05)
+    mat.current.position.set(eye.x + Math.sin(heading) * AHEAD, HEIGHT, eye.z + Math.cos(heading) * AHEAD)
+    t.away = 0
     mat.current.rotation.y = heading + Math.PI
     setOffer(next)
   })
@@ -62,9 +70,9 @@ export function FootMat({ rig }: { rig: Rig }) {
   return (
     <group ref={mat}>
       {offer && (
-        <group rotation={[-1.05, 0, 0]}>
-          {offer.home && <BoardButton id="kitelab-home" label="はじめの場所へもどる" hint="はじめの場所へもどる" color={COLORS.red} at={[0, 0.1]} size={[0.72, 0.16]} onPress={press} />}
-          {offer.reel && <BoardButton id="kitelab-call" label="リールをここへ" hint="リールを手元に呼ぶ" color={COLORS.navy} at={[0, -0.09]} size={[0.72, 0.16]} onPress={press} />}
+        <group rotation={[-0.95, 0, 0]}>
+          {offer.home && <BoardButton id="kitelab-home" label="はじめの場所へもどる" hint="はじめの場所へもどる" color={COLORS.red} at={[0, 0.075]} size={[0.6, 0.13]} onPress={press} />}
+          {offer.reel && <BoardButton id="kitelab-call" label="リールをここへ" hint="リールを手元に呼ぶ" color={COLORS.navy} at={[0, -0.075]} size={[0.6, 0.13]} onPress={press} />}
         </group>
       )}
     </group>

@@ -7,24 +7,29 @@ import type { Flight, FlightView } from './rig'
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 4
-const FIELDS = 36
+const VERSION = 5
+const FIELDS = 44
 const TAG = 33
-const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32
+/** Three points of the line between hand and kite; whose line it is reckoned against, and the turn. */
+const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
+const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128
 const NODES = 25
 const MAX_AWAY = 600
 
-export function encode(rig: Flight): number[] {
+export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null): number[] {
   const { position: p, quaternion: q } = rig.render
-  const { tip, start, kap, design } = rig, { nodes } = rig.render, middle = Math.floor(nodes.length / 6) * 3
+  const { tip, start, kap, design } = rig, { nodes } = rig.render, last = nodes.length / 3 - 1
+  const at = (part: number) => { const j = Math.round(last * part) * 3; return [nodes[j]!, nodes[j + 1]!, nodes[j + 2]!] }
   const kite = KITE_ORDER.indexOf(rig.design.shape)
   const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
     | (rig.design.hummer ? HUMMER : 0) | (rig.design.lights ? LIGHTS : 0)
+    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0)
   return [
     VERSION, kite, flags, tip.x, tip.y, tip.z, start.x, start.y, start.z, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
     rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
-    nodes[middle]!, nodes[middle + 1]!, nodes[middle + 2]!, design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag, design.line, AIM_MODES.indexOf(kap.goal.mode),
+    ...at(0.5), design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag, design.line, AIM_MODES.indexOf(kap.goal.mode),
+    ...at(0.25), ...at(0.75), report?.tag ?? -1, report?.turn ?? 0,
   ].map((v) => Math.round(v * 1000) / 1000)
 }
 
@@ -34,7 +39,7 @@ const between = (v: number, [low, high]: readonly [number, number]) => v >= low 
 export function isPacket(data: unknown): data is Packet {
   return Array.isArray(data) && data.length === FIELDS && data[0] === VERSION
     && data.every((v) => typeof v === 'number' && Number.isFinite(v))
-    && data.every((v, i) => i === TAG ? Number.isInteger(v) : Math.abs(v) < MAX_AWAY)
+    && data.every((v, i) => i === TAG || i === OTHER ? Number.isInteger(v) : Math.abs(v) < MAX_AWAY)
     && Number.isInteger(data[1]) && data[1] >= 0 && data[1] < KITE_ORDER.length
     && between(data[21], SIZE_RANGE) && between(data[22], TAIL_RANGE)
     && Number.isInteger(data[23]) && between(data[23], [0, TAIL_STYLES.length - 1])
@@ -79,7 +84,13 @@ export class Peer implements FlightView {
   readonly kap = new Kap()
   /** What this camera does by itself. */
   mode: AimMode = 'follow'
-  private readonly middle = new Vector3()
+  /** Its line is up and can be caught in ours. */
+  catches = false
+  /** Somebody is steering its camera. */
+  steered = false
+  /** The last word on how far its line is round one of ours. */
+  said: { tag: number; turn: number } | null = null
+  private readonly bends = QUARTERS.map(() => new Vector3())
   /** Of the kite, metres per second. */
   readonly speed = new Vector3()
   /** A new object only when the kite is a different one. */
@@ -105,6 +116,7 @@ export class Peer implements FlightView {
     const last = this.packets[this.packets.length - 1]
     if (last && stamp <= last.at) return
     this.packets.push({ at: stamp, data })
+    if (data[OTHER]! >= 0) this.said = { tag: data[OTHER]!, turn: data[ROUND]! }
     if (this.packets.length > 20) this.packets.shift()
     const next: KiteDesign = {
       shape: KITE_ORDER[data[1]!]!, size: data[21]!, tail: data[22]!, tailStyle: TAIL_STYLES[data[23]!]!, color: data[24]!,
@@ -131,6 +143,8 @@ export class Peer implements FlightView {
     this.held = (flags & HELD) !== 0
     this.cut = (flags & CUT) !== 0
     this.carrying = (flags & CARRIED) !== 0
+    this.catches = (flags & CATCHES) !== 0
+    this.steered = (flags & STEERED) !== 0
     this.hand = flags & LEFT ? 'left' : 'right'
     this.tip.set(mix(3), mix(4), mix(5))
     this.start.set(mix(6), mix(7), mix(8))
@@ -141,7 +155,7 @@ export class Peer implements FlightView {
     this.a.slerp(this.b, Math.min(1, t))
     q.x = this.a.x; q.y = this.a.y; q.z = this.a.z; q.w = this.a.w
     this.flying = mix(16); this.out = mix(17); this.tension = mix(18); this.strain = mix(19); this.max = mix(20)
-    this.middle.set(mix(25), mix(26), mix(27))
+    QUARTERS.forEach((i, k) => this.bends[k]!.set(mix(i), mix(i + 1), mix(i + 2)))
     this.kap.pan = from.data[30]! + wrap(to.data[30]! - from.data[30]!) * Math.min(1, t)
     this.kap.tilt = mix(31)
     this.kap.fov = Math.max(1, mix(32))
@@ -152,18 +166,21 @@ export class Peer implements FlightView {
     return true
   }
 
-  /** Of the line itself only the middle is sent: bend it through there. */
+  /** Of the line itself three points are sent: bend it through them, sharply enough to show where it is caught. */
   private layLine(bridle: { x: number; y: number; z: number }): void {
-    const { middle: m } = this, { nodes, position: p } = this.render
+    const [half, low, high] = this.bends as [Vector3, Vector3, Vector3], { nodes, position: p } = this.render
     const s = this.start
     const end = s.clone().set(bridle.x, bridle.y, bridle.z).applyQuaternion(this.a)
     end.x += p.x; end.y += p.y; end.z += p.z
-    m.set(m.x - (s.x + end.x) / 2, m.y - (s.y + end.y) / 2, m.z - (s.z + end.z) / 2)
+    const points = [s, low, half, high, end]
     for (let i = 0; i < NODES; i += 1) {
-      const t = i / (NODES - 1), bend = 4 * t * (1 - t)
-      nodes[i * 3] = s.x + (end.x - s.x) * t + m.x * bend
-      nodes[i * 3 + 1] = Math.max(0.02, s.y + (end.y - s.y) * t + m.y * bend)
-      nodes[i * 3 + 2] = s.z + (end.z - s.z) * t + m.z * bend
+      const u = i / (NODES - 1) * 4, j = Math.min(3, Math.floor(u)), t = u - j
+      for (let k = 0; k < 3; k += 1) {
+        const p1 = points[j]!.getComponent(k), p2 = points[j + 1]!.getComponent(k)
+        const p0 = j > 0 ? points[j - 1]!.getComponent(k) : 2 * p1 - p2, p3 = j < 3 ? points[j + 2]!.getComponent(k) : 2 * p2 - p1
+        const v = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)))
+        nodes[i * 3 + k] = k === 1 ? Math.max(0.02, v) : v
+      }
     }
   }
 }

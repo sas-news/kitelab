@@ -8,3 +8,4 @@ export * from './skies.js';
 export * from './rope.js';
 export * from './design.js';
 export * from './train.js';
+export * from './tangle.js';
