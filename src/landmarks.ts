@@ -1,7 +1,7 @@
 import {
   BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, Euler, Float32BufferAttribute, BufferGeometry as Geometry, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Material, Quaternion, SphereGeometry, Vector2, Vector3,
 } from 'three'
-import { CASTLE, heightAt, LAKE, type Land, random, SEA } from './land'
+import { BOWL, CASTLE, heightAt, LAKE, type Land, radiusOf, random, SEA } from './land'
 
 /** Walls with this much `glow` have rows of windows, painted on where they are drawn. */
 const WINDOWS = 2
@@ -37,6 +37,8 @@ const stack = (s: Shape, w: number, d: number, x: number, y: number, z: number, 
   return s
 }
 
+/** Leaves to a tree seen from close by, and to one a few hundred metres off; still further away it has none. */
+const MANY = 420, SOME = 130
 /** Single leaves, or rather sprays of them, about a point, turned toward the light as the crown is. */
 function leaves(count: number, put: (i: number, at: Vector3, out: Vector3, tone: Color) => number, seed: number): BufferGeometry {
   const next = random(seed), position: number[] = [], normal: number[] = [], color: number[] = []
@@ -66,37 +68,39 @@ const join = (...parts: BufferGeometry[]): BufferGeometry => {
 
 const BOUGHS = [[0, 0.56, 0, 0.27], [0.19, 0.5, 0.07, 0.19], [-0.17, 0.52, 0.11, 0.2], [-0.03, 0.49, -0.2, 0.19], [0.06, 0.78, 0.02, 0.18], [0.12, 0.66, -0.14, 0.17], [-0.12, 0.7, -0.05, 0.18]] as const
 /** A crown of several uneven masses, lighter toward the top. One metre tall. */
-function broadleaf(fine: boolean): BufferGeometry {
+function broadleaf(count: number): BufferGeometry {
   const s = new Shape(), next = random(9)
-  if (!fine) {
+  if (count === 0) {
     // From a kilometre away three plain lumps look the same as a crown of leaves.
     for (const [x, y, z, r, tone] of [[0, 0.56, 0, 0.34, '#46703a'], [-0.15, 0.5, 0.1, 0.25, '#416a36'], [0.05, 0.78, 0.02, 0.24, '#5a8445']] as const) s.add(new IcosahedronGeometry(r, 0), tone, [x, y, z], [0, next() * 6, 0])
     return s.build()
   }
-  s.add(new CylinderGeometry(0.018, 0.045, 0.5, 6, 1, true), '#5d4733', [0, 0.25, 0])
-  for (const [x, y, z, r] of BOUGHS.slice(0, 5)) s.add(new IcosahedronGeometry(r * 0.86, 0), '#2c4a27', [x, y, z], [0, next() * 6, 0])
+  s.add(new CylinderGeometry(0.018, 0.045, 0.5, 5, 1, true), '#5d4733', [0, 0.25, 0])
+  const sparse = Math.sqrt(MANY / count)
+  for (const [x, y, z, r] of BOUGHS.slice(0, count < MANY ? 3 : 5)) s.add(new IcosahedronGeometry(r * 0.86, 0), '#2c4a27', [x, y, z], [0, next() * 6, 0])
   const centre = new Vector3(0, 0.5, 0), low = new Color('#35592f'), high = new Color('#7ba052')
-  return join(s.build(), leaves(430, (i, at, out, tone) => {
+  return join(s.build(), leaves(count, (i, at, out, tone) => {
     const [x, y, z, r] = BOUGHS[i % BOUGHS.length]!, a = next() * 6.283, h = next() * 1.7 - 0.7, w = Math.sqrt(Math.max(0, 1 - h * h))
     out.set(Math.cos(a) * w, h, Math.sin(a) * w)
     at.set(x, y, z).addScaledVector(out, r * (0.86 + 0.24 * next()))
     out.add(centre.clone().subVectors(at, centre).normalize()).normalize()
     tone.lerpColors(low, high, Math.min(1, Math.max(0, (at.y - 0.36) * 1.35 + (next() - 0.5) * 0.45)))
-    return 0.062 + 0.02 * next()
+    return (0.062 + 0.02 * next()) * sparse
   }, 21))
 }
-function fir(fine: boolean): BufferGeometry {
+function fir(count: number): BufferGeometry {
+  const fine = count > 0
   const s = new Shape().add(new CylinderGeometry(0.008, 0.028, fine ? 0.96 : 0.2, 5, 1, true), '#54402f', [0, fine ? 0.48 : 0.1, 0])
   if (!fine) { for (const i of [0, 1.5, 3]) s.add(new ConeGeometry(0.23 - i * 0.047, 0.46, 5, 1, true), i < 1 ? '#274634' : i < 2 ? '#2d4f39' : '#3b6546', [0, 0.3 + i * 0.19, 0], [0, i * 0.5, 0]); return s.build() }
   s.add(new ConeGeometry(0.13, 0.8, 7, 1, true), '#1f3a2a', [0, 0.54, 0])
   const next = random(5), low = new Color('#234031'), high = new Color('#4b7650')
   // Tier on tier of drooping branches, shorter toward the top.
-  return join(s.build(), leaves(400, (i, at, out, tone) => {
-    const tier = Math.floor(i / 400 * 13), y = 0.15 + tier * 0.064, long = 0.24 * (1 - tier / 13.5) ** 0.85, a = next() * 6.283, t = 0.3 + 0.7 * Math.sqrt(next())
+  return join(s.build(), leaves(count, (i, at, out, tone) => {
+    const tier = Math.floor(i / count * 13), y = 0.15 + tier * 0.064, long = 0.24 * (1 - tier / 13.5) ** 0.85, a = next() * 6.283, t = 0.3 + 0.7 * Math.sqrt(next())
     at.set(Math.cos(a) * long * t, y + 0.075 * (1 - t) - 0.02 * next(), Math.sin(a) * long * t)
     out.set(Math.cos(a) * 0.8, 0.75, Math.sin(a) * 0.8).normalize()
     tone.lerpColors(low, high, Math.min(1, t * 0.55 + 0.45 * next()))
-    return (0.026 + 0.03 * (1 - tier / 13)) * (0.8 + 0.5 * next())
+    return (0.026 + 0.03 * (1 - tier / 13)) * (0.8 + 0.5 * next()) * Math.sqrt(MANY / count)
   }, 31))
 }
 
@@ -161,24 +165,52 @@ function pagoda(): BufferGeometry {
 const torii = () => new Shape().add(new CylinderGeometry(1, 1.25, 20, 10), '#d5402b', [-8, 9, 0], [0, 0, -0.04]).add(new CylinderGeometry(1, 1.25, 20, 10), '#d5402b', [8, 9, 0], [0, 0, 0.04]).add(box(21, 1.3, 1.4), '#d5402b', [0, 14.4, 0]).add(box(27, 1.7, 2.4), '#d5402b', [0, 19, 0]).add(box(29, 0.8, 3.2), '#33383b', [0, 20.3, 0]).add(box(1.3, 3.4, 1.2), '#d5402b', [0, 16.7, 0]).build()
 const mill = () => new Shape().add(new CylinderGeometry(3.4, 5.4, 15, 8), '#f1ead9', [0, 6.5, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(new CylinderGeometry(0.4, 4.2, 4.2, 8), '#7c4a34', [0, 16, 0]).add(new CylinderGeometry(6.4, 6.4, 0.6, 8), '#7a5c40', [0, 5, 0]).build()
 const vanes = () => [0, 1, 2, 3].reduce((s, i) => s.add(box(0.5, 12, 0.4).translate(0, 6, 0), '#6d4c34', [0, 0, 0], [0, 0, i * Math.PI / 2]).add(box(2.4, 9, 0.2).translate(1.5, 7, 0), '#fbf6ea', [0, 0, 0], [0, 0, i * Math.PI / 2]), new Shape()).build()
-const airship = () => new Shape().add(new SphereGeometry(1, 24, 16), '#f3f5f7', [0, 0, 0], [0, 0, 0], [11, 11, 38]).add(new CylinderGeometry(11.1, 11.1, 9, 24, 1, true).rotateX(Math.PI / 2), '#d5402b', [0, 0, 0]).add(box(4, 3.4, 13), '#39424c', [0, -12, -6], [0, 0, 0], [1, 1, 1], 0.8)
-  .add(box(0.7, 17, 9), '#d5402b', [0, 0, 32]).add(box(17, 0.7, 9), '#d5402b', [0, 0, 32]).build()
+/** Its red band is a part of the hull, not laid over it. */
+function airship(): BufferGeometry {
+  const s = new Shape()
+  for (const [from, to, tone] of [[-38, -8, '#f3f5f7'], [-8, 4, '#d5402b'], [4, 38, '#f3f5f7']] as const) {
+    const a = Math.asin(from / 38), b = Math.asin(to / 38)
+    s.add(new LatheGeometry(Array.from({ length: 9 }, (_, i) => { const t = a + (b - a) * i / 8; return new Vector2(Math.max(0.01, Math.cos(t) * 11), Math.sin(t) * 38) }), 20).rotateX(Math.PI / 2), tone)
+  }
+  return s.add(box(4, 3.4, 13), '#39424c', [0, -12, -6], [0, 0, 0], [1, 1, 1], 0.8).add(box(0.7, 17, 9), '#d5402b', [0, 0, 32]).add(box(17, 0.7, 9), '#d5402b', [0, 0, 32]).build()
+}
 const gondola = () => stack(new Shape(), 4, 5.4, 0, -6, 0, [[1.4, '#d5402b'], [1.7, '#33434f', 0.9], [0.5, '#f4f4f0']]).add(box(0.3, 2.6, 0.3), '#4a5055', [0, -1.1, 0]).build()
 const pylon = () => new Shape().add(new CylinderGeometry(0.9, 1.9, 26, 6), '#aab2b8', [0, 11, 0]).add(box(9, 1, 1.4), '#8d959b', [0, 24, 0]).build()
 
-const SLICES = 12
-/** Trees within this distance are seen well enough to be worth their leaves. */
-const DETAILED = 900
+/** Trees within this distance of the middle keep some leaves. */
+const DETAILED = 1000
 /** What has been put up in the land, and how it moves. */
-export interface Landmarks { /** The trees on the inside of the bowl, which the players see too. */ near: InstancedMesh[]; /** To be drawn only when their part of the land is in the picture. */ woods: { mesh: InstancedMesh; bearing: number; half: number }[]; far: (Mesh | InstancedMesh)[]; move: (time: number) => void; dispose: () => void }
+export interface Landmarks {
+  /** The trees on the inside of the bowl, which the players see too. */
+  near: InstancedMesh[]
+  /** Those higher up in it, for lenses only. */
+  inner: InstancedMesh[]
+  /** Beyond the bowl, each lot with a few points of it to tell whether it is in sight. */
+  lots: { mesh: Mesh; spots: Float32Array }[]
+  /** Small moving things. */
+  loose: Mesh[]
+  move: (time: number) => void
+  dispose: () => void
+}
 
-export function createLandmarks(land: Land, material: Material, foliage: Material): Landmarks {
+/** `foliage` is for trees in the bowl; what stands beyond it has materials of its own. */
+export function createLandmarks(land: Land, foliage: Material, material: Material, woodland: Material): Landmarks {
   const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(), up = new Vector3(0, 1, 0), next = random(17), tint = new Color()
   const many = (g: BufferGeometry, count: number, put: (i: number, tint: Color) => void, of = material) => {
     const mesh = new InstancedMesh(g, of, count)
     for (let i = 0; i < count; i += 1) { put(i, tint.set('#ffffff')); mesh.setMatrixAt(i, m.compose(p, q, s)); mesh.setColorAt(i, tint) }
     mesh.frustumCulled = false
     return mesh
+  }
+  const lots: Landmarks['lots'] = []
+  /** Put up in lots by where they lie round the middle. `tall` is how far they stand up from the ground. */
+  const spread = <T,>(list: T[], where: (it: T) => readonly [number, number], slices: number, tall: number, build: (some: T[]) => InstancedMesh) => {
+    const parts = Array.from({ length: slices }, () => [] as T[])
+    for (const it of list) { const [x, z] = where(it); parts[Math.floor(((Math.atan2(x, -z) / (Math.PI * 2) + 1) % 1) * slices)]!.push(it) }
+    return parts.filter((some) => some.length > 0).map((some) => {
+      const every = Math.max(1, Math.floor(some.length / 60)), spots = some.filter((_, i) => i % every === 0).flatMap((it) => { const [x, z] = where(it); return [x, heightAt(land, x, z) + tall, z] })
+      return { mesh: build(some), spots: Float32Array.from(spots) }
+    })
   }
   const tree = (x: number, z: number, size: number) => { p.set(x, heightAt(land, x, z) - 0.3, z); q.setFromAxisAngle(up, next() * 6.28); s.set(size * (0.85 + next() * 0.4), size, size * (0.85 + next() * 0.4)) }
   const shade = (c: Color) => { const v = 0.75 + next() * 0.5; c.setRGB(v * (0.92 + next() * 0.2), v, v * 0.9) }
@@ -187,8 +219,18 @@ export function createLandmarks(land: Land, material: Material, foliage: Materia
   const inner = Array.from({ length: 120 }, () => { const a = next() * 6.283, r = 130 + 290 * Math.sqrt(next()); return [Math.sin(a) * r, -Math.cos(a) * r, 5 + next() * 6] as [number, number, number] })
     // To the north the rim is low, and a clear view of the sky belongs to the flyers.
     .filter(([x, z]) => Math.atan2(Math.abs(x), -z) > 0.8)
-  const forest = (list: [number, number, number][], g: BufferGeometry) => many(g, list.length, (i, c) => { tree(...list[i]!); shade(c) }, foliage)
-  const near = [forest(inner.filter((_, i) => i % 3), broadleaf(true)), forest(inner.filter((_, i) => i % 3 === 0), fir(true))]
+  const forest = (list: [number, number, number][], g: BufferGeometry, of: Material) => many(g, list.length, (i, c) => { tree(...list[i]!); shade(c) }, of)
+  // Culled by three itself, so in lots that are not all round one.
+  const around = (list: [number, number, number][], g: BufferGeometry) => spread(list, ([x, z]) => [x, z], 6, 0, (some) => { const mesh = forest(some, g, foliage); mesh.frustumCulled = true; return mesh }).map((l) => l.mesh)
+  const close = ([x, z]: [number, number, number]) => Math.hypot(x, z) < 250, leafy = inner.filter((_, i) => i % 3), dark = inner.filter((_, i) => i % 3 === 0)
+  const shapes = { broad: [broadleaf(MANY), broadleaf(SOME), broadleaf(0)], fir: [fir(MANY), fir(SOME), fir(0)] } as const
+  const near = [...around(leafy.filter(close), shapes.broad[0]), ...around(leafy.filter((t) => !close(t)), shapes.broad[1]), ...around(dark.filter(close), shapes.fir[0]), ...around(dark.filter((t) => !close(t)), shapes.fir[1])]
+  const bowl = radiusOf(BOWL), high: InstancedMesh[] = []
+  kinds.forEach((list, k) => {
+    const [, some, none] = k ? shapes.fir : shapes.broad, far = ([x, z]: [number, number, number]) => Math.hypot(x, z)
+    high.push(...around(list.filter((t) => far(t) < bowl), some))
+    lots.push(...spread(list.filter((t) => far(t) >= bowl && far(t) < DETAILED), ([x, z]) => [x, z], 12, 14, (l) => forest(l, some, woodland)), ...spread(list.filter((t) => far(t) >= DETAILED), ([x, z]) => [x, z], 12, 14, (l) => forest(l, none, woodland)))
+  })
 
   const small: number[] = [], tall: number[] = []
   for (let i = 0; i < land.houses.length; i += 3) (land.houses[i + 2]! * 4 >= 1200 ? tall : small).push(i)
@@ -200,6 +242,9 @@ export function createLandmarks(land: Land, material: Material, foliage: Materia
     s.set(wide * (0.8 + (k % 7) * 0.05), high * 1.35, wide * (0.7 + (k % 5) * 0.06))
     c.set(walls[k % walls.length]!)
   })
+
+  const block = (o: number) => [land.houses[o]!, land.houses[o + 1]!] as const, plain = house(), high1 = tower()
+  lots.push(...spread(small, block, 12, 9, (l) => homes(l, plain, 10.5)), ...spread(tall, block, 12, 60, (l) => homes(l, high1, 17)))
 
   // The viaduct: a deck that runs level into the hillsides, on piers.
   const n = land.rail.length / 3, on = (t: number, out: Vector3) => { const f = Math.min(n - 1.001, Math.max(0, t * (n - 1))), i = Math.floor(f), u = f - i; return out.set(land.rail[i * 3]! + (land.rail[i * 3 + 3]! - land.rail[i * 3]!) * u, land.rail[i * 3 + 2]!, land.rail[i * 3 + 1]! + (land.rail[i * 3 + 4]! - land.rail[i * 3 + 1]!) * u) }
@@ -226,11 +271,11 @@ export function createLandmarks(land: Land, material: Material, foliage: Materia
   const farms: number[][] = [[], [], [], [], []]
   for (let i = 0; i < land.cottages.length; i += 3) { const v = Math.round(land.cottages[i + 2]! * 4), kind = Math.floor(v / 1000); farms[kind === 0 ? (i / 3) % 3 : kind + 2]!.push(i) }
   const tints = ['#ffffff', '#f3e6cf', '#e9dcc3', '#dfe6e8', '#f0d9c0', '#f7f2e6']
-  const rural = farms.map((list, kind) => many(kind < 3 ? farmhouse(['#a5503a', '#5b6470', '#7b5b3c'][kind]!) : kind === 3 ? barn() : cabin(), list.length, (i, c) => {
+  farms.forEach((all, kind) => { const g = kind < 3 ? farmhouse(['#a5503a', '#5b6470', '#7b5b3c'][kind]!) : kind === 3 ? barn() : cabin(); lots.push(...spread(all, (o) => [land.cottages[o]!, land.cottages[o + 1]!] as const, 8, 14, (list) => many(g, list.length, (i, c) => {
     const o = list[i]!, x = land.cottages[o]!, z = land.cottages[o + 1]!
     p.set(x, heightAt(land, x, z) - 0.3, z); q.setFromAxisAngle(up, (Math.round(land.cottages[o + 2]! * 4) % 1000) / 100); s.setScalar(1.05 + 0.25 * next())
     if (kind < 3) c.set(tints[i % tints.length]!)
-  }))
+  }))) })
   const highest = (x: number, z: number, from: number, to: number) => {
     const best = new Vector3(x, -1e9, z)
     for (let a = 0; a < 6.28; a += 0.1) for (let r = from; r <= to; r += 50) { const u = x + Math.sin(a) * r, v = z + Math.cos(a) * r, y = heightAt(land, u, v); if (y > best.y && v > 1400) best.set(u, y, v) }
@@ -289,14 +334,20 @@ export function createLandmarks(land: Land, material: Material, foliage: Materia
     blimp.position.set(Math.sin(arc) * 2300, 205, -Math.cos(arc) * 2300); blimp.rotation.y = Math.atan2(Math.sin(arc) - Math.sin(ahead), Math.cos(ahead) - Math.cos(arc))
     balloons.forEach((b, i) => { const t = time / 260 + i * 1.7; b.position.set(-900 + i * 640 + 260 * Math.sin(t), -95 - i * 38 + 22 * Math.sin(t * 2.3), -1450 - i * 330 + 200 * Math.cos(t * 0.8)) })
   }
-  // The woods in slices, like the land under them.
-  const woods = [true, false].flatMap((fine) => kinds.flatMap((list, k) => Array.from({ length: SLICES }, (_, i) => {
-    const mesh = forest(list.filter(([x, z]) => Math.hypot(x, z) < DETAILED === fine && Math.floor(((Math.atan2(x, -z) / (Math.PI * 2) + 1) % 1) * SLICES) === i), k ? fir(fine) : broadleaf(fine))
-    return { mesh, bearing: (i + 0.5) / SLICES * Math.PI * 2, half: Math.PI / SLICES }
-  }))).filter(({ mesh }) => mesh.count > 0)
-  const far = [homes(small, house(), 10.5), homes(tall, tower(), 17), deck, piers, train, masts, rotors, ferries, sails, ...balloons, ...rural, pylons, cables, cabins, stands, wheels, dinghies, ...drifters, blimp, gate,
-    lone(observatory(), star.x, star.z, star.y - 1, 2.4, 1.5), lone(pagoda(), temple.x, temple.z, temple.y, 0.4, 1.4),
-    lone(castle(), crest.x, crest.z, crest.y - 5, 0.5, 1.15), lone(lighthouse(), cape.x, cape.z, cape.y - 1, 0, 1.4)]
+  const fixed = (mesh: Mesh, at: [number, number, number][]) => { lots.push({ mesh, spots: Float32Array.from(at.flat()) }) }
+  const single = (mesh: Mesh, tall: number) => fixed(mesh, [[mesh.position.x, mesh.position.y + tall, mesh.position.z]])
+  const along = (count: number, put: (i: number) => void, tall: number) => Array.from({ length: count }, (_, i) => { put(i); return [p.x, p.y + tall, p.z] as [number, number, number] })
+  const line = along(n, (i) => { on(i / (n - 1), p) }, 5), ropes = along(SPANS + 1, (i) => { carry(i, p) }, 6)
+  fixed(deck, line); fixed(piers, line); fixed(train, line); fixed(pylons, ropes); fixed(cables, ropes); fixed(cabins, ropes)
+  for (const mesh of [masts, rotors]) fixed(mesh, sites.map(([x, z]) => [x, heightAt(land, x, z) + 110, z]))
+  for (const mesh of [stands, wheels]) fixed(mesh, mills.map(([x, z]) => [x, heightAt(land, x, z) + 48, z]))
+  single(gate, 32)
+  single(lone(observatory(), star.x, star.z, star.y - 1, 2.4, 1.5), 45); single(lone(pagoda(), temple.x, temple.z, temple.y, 0.4, 1.4), 62)
+  single(lone(castle(), crest.x, crest.z, crest.y - 5, 0.5, 1.15), 75); single(lone(lighthouse(), cape.x, cape.z, cape.y - 1, 0, 1.4), 52)
+  const loose = [ferries, sails, ...balloons, dinghies, ...drifters, blimp]
   move(0)
-  return { near, woods, far, move, dispose: () => { for (const o of [...near, ...woods.map((w) => w.mesh), ...far]) { o.geometry.dispose(); if (o instanceof InstancedMesh) o.dispose() } } }
+  return { near, inner: high, lots, loose, move, dispose: () => {
+    for (const o of [...near, ...high, ...lots.map((l) => l.mesh), ...loose]) { o.geometry.dispose(); if (o instanceof InstancedMesh) o.dispose() }
+    for (const g of [...shapes.broad, ...shapes.fir]) g.dispose()
+  } }
 }

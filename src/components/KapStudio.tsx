@@ -61,7 +61,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const rolls = useMemo<WebGLRenderTarget[]>(() => [first, second, third], [first, second, third])
   const [shots, setShots] = useState(0)
   const [shown, setShown] = useState<Shown>({ on: false, count: 0, mode: 'follow', zoom: 1, whom: '', owner: '', nth: 1, of: 1, busy: false })
-  const real = useLook().graphics === 'real'
+  const { graphics, guides } = useLook(), real = graphics === 'real'
   const station = useRef<Group>(null), hud = useRef<Group>(null)
   const senders = useMemo(() => new Map<string, Group>(), [])
   const state = useMemo(() => ({
@@ -205,7 +205,9 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     // A device short of breath gets the picture less often, not everything else.
     state.slow += (Math.min(delta, 0.3) - state.slow) * 0.05
     const rate = Math.min(held ? 5 : 16, Math.ceil((held ? 2 : 5) * Math.max(1, state.slow * 50)))
-    const watched = held || eye.getWorldPosition(p).distanceTo(station.current.getWorldPosition(s)) < WATCHED
+    // Nobody needs a picture on a board that is far off or behind them.
+    station.current.getWorldPosition(s).sub(eye.getWorldPosition(p))
+    const watched = held || (s.length() < WATCHED && s.normalize().dot(eye.getWorldDirection(p)) > 0.1)
     if (!state.shoot && (!watched || state.frame % rate !== 0)) return
     lens.position.copy(it.kap.position)
     lens.quaternion.copy(it.kap.quaternion)
@@ -259,7 +261,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.41, 1.03], [0.78, 0.155])}
         {crowd && mode === 'follow' && row('whom', '追う人', name, [0.41, 0.885], 0.78, true)}
         {count > 1 && row('whose', `映すカメラ（${count}台）`, whose, [0.41, 0.785], 0.78, true)}
-        {text(busy ? 'いま、ほかの人がこのカメラを動かしています' : `左の机の送信機：ちょん押しで写真、長押しで向けた方を写し、離すと「そのまま」になる${count > 1 ? '、2回押すとカメラを切りかえ' : ''}`, 0.03, 0, 0.67, busy ? COLORS.red : GREY)}
+        {(busy || guides) && text(busy ? 'ほかの人が操作中' : `送信機　押す：写真　長押し：向けた方を写す${count > 1 ? '　2回押す：カメラ切りかえ' : ''}`, 0.034, 0, 0.67, busy ? COLORS.red : GREY)}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>

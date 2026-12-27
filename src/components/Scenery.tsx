@@ -4,11 +4,12 @@ import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
   BackSide, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Float32BufferAttribute, type Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
-  MeshLambertMaterial, Quaternion, Vector3,
+  MeshLambertMaterial, type PerspectiveCamera, Quaternion, Vector3,
 } from 'three'
 import { COLORS } from '../constants'
+import { lensOnly } from '../platform/view'
 import type { Rig } from '../rig'
-import { useLook } from '../graphics'
+import { useDim, useLook } from '../graphics'
 import { EDGE } from '../land'
 import { Landscape } from './Landscape'
 import { RealScenery } from './RealScenery'
@@ -25,6 +26,17 @@ function random(seed: number): () => number {
 }
 
 const UP = new Vector3(0, 1, 0)
+
+/** Blades and petals finer than a pixel only sparkle: from this far on they shrink away into the green. */
+const FADE = [15, 27] as const
+function meadow(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed *= 1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz));`)
+  }
+  return material
+}
 
 /** Static instanced props share one helper: `place` fills position, scale and turn. */
 function scatter(
@@ -79,24 +91,22 @@ function createFlower(): BufferGeometry {
   return geometry
 }
 
+const LOTS = 6
 function createProps(): InstancedMesh[] {
   const next = random(11)
-  const ring = (min: number, max: number, p: Vector3) => {
-    const angle = next() * Math.PI * 2
+  // In lots all round, so that three need not draw what lies behind the player.
+  const ring = (min: number, max: number, p: Vector3, lot: number) => {
+    const angle = (lot + next()) / LOTS * Math.PI * 2
     const r = Math.sqrt(min * min + next() * (max * max - min * min))
     p.set(Math.cos(angle) * r, 0, Math.sin(angle) * r)
   }
-  const grass = scatter(createTuft(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), 2000, (_, p, s) => {
-    ring(1.2, 38, p)
-    s.setScalar(0.6 + next() * 0.9)
-    return next() * 6.28
+  const material = meadow(), tuft = createTuft(), flower = createFlower()
+  const lots = (geometry: BufferGeometry, count: number, min: number, max: number, least: number, more: number) => Array.from({ length: LOTS }, (_, lot) => {
+    const mesh = scatter(geometry, material, Math.round(count / LOTS), (_, p, s) => { ring(min, max, p, lot); s.setScalar(least + next() * more); return next() * 6.28 })
+    mesh.frustumCulled = true
+    return mesh
   })
-  const flowers = scatter(createFlower(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), 160, (_, p, s) => {
-    ring(3, 34, p)
-    s.setScalar(0.8 + next() * 0.5)
-    return next() * 6.28
-  })
-  return [grass, flowers]
+  return [...lots(tuft, 2000, 1.2, 38, 0.6, 0.9), ...lots(flower, 160, 3, 34, 0.8, 0.5)]
 }
 
 /** The field: one collider and one wind for both looks; only the drawing differs. */
@@ -125,6 +135,12 @@ export function Scenery({ rig }: { rig: Rig }) {
 
 function SimpleScenery({ rig }: { rig: Rig }) {
   const props = useMemo(createProps, [])
+  // From up on the line none of it is to be seen.
+  useEffect(() => {
+    const at = new Vector3(), show = (lens: PerspectiveCamera | null) => { const seen = lens === null || at.setFromMatrixPosition(lens.matrixWorld).y < FADE[1]; for (const mesh of props) mesh.visible = seen }
+    lensOnly.add(show)
+    return () => { lensOnly.delete(show) }
+  }, [props])
   useEffect(() => () => {
     for (const mesh of props) {
       mesh.geometry.dispose()
@@ -154,11 +170,17 @@ const STREAKS = 48
 
 /** Bits of fluff carried by the simulated wind: gusts and lulls can be seen arriving. */
 function WindStreaks({ rig }: { rig: Rig }) {
+  const dim = useDim()
   const state = useMemo(() => {
-    const next = random(5)
-    const mesh = new InstancedMesh(
-      new CylinderGeometry(0.008, 0.008, 1, 4, 1, true),
-      new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false }), STREAKS)
+    const next = random(5), material = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false })
+    // Never finer than a pixel, but fainter with distance: see createThread.
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = `varying float vFaint;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float away = distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz), least = max(0.008, away * 0.0009 / projectionMatrix[1][1]);
+        transformed.xz *= least / 0.008; vFaint = 0.008 / least * (1.0 - smoothstep(25.0, 45.0, away));`)}`
+      shader.fragmentShader = `varying float vFaint;\n${shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFaint;')}`
+    }
+    const mesh = new InstancedMesh(new CylinderGeometry(0.008, 0.008, 1, 4, 1, true), material, STREAKS)
     mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     mesh.frustumCulled = false
     return {
@@ -168,6 +190,7 @@ function WindStreaks({ rig }: { rig: Rig }) {
     }
   }, [])
   useEffect(() => () => { state.mesh.geometry.dispose(); (state.mesh.material as Material).dispose(); state.mesh.dispose() }, [state])
+  useEffect(() => { (state.mesh.material as MeshBasicMaterial).color.setScalar(dim) }, [state, dim])
   useFrame((_, delta) => {
     const { mesh, next, points, air, dir, q, s, m } = state
     const { tip } = rig

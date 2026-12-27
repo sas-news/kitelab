@@ -33,7 +33,7 @@ export interface WorldProps {
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
   const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
   const [, refresh] = useReducer((n: number) => n + 1, 0)
-  const [look, setLook] = useState<Look>({ graphics: 'normal', hour: 'noon' })
+  const [look, setLook] = useState<Look>({ graphics: 'normal', hour: 'noon', guides: true })
   const { chosen, design } = rig
   const apply = useCallback((next: KiteDesign) => { setKite(rig.chosen, next); refresh() }, [rig])
   const hang = useCallback((mount: CameraMount) => { setCamera(rig.chosen, mount); refresh() }, [rig])

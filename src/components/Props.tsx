@@ -102,10 +102,10 @@ const MACHINE = new Vector3(0.72, 0, -2.7)
 
 /** A bubble machine to switch on, downwind of the boards in the gap between them: the bubbles go exactly where the air does, up and away over the open field. */
 function Bubbles({ rig }: { rig: Rig }) {
-  const [on, setOn] = useState(false)
+  const [on, setOn] = useState(false), dim = useDim()
   const state = useMemo(() => {
     const material = new ShaderMaterial({
-      transparent: true, depthWrite: false,
+      transparent: true, depthWrite: false, uniforms: { uDim: { value: 1 } },
       vertexShader: /* glsl */`
         varying vec3 vN; varying vec3 vV; varying float vI;
         void main() {
@@ -114,14 +114,14 @@ function Bubbles({ rig }: { rig: Rig }) {
           gl_Position = projectionMatrix * p;
         }`,
       fragmentShader: /* glsl */`
-        varying vec3 vN; varying vec3 vV; varying float vI;
+        uniform float uDim; varying vec3 vN; varying vec3 vV; varying float vI;
         void main() {
           vec3 n = normalize(vN);
           float edge = 1.0 - abs(dot(n, normalize(vV)));
           // Colours of a thin film, wandering over the skin.
           vec3 film = 0.6 + 0.4 * cos(6.2832 * (edge * 1.6 + n.y * 0.5 + vI * 0.17 + vec3(0.0, 0.33, 0.67)));
           float shine = smoothstep(0.93, 0.98, dot(n, normalize(vec3(-0.4, 0.7, 0.6))));
-          gl_FragColor = vec4(mix(film, vec3(1.0), shine), 0.06 + 0.5 * edge * edge + shine * 0.8);
+          gl_FragColor = vec4(mix(film, vec3(1.0), shine) * uDim, 0.06 + 0.5 * edge * edge + shine * 0.8);
         }`,
     })
     const mesh = new InstancedMesh(new SphereGeometry(1, 16, 12), material as never, COUNT)
@@ -134,6 +134,7 @@ function Bubbles({ rig }: { rig: Rig }) {
     }
   }, [])
   useEffect(() => () => { state.mesh.geometry.dispose(); (state.mesh.material as MeshBasicMaterial).dispose(); state.mesh.dispose() }, [state])
+  useEffect(() => { (state.mesh.material as unknown as ShaderMaterial).uniforms.uDim!.value = dim }, [state, dim])
   useFrame((_, frame) => {
     const { mesh, list, air, m, q, s } = state, delta = Math.min(frame, 0.05)
     state.since += delta

@@ -8,7 +8,9 @@ import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Peer } from '../net'
 import { activate, Flight, hasRoom, type Rig } from '../rig'
 import { canTake, gripOf, takeOver } from '../together'
+import { useLook } from '../graphics'
 import { ReelModel } from './ReelModel'
+import { Surface } from './Surface'
 import { StatusPanel } from './StatusPanel'
 
 const UP = new Vector3(0, 1, 0), MOVE = new Matrix4()
@@ -192,7 +194,7 @@ function Label({ rig, waiting, owner }: { rig: Rig; waiting: boolean; owner: str
   const { remoteUsers } = useUsers()
   const name = owner === null ? '' : (remoteUsers.find((u) => u.id === owner)?.displayName ?? 'ほかの人').slice(0, 10)
   const { baseUrl } = useXRift()
-  const [vr, setVr] = useState(rig.inVR)
+  const [vr, setVr] = useState(rig.inVR), { guides } = useLook()
   const tag = useRef<Group>(null)
   const temp = useMemo(() => ({ q: new Quaternion(), turn: new Quaternion(), at: new Vector3(), eye: new Vector3() }), [])
   useFrame(({ camera }) => {
@@ -207,14 +209,14 @@ function Label({ rig, waiting, owner }: { rig: Rig; waiting: boolean; owner: str
   })
   return (
     <group ref={tag}>
-      <mesh>
+      {guides && <mesh>
         <boxGeometry args={[0.4, 0.17, 0.015]} />
-        <meshBasicMaterial color={COLORS.paper} />
-      </mesh>
-      <Text
+        <Surface color={COLORS.paper} kind="paper" glow={0.4} />
+      </mesh>}
+      {guides && <Text
         font={`${baseUrl}${FONT_PATH}`} fontSize={0.044} lineHeight={1.35} color={COLORS.ink}
         textAlign="center" anchorY="middle" position={[0, 0, 0.012]}
-      >{`${CONTROL_WORDS[vr ? 'vr' : detectFlatDevice()].grab}で\n${owner !== null ? '引きつぐ' : waiting ? '持つと凧が揚がる' : 'リールを持つ'}`}</Text>
+      >{`${CONTROL_WORDS[vr ? 'vr' : detectFlatDevice()].grab}で\n${owner !== null ? '引きつぐ' : waiting ? '持つと凧が揚がる' : 'リールを持つ'}`}</Text>}
       {name !== '' && <Text fontSize={0.036} color={COLORS.ink} outlineColor={COLORS.paper} outlineWidth="12%" anchorY="bottom" position={[0, 0.095, 0.012]}>{`${name} のリール`}</Text>}
     </group>
   )

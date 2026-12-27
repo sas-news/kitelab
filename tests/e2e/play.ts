@@ -147,6 +147,16 @@ const find = (id: string) => page.evaluate(`(() => {
   return { yaw: Math.atan2(local.x, -local.z), pitch: Math.atan2(local.y, Math.hypot(local.x, local.z)),
     at: at.toArray(), eye: eye.toArray(), aimed: r.aimed?.userData.id ?? null }
 })()`) as Promise<{ yaw: number; pitch: number; at: number[]; eye: number[]; aimed: string | null }>
+/** The wind that is written on the track where the crosshair, or the left hand's beam, meets it. */
+const pointedWind = (hand = false) => page.evaluate(`(() => {
+  const r = window.kitelab; let top = r.root; while (top.parent) top = top.parent
+  let pad; top.traverse((o) => { if (o.userData.id === 'kitelab-wind') pad = o })
+  pad.updateWorldMatrix(true, false)
+  const camera = r.root.__r3f.root.getState().camera, V = r.tip.constructor
+  const from = ${hand} ? r.hands.left.ray.origin.clone() : camera.getWorldPosition(new V()), way = ${hand} ? r.hands.left.ray.direction.clone() : camera.getWorldDirection(new V())
+  const a = pad.worldToLocal(from.clone()), b = pad.worldToLocal(from.add(way)), k = a.z / (a.z - b.z)
+  return Math.min(15, Math.max(0.5, 0.5 + 14.5 * (0.5 + (a.x + (b.x - a.x) * k) / 0.7)))
+})()`) as Promise<number>
 const windChoice = () => page.evaluate('window.kitelab.goal.speed') as Promise<number>
 if (device === 'desktop') {
   // Headless pointer lock reports positions rather than movements, so send the movement itself.
@@ -170,7 +180,20 @@ if (device === 'desktop') {
   await shot('1b-aiming')
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
-  check('a tap to the right of the knob moves the slider a step, not the reel', await windChoice() === 6 && (await state()).phase === 'ready', await windChoice())
+  check('a tap beside the knob brings it there, and does nothing to the reel', Math.abs(await windChoice() - 7.75) < 0.8 && (await state()).phase === 'ready', await windChoice())
+  // A hand's breadth to the right: where one points is where it goes.
+  {
+    const middle = await windChoice()
+    await aim()
+    await turnTo(0.09, 0)
+    const wanted = await pointedWind()
+    await page.mouse.click(400, 230)
+    await page.waitForTimeout(600)
+    check('and just there', wanted > middle + 1.5 && Math.abs(await windChoice() - wanted) < 0.6, [middle, await windChoice(), wanted])
+    await aim()
+    await page.mouse.click(400, 230)
+    await page.waitForTimeout(600)
+  }
   // Held down, the knob goes along with the view, also when that strays off the board; let go, it stays.
   // The click has moved the headless mouse, and with it the view.
   await aim()
@@ -208,13 +231,14 @@ if (device === 'vr') {
     c.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp)
   })()`)
   await page.waitForTimeout(1200)
+  const pointed = await pointedWind(true)
   for (let i = 0; i < 4 && await windChoice() === 5.5; i += 1) {
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
     await page.waitForTimeout(700)
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
     await page.waitForTimeout(500)
   }
-  check('the free hand works the board while the other holds the reel', await windChoice() === 6 && (await state()).held, await windChoice())
+  check('the free hand works the board while the other holds the reel', Math.abs(await windChoice() - pointed) < 0.8 && (await state()).held, [await windChoice(), pointed])
   const before = await windChoice()
   await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
   await page.waitForTimeout(700)
@@ -242,6 +266,13 @@ if (device === 'vr') {
   await push('kitelab-tangling')
   check('the settings page works', await page.evaluate('window.kitelab.tangling') === false)
   await push('kitelab-tangling')
+  if (device !== 'vr') {
+    const words = () => page.evaluate(`(() => { let t = window.kitelab.root, n = 0; while (t.parent) t = t.parent; t.traverseVisible((o) => { if (typeof o.text === 'string' && o.renderOrder === 1002 && o.text.includes('：')) n += 1 }); return n })()`) as Promise<number>
+    await push('kitelab-guides')
+    await page.waitForTimeout(1500)
+    check('what to press can be left unsaid', await words() === 0, await words())
+    await push('kitelab-guides')
+  }
   await push('kitelab-graphics')
   await page.waitForTimeout(800)
   s = await sim(0.5)

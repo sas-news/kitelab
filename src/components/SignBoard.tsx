@@ -90,9 +90,10 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     else if (id === 'launch') rig.chosen.session.relaunch()
     else if (id === 'graphics') onLook({ ...look, graphics: look.graphics === 'real' ? 'normal' : 'real' })
     else if (id === 'hour') onLook({ ...look, graphics: 'real', hour: next(HOUR_ORDER, HOUR_ORDER.indexOf(look.hour)) })
+    else if (id === 'guides') onLook({ ...look, guides: !look.guides })
     else if (id === 'page') setPage((p) => (p === 'main' ? 'settings' : 'main'))
     else if (id === 'recall') recall(rig)
-    else if (id === 'reset') resetSettings(rig)
+    else if (id === 'reset') { resetSettings(rig); onLook({ ...look, guides: true }) }
     else SWITCHES.find((s) => s.id === id)?.flip(rig)
     setPresses((n) => n + 1)
   }, [look, onLook, rig])
@@ -134,13 +135,13 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           </Text>
           {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? 'もとの空にもどす' : 'むずかしさを変える', PURPLE, [-0.42, 1.18], [0.8, 0.13])}
           {slide(WIND_SLIDE, 'wind', [0.42, 1.185], 0.8)}
-          {button('launch', '凧を揚げなおす', '凧をとりに行って揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
-          {button('recall', '道具をもどす', 'リールをもどし、出した双眼鏡と送信機を片づける', GREEN, [0.02, 1.01], [0.52, 0.13])}
+          {button('launch', '凧を揚げなおす', '揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
+          {button('recall', '道具をもどす', 'リール、双眼鏡、送信機をもどす', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
-          <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">遠くへ行ったら、足もとを見ると「もどる」が出ます</Text>
-          <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, 0.755, 0.01]} anchorY="middle">
-            {`${device === 'vr' ? 'リールを持っていない手で押せます' : 'リールを持ったままでも押せます'}。空と風はみんなで同じです\n糸はどこでも両手でたぐれます。凧も持てます。凧は風下で離すと飛びます`}
-          </Text>
+          {look.guides && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、元の場所へもどれます</Text>}
+          {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, 0.755, 0.01]} anchorY="middle">
+            {'糸も凧も手で持てます。空と風は全員同じです\nこうした説明は「くわしい設定」で消せます'}
+          </Text>}
         </group>
       ) : (
         <group key="settings">
@@ -151,6 +152,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           ))}
           <BoardRow id="kitelab-graphics" label="画質" value={look.graphics === 'real' ? 'リアルβ' : 'ふつう'} at={[0.42, 1.0]} width={0.8} onPress={press} />
           {look.graphics === 'real' && <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[0.42, 0.9]} width={0.8} onPress={press} />}
+          <BoardRow id="kitelab-guides" label="操作の説明" value={look.guides ? '出す' : '出さない'} at={[-0.42, 0.9]} width={0.8} onPress={press} />
           {button('reset', '初期値にもどす', 'すべて初期値にもどす', COLORS.red, [-0.42, 0.75], [0.8, 0.12])}
           {button('page', 'とじる', 'もとの看板にもどる', GREEN, [0.42, 0.75], [0.8, 0.12])}
         </group>

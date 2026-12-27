@@ -95,6 +95,30 @@ const CLOUDS = /* glsl */`
 const DOME = /* glsl */`
   varying vec3 vDir; uniform sampler2D uAir, uOne, uTwo; uniform vec3 uSun, uSunlight; uniform float uBlend, uReady, uNight;
   ${WHERE}
+  // One dark plain: where on the face, how wide, and how far across for its height.
+  float mare(vec2 m, vec2 at, vec2 size) { vec2 v = (m - at) / size; return 1.0 - smoothstep(0.3, 1.3, length(v)); }
+  /** The face the moon always turns to us: the seas in their places, and Tycho with its rays. */
+  vec3 moon(vec2 m, float r) {
+    vec2 w = m + 0.035 * vec2(sin(m.y * 13.0 + 1.0) + 0.6 * sin(m.x * 27.0), sin(m.x * 14.0) + 0.6 * sin(m.y * 25.0 + 2.0));
+    // Neighbouring plains run into each other.
+    float bright = 1.0;
+    bright *= 1.0 - mare(w, vec2(-0.27, 0.52), vec2(0.36, 0.32));
+    bright *= 1.0 - mare(w, vec2(0.27, 0.45), vec2(0.21, 0.2));
+    bright *= 1.0 - mare(w, vec2(0.47, 0.14), vec2(0.27, 0.2));
+    bright *= 1.0 - mare(w, vec2(0.82, 0.29), vec2(0.09, 0.13));
+    bright *= 1.0 - mare(w, vec2(0.74, -0.09), vec2(0.13, 0.2));
+    bright *= 1.0 - mare(w, vec2(0.53, -0.26), vec2(0.11, 0.11));
+    bright *= 1.0 - mare(w, vec2(-0.68, 0.22), vec2(0.27, 0.45));
+    bright *= 1.0 - mare(w, vec2(-0.59, -0.4), vec2(0.13, 0.14));
+    bright *= 1.0 - mare(w, vec2(-0.26, -0.32), vec2(0.27, 0.22));
+    bright *= 1.0 - 0.8 * mare(w, vec2(0.0, 0.84), vec2(0.45, 0.07));
+    float seas = 1.0 - bright;
+    vec2 t = m - vec2(-0.13, -0.68); float away = length(t), a = atan(t.y, t.x);
+    float rays = exp(-away * 3.2) * pow(0.5 + 0.5 * sin(a * 9.0 + sin(a * 4.0) * 2.0), 3.0) + exp(-away * 22.0);
+    float grain = 0.05 * sin(m.x * 41.0 + 3.0 * sin(m.y * 23.0)) * sin(m.y * 37.0 + 2.0 * sin(m.x * 31.0));
+    float light = (0.74 + grain + 0.3 * rays) * mix(1.0, 0.27, smoothstep(0.05, 0.85, seas)) * sqrt(max(0.0, 1.0 - 0.45 * r * r));
+    return vec3(1.0, 0.97, 0.9) * light;
+  }
   void main() {
     vec3 d = normalize(vDir); vec2 at = onDome(d);
     // Across the seam the place in the picture jumps: its size must not be worked out from that.
@@ -102,10 +126,11 @@ const DOME = /* glsl */`
     if (uReady > 0.0) c = mix(c, mix(textureLod(uOne, at, 0.0), textureLod(uTwo, at, 0.0), uBlend), uReady);
     float off = acos(clamp(dot(d, uSun), -1.0, 1.0));
     if (uNight > 0.5) {
-      // The moon, a little larger than life, with its seas.
-      vec3 x = normalize(cross(uSun, vec3(0.0, 1.0, 0.0))), y = cross(x, uSun); vec2 m = vec2(dot(d, x), dot(d, y)) / 0.0125;
-      float seas = 0.78 + 0.22 * smoothstep(-0.3, 0.5, sin(m.x * 4.1 + 1.3) * sin(m.y * 3.3 + m.x * 1.7) + 0.35 * sin(m.x * 9.0 + m.y * 7.0));
-      c.rgb += c.a * vec3(0.95, 0.97, 1.0) * (seas * (1.0 - smoothstep(0.94, 1.03, length(m)))) + c.a * vec3(0.10, 0.12, 0.17) * exp(-off * 24.0) * 0.5;
+      // The moon, larger than life so that its face can be made out.
+      vec3 x = normalize(cross(uSun, vec3(0.0, 1.0, 0.0))), y = cross(x, uSun); vec2 m = vec2(dot(d, x), dot(d, y)) / 0.017;
+      float r = length(m);
+      if (r < 1.1) c.rgb += c.a * moon(mat2(0.94, -0.34, 0.34, 0.94) * m, r) * (1.0 - smoothstep(0.97, 1.03, r));
+      c.rgb += c.a * vec3(0.10, 0.12, 0.17) * (exp(-off * 24.0) * 0.5 + exp(-off * 7.0) * 0.1);
     } else c.rgb += c.a * uSunlight * (14.0 * (1.0 - smoothstep(0.0055, 0.0085, off)) + 0.7 * exp(-off * 34.0) + 0.16 * exp(-off * 8.0));
     gl_FragColor = vec4(c.rgb, 1.0);
     #include <tonemapping_fragment>
@@ -201,7 +226,7 @@ export class Sky {
     this.mesh.renderOrder = -10
     const u = this.mesh.material.uniforms
     this.stars = new Points(createStars(), new ShaderMaterial({
-      transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false, uniforms: { uOne: u.uOne!, uReady: u.uReady!, uSize: { value: 2.4 } },
+      depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false, uniforms: { uOne: u.uOne!, uReady: u.uReady!, uSize: { value: 2.4 } },
       vertexShader: `attribute vec3 color; varying vec3 vTone; uniform sampler2D uOne; uniform float uReady, uSize; ${WHERE}
         void main() {
           // Clouds go before the stars, and so does the thick air near the horizon.

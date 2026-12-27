@@ -20,6 +20,8 @@ const FORWARD = new Vector3(0, 0, -1)
 const SHOW_AT = 0.97
 const HIDE_AT = 0.82
 
+/** Seconds that a word on how to use something stays. */
+const READ = 7
 /** Same reach as the platform's own crosshair. */
 const REACH = 3.5
 const CENTRE = new Vector2(0, 0)
@@ -52,11 +54,12 @@ export function FlatHud({ rig }: { rig: Rig }) {
   const status = useRef<Group>(null)
   const hintGroup = useRef<Group>(null)
   const [hint, setHint] = useState('')
+  const { graphics, guides } = useLook(), real = graphics === 'real'
   const target = useFBO(384, 384, { samples: 4, depthBuffer: true, type: HalfFloatType })
   const t = useMemo(() => ({
     ray: new Raycaster(), lens: new PerspectiveCamera(10, 1, 1, 1500),
     inverse: new Matrix4(), eye: new Vector3(), kite: new Vector3(), view: new Vector3(), ndc: new Vector3(),
-    dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), open: 0, wanted: false, pulled: 0,
+    dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), open: 0, wanted: false, pulled: 0, doing: '', since: 0,
   }), [])
 
   useEffect(() => forEyesOnly(hud.current), [])
@@ -143,10 +146,16 @@ export function FlatHud({ rig }: { rig: Rig }) {
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
     const held = t.holder.next(knotHint(rig) || hintFor(rig.session, words, coaches(rig)) || wayBack(rig), rig.session.sim.time)
-    const tool = rig.pulls.has('flat') ? `糸を引いています　${words.drop}：はなす` : rig.tool === 'glasses' ? `${words.use}：倍率を変える　${words.drop}：はなす`
-      : rig.tool === 'wheel' ? `走ると、その風でも回ります　${words.drop}：はなす`
-      : sending ? `${words.use}：写真をとる　長押し：見ている方を写す　${rig.cameras > 1 ? '2回押す：カメラを切りかえる' : `${words.drop}：はなす`}` : null
-    const next = rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : tool ?? (rig.lineHold && held === '' ? `${words.use}を長押し：たぐり寄せる　${words.drop}：はなす` : held)
+    const doing = rig.pulls.has('flat') ? 'pull' : rig.tool ?? (rig.lineHold ? 'line' : '')
+    if (doing !== t.doing) { t.doing = doing; t.since = 0 }
+    t.since += delta
+    const how = doing === 'pull' ? `${words.drop}：はなす` : doing === 'glasses' ? `${words.use}：倍率　${words.drop}：はなす`
+      : doing === 'wheel' ? `${words.drop}：はなす`
+      : sending ? `${words.use}：写真　長押し：見ている方を写す${rig.cameras > 1 ? '　2回押す：カメラ切りかえ' : ''}`
+      : doing === 'line' && held === '' ? `${words.use}を長押し：たぐる　${words.drop}：はなす` : null
+    // What the thing in hand is for need be said only once, when it has been taken up.
+    const tool = how === null || t.since < READ ? how : doing === 'line' ? held : ''
+    const next = !guides ? '' : rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : tool ?? held
     // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
     hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
     hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))
@@ -165,7 +174,6 @@ export function FlatHud({ rig }: { rig: Rig }) {
     }
   })
 
-  const real = useLook().graphics === 'real'
   const flat = { depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false }
   return (
     <group ref={hud} matrixAutoUpdate={false} visible={false}>

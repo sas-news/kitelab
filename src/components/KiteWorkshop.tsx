@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { DoubleSide, type Group } from 'three'
+import { type Look, LookContext, useLook } from '../graphics'
 import { COLORS, FONT_PATH } from '../constants'
 import { MOST_FLIGHTS, type Rig } from '../rig'
 import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, KITE_LOOKS, sameDesign, warning } from '../kites'
@@ -33,8 +34,10 @@ interface Props {
 }
 
 /** Put a kite together on the board, look at it, and swap it for the one on the line, or set out one more. */
+const SAMPLE: Look = { graphics: 'normal', hour: 'noon', guides: true }
+
 export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRemove, onChoose }: Props) {
-  const { baseUrl } = useXRift()
+  const { baseUrl } = useXRift(), { guides } = useLook()
   const font = `${baseUrl}${FONT_PATH}`
   const [draft, setDraft] = useState(design)
   // While a slider moves, the sample follows as fast as it can be built, and the knob does not wait for it.
@@ -77,9 +80,10 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
 
       <mesh position={[-0.43, 1.35, 0.006]}>
         <planeGeometry args={[0.76, 0.92]} />
-        <meshBasicMaterial color="#cfe6f3" />
+        <Surface color="#cfe6f3" kind="paper" glow={0.4} />
       </mesh>
-      <Preview key={JSON.stringify(sample)} design={sample} />
+      {/* A sample to choose by has to show its colours at any hour. */}
+      <LookContext.Provider value={SAMPLE}><Preview key={JSON.stringify(sample)} design={sample} /></LookContext.Provider>
       {text(caution ?? look.note, 0.045, -0.43, 0.85, caution ? COLORS.red : COLORS.ink)}
 
       {ORDER.map((id, i) => {
@@ -88,10 +92,10 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
         return row && <BoardRow key={id} id={`kitelab-kite-${id}`} label={row.label} value={row.show(draft)} at={at} width={0.76} onPress={press} />
       })}
       {text(`糸の強さ ${built.lineStrength.toFixed(0)}N　重さ 100mで${(DEFAULT_LINE.density * (built.lineWeight ?? 1) * 1e5).toFixed(0)}g`, 0.034, 0.4, 0.958, GREY)}
-      {button('apply', current ? 'いま揚げている凧' : 'この凧にする', '糸の先の凧をこれに替える', current ? GREEN : COLORS.red, [0.4, 0.82], [0.76, 0.14])}
-      {room && button('add', 'もう1つ出す', 'この凧をもう1つ出す。1人3つまで', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}
-      {count > 1 && button('remove', '片づける', 'えらんでいる凧を片づける', GREY, room ? [-0.63, 0.735] : [-0.43, 0.735], [0.36, 0.13])}
-      {text(count > 1 ? '置いたリールは、ほかの人が受け取れます' : 'リールごと増えます。友だちに渡せます', 0.034, 0.4, 0.69, GREY)}
+      {button('apply', current ? 'いま揚げている凧' : 'この凧にする', 'この凧に替える', current ? GREEN : COLORS.red, [0.4, 0.82], [0.76, 0.14])}
+      {room && button('add', 'もう1つ出す', 'もう1つ出す（3つまで）', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}
+      {count > 1 && button('remove', '片づける', '片づける', GREY, room ? [-0.63, 0.735] : [-0.43, 0.735], [0.36, 0.13])}
+      {guides && text('置いたリールは、ほかの人も使えます', 0.034, 0.4, 0.69, GREY)}
     </group>
   )
 }

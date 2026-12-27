@@ -5,7 +5,7 @@ import {
   type Group, Matrix4, type Mesh, Vector3,
 } from 'three'
 import type { KiteDesign, TailStyle } from '@kitelab/kpe'
-import { useDim } from '../graphics'
+import { useDim, useLook } from '../graphics'
 import type { FlightView } from '../rig'
 import { tailsOf, type TailPiece } from '../tails'
 import { KiteModel } from './KiteModel'
@@ -68,6 +68,7 @@ export function tailGeometry([first, second]: [string, string]): { geometry: Buf
 export function Kite({ view, design }: { view: FlightView; design: KiteDesign }) {
   const group = useRef<Group>(null)
   const shadow = useRef<Mesh>(null)
+  const real = useLook().graphics === 'real'
   const tails = useMemo(() => tailsOf(design), [design])
   const disc = useMemo(() => new CircleGeometry(0.7, 20).rotateX(-Math.PI / 2), [])
   useEffect(() => () => disc.dispose(), [disc])
@@ -87,9 +88,12 @@ export function Kite({ view, design }: { view: FlightView; design: KiteDesign })
       <group ref={group}><KiteModel design={design} /></group>
       {design.train > 0 && <Train key={`${design.shape}${design.color}`} view={view} design={design} />}
       {tails.map((tail, i) => <Tail key={`${JSON.stringify(tail)}${i}`} view={view} {...tail} />)}
-      <mesh ref={shadow} geometry={disc}>
-        <meshBasicMaterial color="#16301a" transparent opacity={0.35} depthWrite={false} />
-      </mesh>
+      {/* A mere spot to tell how far out it is; the better graphics have true shadows. */}
+      {!real && (
+        <mesh ref={shadow} geometry={disc}>
+          <meshBasicMaterial color="#16301a" transparent opacity={0.35} depthWrite={false} />
+        </mesh>
+      )}
     </>
   )
 }

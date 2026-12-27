@@ -1,12 +1,13 @@
 import { useFrame } from '@react-three/fiber'
 import { useRef } from 'react'
 import { type Mesh, type MeshBasicMaterial, Vector3 } from 'three'
+import { useLook } from '../graphics'
 import type { Side } from '../platform/hands'
 import { AXLE, CRANK_ARM, CRANK_OUT, headOffset, LINE_PER_RADIAN, type Rig } from '../rig'
 
 /** A soft bead on what the free hand could take: the crank, or the line. */
 export function OffHandGuide({ rig }: { rig: Rig }) {
-  return <><Bead rig={rig} side="left" /><Bead rig={rig} side="right" /></>
+  return !useLook().guides ? null : <><Bead rig={rig} side="left" /><Bead rig={rig} side="right" /></>
 }
 
 function Bead({ rig, side }: { rig: Rig; side: Side }) {

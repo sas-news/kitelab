@@ -18,22 +18,22 @@ export function hintFor(session: FlightSession, words: ControlWords, coach = tru
   switch (session.phase) {
     case 'ready':
       if (session.assist) return !session.inHand ? '' : session.launching ? '風を待っています…' : `${words.use}：もう一度揚げる`
-      return session.inHand ? `いい風が来たら${words.use}：凧を放す` : ''
-    case 'carried': return session.carriedDownwind ? `${words.drop}：手を離して飛ばす` : 'リールの風下へ歩く（吹き流しの向く方）'
+      return session.inHand ? `${words.use}：凧を放す` : ''
+    case 'carried': return session.carriedDownwind ? `${words.drop}：手を離して飛ばす` : '吹き流しの向く方へ歩く'
     case 'returning': return session.assist && !session.launching && session.inHand ? `${words.use}：もう一度揚げる` : '凧をとりに行っています'
-    case 'fallen': return session.assist ? '落ちました。すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
+    case 'fallen': return session.assist ? 'すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
     case 'lost': return '糸が切れた！'
     case 'flying': {
-      if (coach && session.strain > 0.55 && session.reel !== 'out') return `引きが強い！ ${words.use}をちょん押し：糸を出して逃がす`
+      if (coach && session.strain > 0.55 && session.reel !== 'out') return `引きが強い！ ${words.use}：糸を出す`
       const weight = 9.81 * (sim.kite.mass + sim.kite.tailMass)
       if (coach && sim.tension < weight * 1.3 && sim.velocity.y < -0.4 && session.airTime > 3 && session.reel !== 'in') {
-        return `風が抜けた！ ${words.use}を長押し：巻いて支える`
+        return `風が抜けた！ ${words.use}を長押し：糸を巻く`
       }
-      if (session.tapCount === 0) return `${words.use}をちょん押し：糸を出す／止める`
+      if (session.tapCount === 0) return `${words.use}：糸を出す／止める`
       if (session.windCount === 0) return `${words.use}を長押し：糸を巻く`
       if (words.twoHands && session.airTime < 120) {
-        if (session.crankCount === 0) return '反対の手でハンドルを握って回す：少しずつ巻く／出す'
-        if (session.pinchCount === 0) return '糸を握って引く。リールを離せば両手でたぐれる'
+        if (session.crankCount === 0) return '反対の手でハンドルを回す：巻く／出す'
+        if (session.pinchCount === 0) return '糸を握って引く'
       }
       return ''
     }

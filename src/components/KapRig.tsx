@@ -1,9 +1,10 @@
 import { cameraAt, Hanger, loadOut, type KiteDesign } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Euler, type Group, Quaternion, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, type Group, Quaternion, Vector3 } from 'three'
 import { pointBelow } from '../line'
 import type { FlightView } from '../rig'
+import { useDim } from '../graphics'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
@@ -19,7 +20,7 @@ const PASSED = { picavet: 0.05, rod: 1 } as const
 
 /** The camera under somebody's line: hangs, turns its servos, and says where its lens is. */
 export function KapRig({ view, design }: { view: FlightView; design: KiteDesign }) {
-  const mount = design.camera
+  const mount = design.camera, dim = useDim()
   const group = useRef<Group>(null), cross = useRef<Group>(null), head = useRef<Group>(null), body = useRef<Group>(null)
   const state = useMemo(() => {
     const geometry = new BufferGeometry(), points = new BufferAttribute(new Float32Array(16 * 3), 3).setUsage(DynamicDrawUsage)
@@ -77,7 +78,7 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
   if (mount === 'none') return null
   return (
     <group ref={group} visible={false}>
-      <lineSegments geometry={state.geometry} frustumCulled={false}><lineBasicMaterial color="#f4f4f4" /></lineSegments>
+      <lineSegments geometry={state.geometry} frustumCulled={false}><lineBasicMaterial color={new Color(dim, dim, dim)} /></lineSegments>
       <group ref={cross}>
         {(mount === 'picavet' ? [Math.PI / 4, -Math.PI / 4] : []).map((turn) => (
           <mesh key={turn} rotation={[0, turn, 0]}>

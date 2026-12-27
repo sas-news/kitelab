@@ -10,7 +10,7 @@ import { CONTROL_WORDS } from '../../src/platform/device'
 import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetSettings, SLIDES, SWITCHES, valueAt } from '../../src/settings'
-import { createLand, EDGE, heightAt, type Land, sightEnd } from '../../src/land'
+import { BOWL, createLand, heightAt, type Land, Outlook, radiusOf, sightEnd, spotsOf } from '../../src/land'
 import { canTake, Helpers, isPullWord, nearestLine, receive, takeOver, tidy, touch } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
@@ -25,7 +25,7 @@ describe('hints', () => {
     s.take()
     expect(hintFor(s, words, false)).toContain('風を待って')
     run(s, 25)
-    expect(hintFor(s, words, false)).toContain('ちょん押し')
+    expect(hintFor(s, words, false)).toContain('糸を出す')
     s.press(); s.release()
     expect(reelLabel(s)).toContain('出しています')
     expect(hintFor(s, words, false)).toContain('長押し')
@@ -483,6 +483,23 @@ describe('the land beyond the hollow', () => {
     expect(land.houses.length / 3).toBeLessThan(4000)
   })
 
+  it('leaves out only what cannot be seen', () => {
+    const outlook = new Outlook(land), pieces = createLand(land).filter((p) => !p.bowl), ids = pieces.map((p) => outlook.add(spotsOf(p.geometry))), bowl = radiusOf(BOWL)
+    // Which piece a place belongs to: they come in two rounds of sixteen.
+    const pieceAt = (x: number, z: number) => (Math.hypot(x, z) > radiusOf(70) ? 16 : 0) + Math.floor(((Math.atan2(x, -z) / (Math.PI * 2) + 1) % 1) * 16)
+    let seen = 0, drawn = 0, views = 0
+    for (const [x, high, z] of [[0, 12, -30], [40, 30, -20], [-60, 60, 50], [0, 90, -80], [120, 140, 60]] as const) {
+      outlook.move(eye.set(x, high, z))
+      for (let a = 0; a < 6.28; a += 0.11) for (let up = -0.5; up < 0.2; up += 0.013) {
+        if (!sightEnd(land, eye, way.set(Math.sin(a), up, -Math.cos(a)).normalize(), end) || Math.hypot(end.x, end.z) < bowl + 40) continue
+        seen += 1
+        expect(outlook.shows(ids[pieceAt(end.x, end.z)]!, a, 0.02), `${x} ${high} ${z}: ${a.toFixed(2)} ${up.toFixed(2)}`).toBe(true)
+      }
+      for (let a = 0; a < 6.28; a += 0.5) { views += 1; drawn += ids.filter((id) => outlook.shows(id, a, 0.6)).length }
+    }
+    expect(seen).toBeGreaterThan(1000)
+    expect(drawn / views).toBeLessThan(ids.length * 0.5)
+  })
   it('has high mountains, that only a camera on the line sees', () => {
     // How far up the land reaches, looking south.
     const top = (high: number) => { let best = 0; for (let a = 2.2; a < 4.1; a += 0.03) for (let r = 700; r < 20000; r += 100) best = Math.max(best, (heightAt(land, Math.sin(a) * r, -Math.cos(a) * r) - high) / r); return best }

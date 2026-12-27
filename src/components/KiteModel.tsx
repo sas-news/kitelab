@@ -1,9 +1,9 @@
 import { KITES, type KiteDesign } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
 import { createSail, KITE_LOOKS, paintingOf } from '../kites'
-import { useDim, useLook } from '../graphics'
+import { useDim, useLook, useNight } from '../graphics'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
@@ -12,7 +12,7 @@ const UP = new Vector3(0, 1, 0)
 export function KiteModel({ design, strings = true }: { design: KiteDesign; strings?: boolean }) {
   const { shape: id, color } = design
   const look = KITE_LOOKS[id]
-  const real = useLook().graphics === 'real', night = useDim() < 1
+  const real = useLook().graphics === 'real', dim = useDim(), lit = useNight() && design.lights
   const parts = useMemo(() => {
     const { bridle: b } = KITES[id]
     const cords = new BufferGeometry()
@@ -31,16 +31,16 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
   return (
     <group scale={design.size}>
       <mesh geometry={parts.sail}>
-        {/* Thin cloth glows with the sky behind it: unlit from both sides, or a little self-lit. */}
+        {/* Thin cloth glows with the sky behind it, or at night with its own lights, like a paper lantern. */}
         {real
           ? <meshStandardMaterial
-              key={`${id}${color}real`} map={parts.painting} emissiveMap={parts.painting} emissive="#ffffff"
-              emissiveIntensity={night ? 0.42 : 0.16} roughness={0.75} side={DoubleSide}
+              key={`${id}${color}real`} map={parts.painting} emissiveMap={parts.painting} emissive={lit ? '#ffc98a' : '#ffffff'}
+              emissiveIntensity={lit ? 0.4 : 0.16 * dim} roughness={0.75} side={DoubleSide}
             />
           : <meshBasicMaterial key={`${id}${color}`} map={parts.painting} vertexColors side={DoubleSide} toneMapped={false} />}
       </mesh>
       {strings && look.ties.length > 0 && (
-        <lineSegments geometry={parts.cords}><lineBasicMaterial color="#ffffff" /></lineSegments>
+        <lineSegments geometry={parts.cords}><lineBasicMaterial color={new Color(dim, dim, dim)} /></lineSegments>
       )}
       {parts.sticks.map((s, i) => (
         <mesh key={i} position={s.position} quaternion={s.quaternion}>
@@ -56,6 +56,7 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
 
 /** うなり: a strung bow across the nose, whose band buzzes in the wind. */
 function Hummer({ y }: { y: number }) {
+  const dim = useDim()
   return (
     <group position={[0, y - 0.29, -0.05]}>
       <mesh rotation={[0, 0, Math.PI / 2 - 0.9]}>
@@ -64,7 +65,7 @@ function Hummer({ y }: { y: number }) {
       </mesh>
       <mesh position={[0, 0.224, 0]}>
         <boxGeometry args={[0.56, 0.022, 0.002]} />
-        <meshBasicMaterial color="#f4ead2" side={DoubleSide} />
+        <meshBasicMaterial color={new Color('#f4ead2').multiplyScalar(dim)} side={DoubleSide} />
       </mesh>
     </group>
   )
@@ -73,7 +74,7 @@ function Hummer({ y }: { y: number }) {
 const GLOW = ['#ffd257', '#7fe3ff', '#ff8a7a', '#b6ff8a']
 
 function Lights({ design }: { design: KiteDesign }) {
-  const group = useRef<Group>(null)
+  const group = useRef<Group>(null), night = useNight()
   const spots = useMemo(() => {
     const { wings, noseY, tailY } = KITES[design.shape]
     const z = design.shape === 'box' ? 0 : 0.02
@@ -89,7 +90,7 @@ function Lights({ design }: { design: KiteDesign }) {
         <group key={i} position={at}>
           <mesh><sphereGeometry args={[0.022, 8, 6]} /><meshBasicMaterial color={GLOW[i % 4]} toneMapped={false} fog={false} /></mesh>
           <mesh>
-            <sphereGeometry args={[0.07, 10, 8]} />
+            <sphereGeometry args={[night ? 0.12 : 0.07, 10, 8]} />
             <meshBasicMaterial color={GLOW[i % 4]} transparent opacity={0.3} depthWrite={false} toneMapped={false} fog={false} />
           </mesh>
         </group>

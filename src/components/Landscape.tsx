@@ -2,10 +2,10 @@ import { useGLTF } from '@react-three/drei'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
-import { BackSide, Color, DoubleSide, MathUtils, Mesh, NoColorSpace, type PerspectiveCamera, ShaderMaterial, SphereGeometry, SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3 } from 'three'
+import { BackSide, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, MathUtils, Mesh, MeshBasicMaterial, NoColorSpace, type PerspectiveCamera, ShaderMaterial, SphereGeometry, SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3 } from 'three'
 import { COLORS } from '../constants'
 import { HOURS, sunOf, useLook } from '../graphics'
-import { createLand, createNoise, type Land, REACH, readLand } from '../land'
+import { createLand, createNoise, type Land, Outlook, REACH, readLand, spotsOf } from '../land'
 import { createLandmarks } from '../landmarks'
 import { detectFlatDevice } from '../platform/device'
 import { lensOnly } from '../platform/view'
@@ -15,6 +15,8 @@ import { Sky } from '../sky'
 const f = (v: number) => v.toFixed(1)
 /** From this height on, a lens may see over the rim. */
 const ABOVE = 7
+/** Nearest thing beyond the bowl, as seen by a kite's camera. */
+const CLOSEST = 40
 /** Sun of the plain graphics, and the light of its sky. */
 const NOON = new Vector3(0.62, 0.62, 0.48).normalize()
 
@@ -37,12 +39,22 @@ const AIR = /* glsl */`
     return mix(hazeAt(way), c, left);
   }`
 const PLACE = /* glsl */`
-  // Kilometres are drawn within the reach of any lens: pulled in along the line of sight, so nothing looks different.
   vec4 onScreen(vec3 world) {
-    vec3 d = world - cameraPosition; float far = length(d);
-    if (far > 500.0) world = cameraPosition + d / far * (500.0 + 820.0 * (far - 500.0) / (far + 3500.0));
-    return projectionMatrix * viewMatrix * vec4(world, 1.0);
+    #ifdef FAR
+      // Beyond the bowl there is nothing nearer than this, so depth has a range of its own, a hundred
+      // times finer: a hand's breadth on a house two kilometres away stays in front of the wall behind it.
+      vec4 p = projectionMatrix * viewMatrix * vec4(world, 1.0);
+      p.z = p.w * ${((60000 + CLOSEST) / (60000 - CLOSEST)).toFixed(8)} - ${(2 * 60000 * CLOSEST / (60000 - CLOSEST)).toFixed(6)};
+      return p;
+    #else
+      // Drawn within the reach of any lens: pulled in along the line of sight, so nothing looks different.
+      vec3 d = world - cameraPosition; float far = length(d);
+      if (far > 500.0) world = cameraPosition + d / far * (500.0 + 820.0 * (far - 500.0) / (far + 3500.0));
+      return projectionMatrix * viewMatrix * vec4(world, 1.0);
+    #endif
   }`
+/** What is drawn first, before the near things and with a depth of its own; the sky goes before that. */
+const FIRST = -8, SKY = { first: -10, last: 5 }
 function createUniforms() {
   return {
     uNoise: { value: null as Texture | null }, uAir: { value: null as Texture | null }, uTurf: { value: null as Texture | null }, uColour: { value: null as Texture | null }, uRelief: { value: null as Texture | null },
@@ -52,9 +64,9 @@ function createUniforms() {
 }
 type Uniforms = ReturnType<typeof createUniforms>
 
-function landMaterial(uniforms: Uniforms, real: boolean): ShaderMaterial {
+function landMaterial(uniforms: Uniforms, real: boolean, far: boolean): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms, defines: real ? { REAL: '' } : {},
+    uniforms, defines: { ...(real && { REAL: '' }), ...(far && { FAR: '' }) },
     vertexShader: /* glsl */`
       varying vec3 vAt, vWorld;
       ${PLACE}
@@ -142,9 +154,9 @@ function turfMaterial(uniforms: Uniforms, real: boolean): ShaderMaterial {
 }
 
 /** Trees, houses and whatever else has been put up. */
-function thingMaterial(uniforms: Uniforms, real: boolean, foliage: boolean): ShaderMaterial {
+function thingMaterial(uniforms: Uniforms, real: boolean, foliage: boolean, far: boolean): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms, defines: { ...(real && { REAL: '' }), ...(foliage && { FOLIAGE: '' }) }, side: DoubleSide,
+    uniforms, defines: { ...(real && { REAL: '' }), ...(foliage && { FOLIAGE: '' }), ...(far && { FAR: '' }) }, side: DoubleSide,
     vertexShader: /* glsl */`
       attribute vec4 aTone; varying vec4 vTone; varying vec3 vNormal, vWorld, vSpot; varying float vOwn; uniform vec2 uWind; uniform float uTime;
       ${PLACE}
@@ -196,6 +208,9 @@ function thingMaterial(uniforms: Uniforms, real: boolean, foliage: boolean): Sha
         float mass = smoothstep(1500.0, 5000.0, far);
         tone = mix(tone, vec3(0.36, 0.35, 0.34), 0.6 * mass);
         n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.45 * mass));
+        #else
+        // Leaves that have become finer than the picture would sparkle: they run together into one crown.
+        n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.7 * smoothstep(150.0, 1200.0, far)));
         #endif
         vec3 lit = tone * (uSunlight * (max(0.0, dot(n, uSun)) * 0.86 + 0.14) * sun + uSkylight * (0.6 + 0.4 * n.y));
         lit = mix(lit, vec3(1.0, 0.72, 0.36) * 0.9, min(1.0, glow) * uNight);
@@ -246,15 +261,29 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
   const [colour, relief] = useLoader(TextureLoader, [`${baseUrl}${picture}`, `${baseUrl}land-relief.jpg`]) as [Texture, Texture]
   const land = useMemo<Land>(() => readLand(scene), [scene])
   const made = useMemo(() => {
-    const uniforms = createUniforms(), ground = landMaterial(uniforms, real), lawn = turfMaterial(uniforms, real), things = thingMaterial(uniforms, real, false), foliage = thingMaterial(uniforms, real, true)
-    const pieces = createLand(land).map((piece) => { const mesh = new Mesh(piece.geometry, ground); mesh.frustumCulled = false; return { ...piece, mesh } })
+    const uniforms = createUniforms(), lawn = turfMaterial(uniforms, real), ground = landMaterial(uniforms, real, false), foliage = thingMaterial(uniforms, real, true, false)
+    const country = landMaterial(uniforms, real, true), things = thingMaterial(uniforms, real, false, true), woodland = thingMaterial(uniforms, real, true, true)
+    const outlook = new Outlook(land), marks = createLandmarks(land, foliage, things, woodland)
+    const bowl: Mesh[] = [], lots: { mesh: Mesh; id: number }[] = []
+    for (const piece of createLand(land)) {
+      if (piece.bowl) { bowl.push(new Mesh(piece.geometry, lawn)); continue }
+      lots.push({ mesh: new Mesh(piece.geometry, country), id: outlook.add(spotsOf(piece.geometry)) })
+    }
+    for (const { mesh, spots } of marks.lots) lots.push({ mesh, id: outlook.add(spots) })
+    // Between the far and the near: from here on depth is measured afresh.
+    const divide = new Mesh(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(new Float32Array(9), 3)), new MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }))
+    divide.renderOrder = FIRST + 1
+    divide.onBeforeRender = (gl) => { gl.state.buffers.depth.setMask(true); gl.clearDepth() }
+    for (const mesh of [divide, ...lots.map((l) => l.mesh), ...marks.loose]) { mesh.frustumCulled = false; if (mesh !== divide) mesh.renderOrder = FIRST }
     const noise = createNoise(), deep = real ? new Sky(noise, strong) : null, sky = real ? null : new Mesh(new SphereGeometry(950, 32, 20), skyMaterial(uniforms))
-    if (sky) { sky.renderOrder = -10; sky.frustumCulled = false }
-    return { uniforms, ground, lawn, things, foliage, pieces, sky, deep, marks: createLandmarks(land, things, foliage), noise }
+    if (sky) sky.frustumCulled = false
+    return { uniforms, ground, lawn, materials: [ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
   }, [land, real])
   useEffect(() => () => {
-    made.ground.dispose(); made.lawn.dispose(); made.things.dispose(); made.foliage.dispose(); made.deep?.dispose(); made.noise.dispose(); made.marks.dispose()
-    for (const { geometry } of made.pieces) geometry.dispose()
+    for (const m of made.materials) m.dispose()
+    made.deep?.dispose(); made.noise.dispose(); made.marks.dispose()
+    for (const { geometry } of [...made.bowl, ...made.lots.map((l) => l.mesh), made.divide]) geometry.dispose()
+    made.divide.material.dispose()
     if (made.sky) { made.sky.geometry.dispose(); made.sky.material.dispose() }
   }, [made])
   useEffect(() => { rig.land = land; return () => { if (rig.land === land) rig.land = null } }, [land, rig])
@@ -285,17 +314,21 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
 
   // Before each picture through a lens: put up what that lens can see. Afterwards nobody else is troubled with it.
   useEffect(() => {
-    const eye = new Vector3(), way = new Vector3(), { pieces, marks, uniforms } = made
+    const eye = new Vector3(), way = new Vector3(), { bowl, lots, divide, marks, outlook, uniforms } = made
     const show = (lens: PerspectiveCamera | null) => {
-      const high = lens ? eye.setFromMatrixPosition(lens.matrixWorld).y : 0, over = high > ABOVE
-      if (lens) way.set(0, 0, -1).transformDirection(lens.matrixWorld)
-      const wide = lens ? Math.atan(Math.tan(lens.fov * Math.PI / 360) * Math.hypot(1, lens.aspect)) : 0, bearing = Math.atan2(way.x, -way.z), steep = Math.abs(way.y) > 0.75
-      const seen = (b: number, half: number) => over && (steep || Math.abs(Math.atan2(Math.sin(b - bearing), Math.cos(b - bearing))) < half + wide / Math.max(0.35, Math.hypot(way.x, way.z)) + 0.05)
-      pieces.forEach(({ mesh, bearing: b, half }, i) => { mesh.visible = i === 0 || seen(b, half) })
-      pieces[0]!.mesh.material = lens ? made.ground : made.lawn
-      for (const { mesh, bearing: b, half } of marks.woods) mesh.visible = seen(b, half)
-      for (const o of marks.far) o.visible = over
-      if (over) marks.move(uniforms.uTime.value)
+      if (lens) { eye.setFromMatrixPosition(lens.matrixWorld); way.set(0, 0, -1).transformDirection(lens.matrixWorld) }
+      const over = lens !== null && eye.y > ABOVE
+      // Looking steeply down or up, a picture takes in every direction.
+      const level = Math.hypot(way.x, way.z), half = lens && level > 0.66 ? Math.atan(Math.tan(lens.fov * Math.PI / 360) * Math.hypot(1, lens.aspect)) / level : Math.PI, bearing = Math.atan2(way.x, -way.z)
+      if (over) { outlook.move(eye); marks.move(uniforms.uTime.value) }
+      for (const { mesh, id } of lots) mesh.visible = over && outlook.shows(id, bearing, half)
+      for (const mesh of marks.loose) mesh.visible = over
+      for (const mesh of marks.inner) mesh.visible = over
+      for (const mesh of bowl) mesh.material = lens ? made.ground : made.lawn
+      divide.visible = over
+      // With nothing far to go before it, the sky comes last, and only where nothing hides it.
+      if (made.sky) made.sky.renderOrder = over ? SKY.first : SKY.last
+      if (made.deep) { made.deep.mesh.renderOrder = over ? SKY.first : SKY.last; made.deep.stars.renderOrder = made.deep.mesh.renderOrder + 1 }
     }
     show(null)
     lensOnly.add(show)
@@ -322,8 +355,7 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     <group>
       {made.sky && <primitive object={made.sky} />}
       {made.deep && <><primitive object={made.deep.mesh} /><primitive object={made.deep.stars} /></>}
-      {made.pieces.map(({ mesh }, i) => <primitive key={i} object={mesh} />)}
-      {[...made.marks.near, ...made.marks.woods.map((w) => w.mesh), ...made.marks.far].map((o, i) => <primitive key={`m${i}`} object={o} />)}
+      {[...made.bowl, ...made.marks.near, ...made.marks.inner, ...made.lots.map((l) => l.mesh), ...made.marks.loose, made.divide].map((o, i) => <primitive key={i} object={o} />)}
     </group>
   )
 }

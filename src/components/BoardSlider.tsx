@@ -14,10 +14,11 @@ const CENTRE = new Vector2(0, 0), SIDES = ['left', 'right'] as const
 /** The whole of a slider, and the part below the words that takes hold. */
 export const SLIDER_TALL = 0.118
 const PAD = 0.05
-/** Room to miss by, above and below: rows lie close together. */
-const GRIP_TALL = 0.105
-/** Moved less than this, as a part of the way, it was a tap. */
-const STIR = 0.012
+/** What can be taken hold of lies evenly about the track, as far as the next row allows. */
+const GRIP_TALL = 0.084
+/** Where the front of the knob is. Aim is taken at what one sees, so it is measured there and not on the board behind: from aside and above the two are not in the same place. */
+const FRONT = 0.008
+const KNOB = 0.024
 /** The track, below the words. */
 const LOW = -0.022
 /** The platform's own reach. */
@@ -39,10 +40,10 @@ interface Props {
 type Hold = Side | 'crosshair' | 'finger'
 
 /**
- * A number to take hold of, anywhere on its row. Nothing jumps: the knob moves by as much as the
- * hand does, for as long as the button, finger or trigger is down, however far one strays above or
- * below. A mere tap moves it one step to the side it was tapped on. XRift says only that a button
- * was pressed, not where: that is worked out here.
+ * A number on a track. Pressed beside the knob, the knob comes there at once; pressed on it, it stays
+ * under the hand as it was taken. Either way it goes along for as long as the button, finger or
+ * trigger is down, however far one strays above or below. XRift says only that a button was
+ * pressed, not where: that is worked out here.
  */
 export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Props) {
   const { baseUrl } = useXRift()
@@ -52,7 +53,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
   const [own, setOwn] = useState<number | null>(null)
   const length = width - PAD * 2
   const t = useMemo(() => ({
-    caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, asked: false, pressed: null as { hold: Hold; where: number } | null, from: 0, begun: 0, where: 0, stirred: false, sent: NaN, rest: 0, down: { left: true, right: true }, finger: 0, hover: false,
+    caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, asked: false, pressed: null as { hold: Hold; where: number } | null, from: 0, begun: 0, where: 0, sent: NaN, rest: 0, down: { left: true, right: true }, finger: 0, hover: false,
   }), [])
   useEffect(() => pointers.watch(), [])
 
@@ -62,11 +63,11 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
     if (!node) return null
     node.updateWorldMatrix(true, false)
     t.normal.set(0, 0, 1).transformDirection(node.matrixWorld)
-    t.plane.setFromNormalAndCoplanarPoint(t.normal, t.hit.setFromMatrixPosition(node.matrixWorld))
+    t.plane.setFromNormalAndCoplanarPoint(t.normal, node.localToWorld(t.hit.set(0, LOW, FRONT)))
     if (ray.direction.dot(t.normal) > -0.05 || !ray.intersectPlane(t.plane, t.hit)) return null
     const far = ray.origin.distanceTo(t.hit)
     node.worldToLocal(t.hit)
-    if (!held && (far > REACH + 0.3 || Math.abs(t.hit.x) > width / 2 || Math.abs(t.hit.y) > GRIP_TALL / 2)) return null
+    if (!held && (far > REACH + 0.3 || Math.abs(t.hit.x) > width / 2 || Math.abs(t.hit.y - LOW) > GRIP_TALL / 2)) return null
     return t.hit.x / length + 0.5
   }, [length, t, width])
 
@@ -89,7 +90,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
   const partOf = (v: number) => MathUtils.clamp((v - min) / (max - min), 0, 1)
 
   useFrame(({ camera }, delta) => {
-    const take = (hold: Hold, where: number) => { t.hold = hold; t.from = t.where = where; t.begun = partOf(shown); t.stirred = false; t.sent = shown }
+    const take = (hold: Hold, where: number) => { t.hold = hold; t.from = t.where = where; t.begun = Math.abs(where - partOf(shown)) * length < KNOB * 1.3 ? partOf(shown) : MathUtils.clamp(where, 0, 1); t.sent = shown }
     const crosshair = () => { t.caster.setFromCamera(CENTRE, camera); return t.caster.ray }
     const finger = () => { pointers.cast(t.caster, camera, gl.domElement); return t.caster.ray }
     let hover = false, once = false
@@ -126,14 +127,8 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
         // A held-out arm trembles.
         if (where !== null) t.where += (where - t.where) * (side ? 1 - Math.exp(-delta * 18) : 1)
       }
-      if (Math.abs(t.where - t.from) > STIR) t.stirred = true
-      let next = shown
-      if (t.stirred) {
-        const part = t.begun + t.where - t.from
-        // Pushed beyond the end, it comes back as soon as the hand does.
-        if (part < 0 || part > 1) t.from += part - MathUtils.clamp(part, 0, 1)
-        next = valueAt(slide, part)
-      } else if (ends) next = valueAt(slide, partOf(shown) + Math.sign(t.where - partOf(shown)) * slide.step / (max - min))
+      // Up to half a knob off it stays that much off; beyond the ends it waits there for the hand.
+      const next = valueAt(slide, t.begun + t.where - t.from)
       if (next !== t.sent || ends) {
         t.sent = ends ? NaN : next
         setOwn(next)
@@ -155,12 +150,12 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
       <Text {...style} fontSize={0.036} color="#59656d" position={[-width / 2 + 0.03, 0.034, 0.016]} anchorX="left">{slide.label}</Text>
       <Text {...style} fontSize={0.042} color={COLORS.navy} position={[width / 2 - 0.03, 0.034, 0.016]} anchorX="right">{slide.show(shown)}</Text>
       <group ref={face} position={[0, 0, 0.014]}>
-        <Interactable id={id} onInteract={press} interactionText={`${slide.label}：押したまま左右へ`}>
+        <group position={[0, LOW, 0]}><Interactable id={id} onInteract={press} interactionText={slide.label}>
           <mesh position={[0, 0, -0.002]}><boxGeometry args={[width, GRIP_TALL, 0.004]} /><Surface color="#ebe3cd" kind="paper" glow={0.25} /></mesh>
-        </Interactable>
+        </Interactable></group>
         <mesh position={[0, LOW, 0.002]}><planeGeometry args={[length, 0.014]} /><meshBasicMaterial color="#b9b29c" /></mesh>
         <mesh position={[(x - length / 2) / 2, LOW, 0.003]} scale={[Math.max(1e-4, x + length / 2), 1, 1]}><planeGeometry args={[1, 0.014]} /><meshBasicMaterial color={COLORS.navy} /></mesh>
-        <mesh ref={knob} position={[x, LOW, 0.008]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.024, 0.024, 0.016, 24]} /><Surface color={COLORS.red} glow={0.3} /></mesh>
+        <mesh ref={knob} position={[x, LOW, FRONT / 2 + 0.001]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[KNOB, KNOB, FRONT - 0.002, 24]} /><Surface color={COLORS.red} glow={0.3} /></mesh>
       </group>
     </group>
   )

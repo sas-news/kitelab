@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, type Mesh, type Object3D, RepeatWrapping, RGBAFormat, Sphere, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, type Mesh, type Object3D, RepeatWrapping, RGBAFormat, Vector3 } from 'three'
 
 /**
  * The land beyond the hollow, as scripts/terrain.mjs makes it. The players stand in a shallow bowl
@@ -47,8 +47,10 @@ export function sightEnd(land: Land, from: Vector3, way: Vector3, out: Vector3):
 }
 
 const SECTORS = 16
-export interface Piece { geometry: BufferGeometry; /** Which way it lies, and how far to either side, radians; the bowl lies all round. */ bearing: number; half: number }
-/** The bowl first, then the land around it, cut like a cake so that only what is in the picture need be drawn. */
+/** The flat middle is one piece; around it the bowl is cut in this many, the land beyond in twice as many. */
+const HEART = 5, SIDES = 8, NEARER = 70
+export interface Piece { geometry: BufferGeometry; /** A part of the bowl, which the players see too. */ bowl: boolean }
+/** The bowl, then the land around it, cut like a cake and once across, so that only what is in the picture need be drawn. */
 export function createLand({ heights }: Land): Piece[] {
   const piece = (from: number, to: number, first: number, count: number): BufferGeometry => {
     const rows = to - from + 1, cols = count + 1, position = new Float32Array(rows * cols * 3), index = new Uint16Array((rows - 1) * count * 6)
@@ -61,15 +63,70 @@ export function createLand({ heights }: Land): Piece[] {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new BufferAttribute(position, 3))
     geometry.setIndex(new BufferAttribute(index, 1))
-    geometry.boundingSphere = new Sphere(new Vector3(), REACH * 2)
+    geometry.computeBoundingSphere()
     return geometry
   }
-  const wide = ROUND / SECTORS
-  return [
-    { geometry: piece(0, BOWL, 0, ROUND), bearing: 0, half: Math.PI },
-    ...Array.from({ length: SECTORS }, (_, i) => ({ geometry: piece(BOWL, RINGS, i * wide, wide), bearing: (i + 0.5) / SECTORS * Math.PI * 2, half: Math.PI / SECTORS })),
-  ]
+  const cut = (from: number, to: number, parts: number, bowl: boolean): Piece[] => Array.from({ length: parts }, (_, i) => ({ geometry: piece(from, to, i * ROUND / parts, ROUND / parts), bowl }))
+  return [...cut(0, HEART, 1, true), ...cut(HEART, BOWL, SIDES, true), ...cut(BOWL, NEARER, SECTORS, false), ...cut(NEARER, RINGS, SECTORS, false)]
 }
+
+/** A few points of a piece of land, by which `Outlook` knows it. */
+export function spotsOf(geometry: BufferGeometry): Float32Array {
+  const at = geometry.getAttribute('position'), spots: number[] = []
+  for (let i = 0; i < at.count; i += 7) spots.push(at.getX(i), at.getY(i), at.getZ(i))
+  return Float32Array.from(spots)
+}
+
+const ROUND_VIEW = 72
+/**
+ * What the rim leaves to be seen from where a lens hangs. Everything beyond the bowl is known here by
+ * a few of its points; it is drawn only if one of them clears the rim and lies in the picture.
+ */
+export class Outlook {
+  private readonly rim = new Float32Array(ROUND_VIEW)
+  private readonly from = new Vector3(NaN)
+  private readonly groups: { spots: Float32Array; bearing: number; half: number; clear: boolean }[] = []
+  constructor(private readonly land: Land) {}
+
+  /** `spots`: x, height of the top, z. Gives the number to ask by. */
+  add(spots: Float32Array): number { return this.groups.push({ spots, bearing: 0, half: 0, clear: true }) - 1 }
+
+  /** Looks round anew, once the lens has moved far enough to matter. */
+  move(eye: Vector3): void {
+    if (this.from.distanceToSquared(eye) < 2) return
+    this.from.copy(eye)
+    const { rim } = this, wide = radiusOf(BOWL) - 5
+    for (let k = 0; k < ROUND_VIEW; k += 1) {
+      const a = k / ROUND_VIEW * Math.PI * 2, x = Math.sin(a), z = -Math.cos(a)
+      rim[k] = -9
+      for (let r = 40; r < 1100; r *= 1.09) {
+        const u = eye.x + x * r, v = eye.z + z * r
+        if (Math.hypot(u, v) > wide) break
+        rim[k] = Math.max(rim[k]!, (heightAt(this.land, u, v) - eye.y) / r)
+      }
+    }
+    for (const g of this.groups) {
+      const { spots } = g, n = spots.length / 3
+      let x = 0, z = 0
+      for (let i = 0; i < n; i += 1) { x += spots[i * 3]!; z += spots[i * 3 + 2]! }
+      g.bearing = Math.atan2(x / n - eye.x, eye.z - z / n)
+      g.half = 0; g.clear = false
+      for (let i = 0; i < n; i += 1) {
+        const dx = spots[i * 3]! - eye.x, dz = spots[i * 3 + 2]! - eye.z, b = Math.atan2(dx, -dz), k = ((b / (Math.PI * 2) + 1) % 1) * ROUND_VIEW, j = Math.floor(k) % ROUND_VIEW
+        g.half = Math.max(g.half, Math.abs(turn(b - g.bearing)))
+        // A little to spare: the points are but a few, and so are the ways looked.
+        if ((spots[i * 3 + 1]! - eye.y) / Math.hypot(dx, dz) > Math.min(rim[j]!, rim[(j + 1) % ROUND_VIEW]!) - 0.02) g.clear = true
+      }
+    }
+  }
+
+  /** Whether it is worth drawing, for a lens that looks `bearing` and takes in `half` to either side. */
+  shows(id: number, bearing: number, half: number): boolean {
+    const g = this.groups[id]!
+    return g.clear && Math.abs(turn(g.bearing - bearing)) < g.half + half + 0.06
+  }
+}
+const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 function random(seed: number): () => number {
   let state = seed
