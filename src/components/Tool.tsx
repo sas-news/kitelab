@@ -32,9 +32,10 @@ const FRESH: Stock = { next: 0, out: [] }
 /**
  * A supply of one thing: whoever takes one finds the next already lying there, so nobody has to
  * wait for their turn. All players see the same ones, in hands and wherever they were left.
+ * Of a `single` thing there is only the one, and the next number is for when it is put back.
  * `recall` clears away those the player has taken and let go of.
  */
-export function Supply({ name, children, ...tool }: Common & { name: string; children: (id: string) => ReactNode }) {
+export function Supply({ name, single = false, children, ...tool }: Common & { name: string; /** There is just this one, for whoever takes it. */ single?: boolean; children: (id: string) => ReactNode }) {
   const { rig } = tool
   const [shared, setShared] = useInstanceState<Stock>(`kitelab-supply-${name}`, FRESH)
   const { localUser, remoteUsers } = useUsers()
@@ -60,7 +61,9 @@ export function Supply({ name, children, ...tool }: Common & { name: string; chi
     if (!stock.out.every(stays)) change((s) => ({ ...s, out: s.out.filter(stays) }))
   })
   // Numbers are never used twice: the platform remembers where each one was left.
-  return [...stock.out.map((o) => o.n), stock.next].map((n) => (
+  const shown = stock.out.map((o) => o.n)
+  if (!single || shown.length === 0) shown.push(stock.next)
+  return shown.map((n) => (
     <Tool key={n} {...tool} id={idOf(n)} onTaken={() => take(n)}>{children(idOf(n))}</Tool>
   ))
 }

@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
 import { createSail, KITE_LOOKS, paintingOf } from '../kites'
-import { useLook } from '../graphics'
+import { useDim, useLook } from '../graphics'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
@@ -12,7 +12,7 @@ const UP = new Vector3(0, 1, 0)
 export function KiteModel({ design, strings = true }: { design: KiteDesign; strings?: boolean }) {
   const { shape: id, color } = design
   const look = KITE_LOOKS[id]
-  const real = useLook().graphics === 'real'
+  const real = useLook().graphics === 'real', night = useDim() < 1
   const parts = useMemo(() => {
     const { bridle: b } = KITES[id]
     const cords = new BufferGeometry()
@@ -35,7 +35,7 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
         {real
           ? <meshStandardMaterial
               key={`${id}${color}real`} map={parts.painting} emissiveMap={parts.painting} emissive="#ffffff"
-              emissiveIntensity={0.16} roughness={0.75} side={DoubleSide}
+              emissiveIntensity={night ? 0.42 : 0.16} roughness={0.75} side={DoubleSide}
             />
           : <meshBasicMaterial key={`${id}${color}`} map={parts.painting} vertexColors side={DoubleSide} toneMapped={false} />}
       </mesh>

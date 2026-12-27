@@ -87,6 +87,7 @@ if (part === 'wheel') {
   const spin = () => page.evaluate(`(async () => { const r = window.kitelab, id = r.inHand[0].id; let t = r.root, hit; t.traverse((o) => { if (Object.values(o.userData).includes(id)) hit = o })
     let wheel; hit.traverse((o) => { if (o.geometry?.attributes.color && !wheel) wheel = o })
     const from = wheel.rotation.z, at = performance.now(); await new Promise((ok) => setTimeout(ok, 500)); return (wheel.rotation.z - from) / (performance.now() - at) * 1000 })()`) as Promise<number>
+  check('and there is only the one', (await all('wheel0')).length === 1, await all('wheel0'))
   await get('Object.assign(r.goal, { speed: 0.5, gust: 0, turbulence: 0 })')
   await page.waitForTimeout(5000)
   const still = await spin()

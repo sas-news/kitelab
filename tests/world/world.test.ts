@@ -212,7 +212,7 @@ describe('playing together', () => {
       const now = i / 60
       // Their clock is 1000 s ahead, and packets take 50–90 ms.
       if (i % 6 === 0) peer.push(JSON.parse(JSON.stringify(encode(rig.active))), 1000 + now, now + 0.05 + 0.04 * ((i / 6) % 2))
-      if (peer.update(now, KITES.diamond.bridle) && i > 60) {
+      if (peer.update(now) && i > 60) {
         const a = rig.render.position, b = peer.render.position
         seen.push(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z))
         expect(Math.hypot(b.x - peer.render.nodes[72]!, b.y - peer.render.nodes[73]!, b.z - peer.render.nodes[74]!)).toBeLessThan(0.6)
@@ -269,7 +269,7 @@ describe('playing together', () => {
     for (let i = 0; i < 70 * 60; i += 1) {
       const now = i / 60, turn = Math.min(1, Math.max(0, now - 30) / 8) * Math.PI * 2
       one.active.tip.set(-1.5, 1.2, 0); two.active.tip.set(-1.5 + 3 * Math.cos(turn), 1.2, 3 * Math.sin(turn))
-      a.update(now, KITES.delta.bridle); b.update(now, KITES.diamond.bridle)
+      a.update(now); b.update(now)
       for (const r of rigs) {
         r.active.start.copy(r.active.tip)
         updateTangles(r, 1 / 60)

@@ -99,7 +99,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
 
   const sky = SKY_LEVELS.find((s) => s.id === rig.sky)!
   const slide = (s: typeof SLIDES[number], id: string, at: [number, number], width: number) => (
-    <BoardSlider key={id} rig={rig} id={`kitelab-${id}`} slide={s} value={s.get(rig)} at={at} width={width} onChange={(v) => { s.set(rig, v); setPresses((n) => n + 1) }} />
+    <BoardSlider key={id} rig={rig} id={`kitelab-${id}`} slide={s} value={s.get(rig)} at={at} width={width} onChange={(v, done) => { s.set(rig, v); if (done) setPresses((n) => n + 1) }} />
   )
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number], ink?: string) => (
     <BoardButton key={id} id={`kitelab-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} ink={ink} />
@@ -133,7 +133,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
             {rig.custom ? '自分で調整した空' : sky.note}
           </Text>
           {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? 'もとの空にもどす' : 'むずかしさを変える', PURPLE, [-0.42, 1.18], [0.8, 0.13])}
-          {slide(WIND_SLIDE, 'wind', [0.42, 1.18], 0.8)}
+          {slide(WIND_SLIDE, 'wind', [0.42, 1.185], 0.8)}
           {button('launch', '凧を揚げなおす', '凧をとりに行って揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
           {button('recall', '道具をもどす', 'リールをもどし、出した双眼鏡と送信機を片づける', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
@@ -145,12 +145,12 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
       ) : (
         <group key="settings">
           <Text font={font} fontSize={0.08} color={COLORS.red} position={[0, 1.88, 0.01]} anchorY="middle">くわしい設定</Text>
-          {SLIDES.map((s, i) => slide(s, s.id, [i % 2 ? 0.42 : -0.42, 1.77 - Math.floor(i / 2) * 0.115], 0.8))}
+          {SLIDES.map((s, i) => slide(s, s.id, [i % 2 ? 0.42 : -0.42, 1.76 - Math.floor(i / 2) * 0.128], 0.8))}
           {SWITCHES.map(({ id, label, show }, i) => (
-            <BoardRow key={id} id={`kitelab-${id}`} label={label} value={show(rig)} at={i ? [-0.42, 1.08] : [0.42, 1.195]} width={0.8} onPress={press} />
+            <BoardRow key={id} id={`kitelab-${id}`} label={label} value={show(rig)} at={i ? [-0.42, 1.0] : [0.42, 1.12]} width={0.8} onPress={press} />
           ))}
-          <BoardRow id="kitelab-graphics" label="画質" value={look.graphics === 'real' ? 'リアルβ' : 'ふつう'} at={[0.42, 1.08]} width={0.8} onPress={press} />
-          {look.graphics === 'real' && <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[0.42, 0.965]} width={0.8} onPress={press} />}
+          <BoardRow id="kitelab-graphics" label="画質" value={look.graphics === 'real' ? 'リアルβ' : 'ふつう'} at={[0.42, 1.0]} width={0.8} onPress={press} />
+          {look.graphics === 'real' && <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[0.42, 0.9]} width={0.8} onPress={press} />}
           {button('reset', '初期値にもどす', 'すべて初期値にもどす', COLORS.red, [-0.42, 0.75], [0.8, 0.12])}
           {button('page', 'とじる', 'もとの看板にもどる', GREEN, [0.42, 0.75], [0.8, 0.12])}
         </group>

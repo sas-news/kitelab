@@ -3,6 +3,7 @@ import type { Peer } from './net'
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
 import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
+import type { Knot } from './tangles'
 import { Euler, type Object3D, Vector3, type Quaternion } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
@@ -53,6 +54,8 @@ export interface FlightView {
   /** The camera on the line, if the design has one. */
   readonly kap: Kap
   readonly design: KiteDesign
+  /** Where the line is wound together with others, for drawing. */
+  readonly knots: readonly Knot[]
 }
 
 /** The part of the weather all players share. */
@@ -76,6 +79,7 @@ export class Flight implements FlightView {
   readonly kap = new Kap()
   /** Where its line is caught in others, how far round (0 when free), and how many reports of it have gone out. */
   readonly snags: Snag[] = []
+  readonly knots: Knot[] = []
   knot = 0
   told = 0
   render: RenderState
@@ -118,7 +122,7 @@ export class Flight implements FlightView {
 
 /** What the rig passes on from the flight at hand. */
 const OF_FLIGHT = [
-  'session', 'tip', 'start', 'tag', 'kap', 'render', 'reel', 'held', 'hand', 'lean', 'spool', 'carrying', 'hudPose', 'design',
+  'session', 'tip', 'start', 'tag', 'kap', 'render', 'reel', 'held', 'hand', 'lean', 'spool', 'carrying', 'hudPose', 'design', 'knots',
   'slackLines', 'time', 'flying', 'out', 'max', 'tension', 'strain', 'cut',
 ] as const
 type OfFlight = Pick<Flight, typeof OF_FLIGHT[number]>

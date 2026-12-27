@@ -4,13 +4,20 @@ import {
   Color, CylinderGeometry, InstancedBufferAttribute, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3,
 } from 'three'
 import { ROPE_PIECES } from '@kitelab/kpe'
+import { useDim } from '../graphics'
 import { LINE_LOOKS } from '../kites'
 import type { FlightView } from '../rig'
 
 const UP = new Vector3(0, 1, 0)
 const SLACK = new Color('#ffffff')
 const TIGHT = new Color('#ff6a2d')
-const PIECES = 80
+const PLAIN = 80
+/** More of them where the line is wound together with another: per knot, and at most this many knots. */
+const PER_KNOT = 26, KNOTS = 3
+const PIECES = PLAIN + PER_KNOT * KNOTS
+/** How far the drawn line is to be moved at one spot, metres. */
+interface Pin { at: number; x: number; y: number; z: number }
+const LOOSE_END: Pin = { at: 0, x: 0, y: 0, z: 0 }, FAR_END: Pin = { at: 1, x: 0, y: 0, z: 0 }
 /** Room for the slack behind three hands. */
 const SLACK_PIECES = ROPE_PIECES * 3
 
@@ -55,8 +62,9 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
   const temp = useMemo(() => ({
     a: new Vector3(), b: new Vector3(), dir: new Vector3(), mid: new Vector3(), scale: new Vector3(),
     side: new Vector3(), q: new Quaternion(), m: new Matrix4(), color: new Color(),
-    air: { x: 0, y: 0, z: 0 },
+    air: { x: 0, y: 0, z: 0 }, spots: new Float32Array(PIECES), pins: [] as Pin[], away: new Vector3(),
   }), [])
+  const dim = useDim()
   useEffect(() => () => { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); mesh.dispose() }, [mesh])
 
   useFrame(() => {
@@ -73,21 +81,49 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
     const run = mesh.geometry.getAttribute(RUN), behind = view.out - view.flying
     let along = behind - view.out
     a.set(at(0, 0), at(0, 1), at(0, 2))
-    for (let i = 0; i < PIECES; i += 1) {
-      // Quadratic spacing: centimetres at the hand, metres near the kite.
-      const u = ((i + 1) / PIECES) ** 2 * last
-      const j = Math.min(last - 1, Math.floor(u)), t = u - j
+    // Where to look along the line, 0 to 1. Quadratic: centimetres at the hand, metres near the kite.
+    const knots = view.knots.slice(0, KNOTS), { spots, pins, away } = temp
+    let count = 0
+    for (let i = 0; i < PLAIN; i += 1) spots[count++] = ((i + 1) / PLAIN) ** 2
+    const curve = (u: number, out: Vector3) => {
+      const j = Math.min(last - 1, Math.floor(u * last)), t = u * last - j
       for (let k = 0; k < 3; k += 1) {
         const p1 = at(j, k), p2 = at(j + 1, k)
         const p0 = j > 0 ? at(j - 1, k) : 2 * p1 - p2, p3 = j < last - 1 ? at(j + 2, k) : 2 * p2 - p1
-        b.setComponent(k, p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))))
+        out.setComponent(k, p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))))
       }
+      return out
+    }
+    pins.length = 0
+    for (const { ends } of knots) {
+      const [low, high] = ends
+      for (let i = 0; i < PER_KNOT; i += 1) spots[count++] = low.along + (high.along - low.along) * i / (PER_KNOT - 1)
+      for (const end of ends) { curve(end.along, away); pins.push({ at: end.along, x: (end.x - away.x) * end.grip, y: (end.y - away.y) * end.grip, z: (end.z - away.z) * end.grip }) }
+    }
+    if (knots.length > 0) { spots.subarray(0, count).sort(); pins.sort((p, r) => p.at - r.at) }
+    let pinned = 0
+    for (let i = 0; i < count; i += 1) {
+      const u = spots[i]! * last
+      curve(spots[i]!, b)
       const s = u * view.flying / last
       // Pieces longer than the ripple cannot show it; it would turn into a zigzag.
-      const span = (2 * i + 1) / PIECES ** 2 * view.flying
+      const span = (spots[i]! - (spots[i - 1] ?? 0)) * view.flying
       const swing = shiver / (1 + (span / 0.35) ** 4) * Math.min(1, s * 0.8, (view.flying - s) * 0.8)
       b.addScaledVector(side, swing * (Math.sin(s * 2.3 - view.time * 23) + Math.sin(s * 0.9 + view.time * 15)))
       b.y = Math.max(0.01, b.y + swing * Math.sin(s * 1.7 + view.time * 19))
+      if (pins.length > 0) {
+        // Held at the pins, the line runs straight from one to the next, and so shows the bend there.
+        while (pinned < pins.length && pins[pinned]!.at < spots[i]!) pinned += 1
+        const from = pins[pinned - 1] ?? LOOSE_END, to = pins[pinned] ?? FAR_END, t = (spots[i]! - from.at) / Math.max(1e-6, to.at - from.at)
+        b.x += from.x + (to.x - from.x) * t; b.y += from.y + (to.y - from.y) * t; b.z += from.z + (to.z - from.z) * t
+        for (const { ends: [low, high], coils, side, u: across, v: over } of knots) {
+          const part = (spots[i]! - low.along) / Math.max(1e-6, high.along - low.along)
+          if (part <= 0 || part >= 1) continue
+          // Round each other, a little wider with distance or it could not be seen.
+          const wide = (0.012 + 0.0011 * b.distanceTo(view.start)) * Math.min(1, part * 6, (1 - part) * 6) * low.grip * side, angle = part * coils * Math.PI * 2
+          b.addScaledVector(across, Math.cos(angle) * wide).addScaledVector(over, Math.sin(angle) * wide)
+        }
+      }
       dir.subVectors(b, a)
       const length = Math.max(1e-6, dir.length())
       mid.addVectors(a, b).multiplyScalar(0.5)
@@ -98,7 +134,7 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
       along += length
       a.copy(b)
     }
-    let used = PIECES
+    let used = count
     along = -view.out
     const piece = (x: number, y: number, z: number) => {
       b.set(x, Math.max(0.01, y), z)
@@ -130,7 +166,7 @@ export function KiteLine({ view, line }: { view: FlightView; line: number }) {
     mesh.instanceMatrix.needsUpdate = true
     run.needsUpdate = true
     color.lerpColors(plain, TIGHT, Math.min(1, Math.max(0, (view.strain - 0.35) / 0.5)))
-    ;(mesh.material as MeshBasicMaterial).color.copy(color)
+    ;(mesh.material as MeshBasicMaterial).color.copy(color).multiplyScalar(dim)
   })
 
   return <primitive object={mesh} />

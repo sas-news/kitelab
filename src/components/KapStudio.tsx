@@ -230,9 +230,10 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
           const n = shots - 1 - i
           return <Screen key={i} texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.605, 1.714 - i * 0.224]} width={0.35} />
         })}
-        {row('mount', rig.flights.length > 1 ? `カメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : 'カメラ', MOUNT_LABELS[mount], [-0.47, 1.065], 0.72)}
-        {row('mode', '向き', MODE_LABELS[mode], [-0.47, 0.965], 0.72)}
-        <BoardSlider rig={rig} id="kitelab-kap-zoom" slide={ZOOM} value={zoom} at={[-0.47, 0.865]} width={0.72} onChange={zoomTo} />
+        {row('mount', rig.flights.length > 1 ? `カメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : 'カメラ', MOUNT_LABELS[mount], [-0.47, 1.075], 0.72)}
+        {row('mode', '向き', MODE_LABELS[mode], [-0.47, 0.98], 0.72)}
+        {/* Somebody else's camera answers late: the slider goes by the hand meanwhile. */}
+        <BoardSlider rig={rig} id="kitelab-kap-zoom" slide={ZOOM} value={zoom} at={[-0.47, 0.868]} width={0.72} onChange={zoomTo} />
         {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.41, 1.03], [0.78, 0.155])}
         {crowd && mode === 'follow' && row('whom', '追う人', name, [0.41, 0.885], 0.78, true)}
         {count > 1 && row('whose', `映すカメラ（${count}台）`, whose, [0.41, 0.785], 0.78, true)}

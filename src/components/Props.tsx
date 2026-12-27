@@ -6,6 +6,7 @@ import {
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import type { Rig } from '../rig'
+import { useDim } from '../graphics'
 import { Surface } from './Surface'
 import { Supply } from './Tool'
 
@@ -46,7 +47,7 @@ function createWheel([front, back]: readonly [string, string]): BufferGeometry {
 /** Stuck in the ground they turn to the wind by themselves. Take one along, and it is the wind of running that turns it. */
 function Pinwheels({ rig }: { rig: Rig }) {
   return WHEELS.map(({ at, tall, colors }, i) => (
-    <Supply key={i} name={`wheel${i}`} rig={rig} kind="wheel" home={{ position: { x: at[0], y: HOLD, z: at[1] }, rotation: { x: 0, y: 0, z: 0 } }}>
+    <Supply key={i} name={`wheel${i}`} single rig={rig} kind="wheel" home={{ position: { x: at[0], y: HOLD, z: at[1] }, rotation: { x: 0, y: 0, z: 0 } }}>
       {(id) => <Pinwheel rig={rig} id={id} tall={tall} colors={colors} />}
     </Supply>
   ))
@@ -55,7 +56,7 @@ function Pinwheels({ rig }: { rig: Rig }) {
 function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: number; colors: readonly [string, string] }) {
   const body = useRef<Group>(null), head = useRef<Group>(null)
   const wheel = useMemo(() => createWheel(colors), [colors])
-  const { getViewpoint } = useViewpoint()
+  const { getViewpoint } = useViewpoint(), dim = useDim()
   const state = useMemo(() => ({ air: { x: 0, y: 0, z: 0 }, spin: 0, at: new Vector3(), was: new Vector3(NaN), moving: new Vector3(), face: new Vector3(), q: new Quaternion(), m: new Matrix4(), s: new Vector3() }), [])
   useEffect(() => () => wheel.dispose(), [wheel])
   useFrame(({ camera }, delta) => {
@@ -101,7 +102,7 @@ function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: numbe
     <group ref={body}>
       <mesh position={[0, tall / 2 - HOLD, 0]}><cylinderGeometry args={[0.008, 0.01, tall, 6]} /><Surface color="#c79a5b" kind="wood" /></mesh>
       <group ref={head} position={[0, tall - HOLD, 0]}>
-        <mesh geometry={wheel} position={[0, 0, 0.035]}><meshBasicMaterial vertexColors side={DoubleSide} /></mesh>
+        <mesh geometry={wheel} position={[0, 0, 0.035]}><meshBasicMaterial vertexColors color={new Color(dim, dim, dim)} side={DoubleSide} /></mesh>
       </group>
       <mesh position={[0, tall / 2 - HOLD + 0.05, 0]}><cylinderGeometry args={[0.11, 0.11, tall + 0.1, 8]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
     </group>
@@ -109,9 +110,9 @@ function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: numbe
 }
 
 const COUNT = 60, LIFE = 11
-const MACHINE = new Vector3(2.34, 0, -0.82)
+const MACHINE = new Vector3(0.72, 0, -2.7)
 
-/** A bubble machine to switch on: the bubbles go exactly where the air does. */
+/** A bubble machine to switch on, downwind of the boards in the gap between them: the bubbles go exactly where the air does, up and away over the open field. */
 function Bubbles({ rig }: { rig: Rig }) {
   const [on, setOn] = useState(false)
   const state = useMemo(() => {
@@ -155,7 +156,7 @@ function Bubbles({ rig }: { rig: Rig }) {
       bubble.p.copy(MACHINE).add(s.set((Math.random() - 0.5) * 0.1, 0.62, 0))
       bubble.v.set((Math.random() - 0.5) * 0.6, 0.9, (Math.random() - 0.5) * 0.6)
       bubble.age = 0
-      bubble.size = 0.025 + Math.random() * 0.055
+      bubble.size = 0.035 + Math.random() * 0.075
     }
     let any = false
     list.forEach((bubble, i) => {
@@ -167,7 +168,7 @@ function Bubbles({ rig }: { rig: Rig }) {
         // Next to no mass: it takes up the speed of the air at once, and hardly sinks.
         const take = 1 - Math.exp(-delta * 4)
         bubble.v.x += (air.x - bubble.v.x) * take
-        bubble.v.y += (air.y + 0.12 - bubble.v.y) * take
+        bubble.v.y += (air.y + 0.3 - bubble.v.y) * take
         bubble.v.z += (air.z - bubble.v.z) * take
         bubble.p.addScaledVector(bubble.v, delta)
       } else bubble.age = Infinity

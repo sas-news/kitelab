@@ -2,11 +2,13 @@ import { createContext, useContext } from 'react'
 
 /** `real` is the beta: a photographed field all round, with real shadows and grass that moves. */
 export type Graphics = 'normal' | 'real'
-export type Hour = 'morning' | 'noon' | 'evening'
+export type Hour = 'morning' | 'noon' | 'evening' | 'night'
 export interface Look { graphics: Graphics; hour: Hour }
 
 export const LookContext = createContext<Look>({ graphics: 'normal', hour: 'noon' })
 export const useLook = () => useContext(LookContext)
+/** How bright things are that are drawn without light: thread, tails, paper. */
+export const useDim = (): number => { const { graphics, hour } = useLook(); return graphics === 'real' ? HOURS[hour].night ?? 1 : 1 }
 
 export interface Scene {
   label: string
@@ -31,6 +33,8 @@ export interface Scene {
   near: [number, number, number]
   /** How much light is left in a shadow. */
   shade: number
+  /** Stars, and the moon for a sun: they stay where they are, and what has no light of its own in the drawing is darkened by this. */
+  night?: number
 }
 const DEG = Math.PI / 180
 
@@ -53,8 +57,14 @@ export const HOURS: Readonly<Record<Hour, Scene>> = {
     turn: -88 * DEG, sunAt: [0.6, 6 * DEG], sunColor: '#ffb27a', sunPower: 1.6, ambient: 1.4,
     far: [0.077, 0.115, 0.044], near: [0.066, 0.09, 0.038], shade: 0.7,
   },
+  night: {
+    label: '夜', photo: 'sky-night.jpg', trees: [], distance: 420,
+    skyline: '77778755654446545455344544456553533332312111112121213443222352221222122111111111111111111111111122222233333337763222221125676777',
+    turn: 0, sunAt: [0.5986, 17.2 * DEG], sunColor: '#c4d8ff', sunPower: 0.9, ambient: 1.1,
+    far: [0.034, 0.0355, 0.0185], near: [0.026, 0.0275, 0.0145], shade: 0.55, night: 0.45,
+  },
 }
-export const HOUR_ORDER: readonly Hour[] = ['noon', 'evening', 'morning']
+export const HOUR_ORDER: readonly Hour[] = ['noon', 'evening', 'night', 'morning']
 
 /** Direction toward the sun, once the photograph is turned. */
 export function sunOf({ turn, sunAt: [u, up] }: Scene): [number, number, number] {

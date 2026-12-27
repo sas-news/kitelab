@@ -1,0 +1,43 @@
+import { type Camera, Raycaster, Vector2 } from 'three'
+
+/**
+ * Mouse buttons and fingers that are down. XRift tells a button only that it was pressed; to
+ * drag something on a flat screen one also has to know until when, and where a finger is.
+ * It listens only: nothing is taken from the platform.
+ */
+class Pointers {
+  /** The one that went down last, and is still down. */
+  id: number | null = null
+  readonly at = new Vector2()
+  private users = 0
+  private readonly down = (e: PointerEvent) => { this.id = e.pointerId; this.at.set(e.clientX, e.clientY) }
+  private readonly move = (e: PointerEvent) => { if (e.pointerId === this.id) this.at.set(e.clientX, e.clientY) }
+  private readonly up = (e: PointerEvent) => { if (e.pointerId === this.id) this.id = null }
+
+  watch(): () => void {
+    this.users += 1
+    if (this.users === 1) {
+      addEventListener('pointerdown', this.down, true)
+      addEventListener('pointermove', this.move, true)
+      addEventListener('pointerup', this.up, true)
+      addEventListener('pointercancel', this.up, true)
+    }
+    return () => {
+      this.users -= 1
+      if (this.users > 0) return
+      removeEventListener('pointerdown', this.down, true)
+      removeEventListener('pointermove', this.move, true)
+      removeEventListener('pointerup', this.up, true)
+      removeEventListener('pointercancel', this.up, true)
+      this.id = null
+    }
+  }
+
+  /** A ray through where the finger or a free cursor is. */
+  cast(caster: Raycaster, camera: Camera, canvas: { getBoundingClientRect: () => DOMRect }): void {
+    const { left, top, width, height } = canvas.getBoundingClientRect()
+    caster.setFromCamera(spot.set((this.at.x - left) / width * 2 - 1, 1 - (this.at.y - top) / height * 2), camera)
+  }
+}
+const spot = new Vector2()
+export const pointers = new Pointers()

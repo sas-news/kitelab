@@ -1,11 +1,14 @@
 import type { Vec3 } from './types.js';
 
 /** One line held against another: where along the flying line (0 the hand, 1 the kite), and to what point. */
-export interface Snag { along: number; x: number; y: number; z: number; /** 0–1: how firmly, as the lines come together. */ grip: number }
+export interface Snag { along: number; x: number; y: number; z: number; /** How that point moves, m/s. */ vx: number; vy: number; vz: number; /** 0–1: how firmly, as the lines come together. */ grip: number }
 
 const SAMPLES = 24;
-/** Metres per second a crossing creeps along the lines to where they press on each other least. */
-const CREEP = 1.2;
+/** Metres per second a crossing creeps along the lines to where they press on each other least: wound lines hold by friction. */
+const CREEP = 0.35;
+/** Metres over which the lines run wound together: at the first half turn, and more for each further turn. */
+const WOUND = 0.9, WOUND_MORE = 1.6;
+const snag = (): Snag => ({ along: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grip: 0 });
 /** Wound round more often than this they slip, so that walking round once or twice always frees them. */
 const MOST_TURN = 3 * Math.PI;
 /** Lines this much back from half a turn have come apart. */
@@ -24,8 +27,9 @@ export class Tangle {
   /** Radians the upper ends are turned about each other against the lower ones; null while they are not side by side. */
   turn: number | null = null;
   tangled = false;
-  readonly a: Snag = { along: 0, x: 0, y: 0, z: 0, grip: 0 };
-  readonly b: Snag = { along: 0, x: 0, y: 0, z: 0, grip: 0 };
+  /** The two ends of the stretch over which they are wound together, lower first, for the one line and the other. */
+  readonly a: readonly [Snag, Snag] = [snag(), snag()];
+  readonly b: readonly [Snag, Snag] = [snag(), snag()];
   private level = 0;
   private readonly u: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly p: Vec3 = { x: 0, y: 0, z: 0 };
@@ -60,7 +64,7 @@ export class Tangle {
 
     const was = this.tangled;
     this.tangled = Math.abs(this.turn) > Math.PI - (was ? LOOSE : 0);
-    if (!this.tangled) { this.a.grip = 0; return false; }
+    if (!this.tangled) { this.loosen(); return false; }
     if (!was) {
       let least = Infinity;
       for (let i = 1; i < SAMPLES; i += 1) {
@@ -74,20 +78,45 @@ export class Tangle {
     // Straight lines would cross here: nearest to the ends that are closest together.
     const rest = Math.min(0.95, Math.max(0.05, under / Math.max(1e-6, under + over))), most = CREEP * dt / (high - low);
     this.level += Math.min(most, Math.max(-most, rest - this.level));
-    const h = low + (high - low) * this.level, grip = Math.min(1, this.a.grip + dt / 0.6);
-    const alongA = this.pointAt(first, h, p), alongB = this.pointAt(second, h, q);
-    // Drawn to the middle by equal springs, each pushes the other just as hard.
-    for (const [snag, along] of [[this.a, alongA], [this.b, alongB]] as const) {
-      snag.along = along; snag.grip = grip;
-      snag.x = (p.x + q.x) / 2; snag.y = (p.y + q.y) / 2; snag.z = (p.z + q.z) / 2;
+    const grip = Math.min(1, this.a[0].grip + dt / 0.3), middle = low + (high - low) * this.level;
+    const half = Math.min((high - low) * 0.2, (WOUND + WOUND_MORE * (Math.abs(this.turn) - Math.PI) / (2 * Math.PI)) / 2);
+    for (const i of [0, 1] as const) {
+      const h = Math.min(high, Math.max(low, middle + (i ? half : -half)));
+      this.a[i].along = this.pointAt(first, h, p); this.b[i].along = this.pointAt(second, h, q);
+      this.a[i].grip = this.b[i].grip = grip;
     }
+    this.meet(first, second, dt);
     return true;
+  }
+
+  /**
+   * Put the meeting points where the lines are now: half way between, so that drawn to them by
+   * equal springs each pushes the other just as hard. Called again once both have moved, it
+   * gives whoever draws them one and the same spot for both.
+   */
+  meet(first: ArrayLike<number>, second: ArrayLike<number>, dt = 0): void {
+    const { p, q } = this;
+    for (const i of [0, 1] as const) {
+      const a = this.a[i], b = this.b[i];
+      at(first, a.along, p); at(second, b.along, q);
+      const x = (p.x + q.x) / 2, y = (p.y + q.y) / 2, z = (p.z + q.z) / 2;
+      if (dt > 0) {
+        // A leap is a new hold, not a movement.
+        const dx = x - a.x, dy = y - a.y, dz = z - a.z, k = Math.hypot(dx, dy, dz) > 20 * dt ? 0 : 0.5 / dt;
+        a.vx = b.vx = a.vx * 0.5 + dx * k; a.vy = b.vy = a.vy * 0.5 + dy * k; a.vz = b.vz = a.vz * 0.5 + dz * k;
+      }
+      a.x = b.x = x; a.y = b.y = y; a.z = b.z = z;
+    }
+  }
+
+  private loosen(): void {
+    for (const s of [...this.a, ...this.b]) { s.grip = 0; s.vx = s.vy = s.vz = 0; }
   }
 
   private part(): false {
     this.turn = null;
     this.tangled = false;
-    this.a.grip = 0;
+    this.loosen();
     return false;
   }
 
@@ -108,4 +137,12 @@ export class Tangle {
     }
     return 1;
   }
+}
+
+/** The point this part of the way along the line. */
+function at(nodes: ArrayLike<number>, along: number, out: Vec3): void {
+  const last = nodes.length / 3 - 1, f = Math.min(1, Math.max(0, along)) * last, j = Math.min(last - 1, Math.floor(f)), t = f - j, k = j * 3;
+  out.x = nodes[k]! + (nodes[k + 3]! - nodes[k]!) * t;
+  out.y = nodes[k + 1]! + (nodes[k + 4]! - nodes[k + 1]!) * t;
+  out.z = nodes[k + 2]! + (nodes[k + 5]! - nodes[k + 2]!) * t;
 }

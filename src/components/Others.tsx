@@ -1,7 +1,6 @@
-import { buildKite } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { Interactable, useInstanceEvent } from '@xrift/world-components'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { type Group, Vector3 } from 'three'
 import { encode, isPacket, Peer, sendRate, tagOf } from '../net'
 import { addFlight, eyeOf, hasRoom, inUse, makeRoom, MOST_FLIGHTS, removeFlight, type Rig } from '../rig'
@@ -112,9 +111,8 @@ const Other = memo(function Other({ rig, peer, design, onAsk }: { rig: Rig; peer
   const all = useRef<Group>(null)
   const reel = useRef<Group>(null)
   const [idle, setIdle] = useState(false)
-  const bridle = useMemo(() => buildKite(design).bridle, [design])
   useFrame(() => {
-    const ready = peer.update(seconds(), bridle)
+    const { ready } = peer
     if (all.current) all.current.visible = ready
     if (!reel.current) return
     const turn = reelTurn(peer)

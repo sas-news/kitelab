@@ -1,8 +1,9 @@
-import { CAMERA_MOUNTS, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
+import { buildKite, CAMERA_MOUNTS, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
 import { Object3D, Quaternion, Vector3 } from 'three'
 import { AIM_MODES, type AimMode, Kap, wrap } from './kap'
 import { KITE_ORDER, PAINTS } from './kites'
 import type { Flight, FlightView } from './rig'
+import type { Knot } from './tangles'
 
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
@@ -95,6 +96,10 @@ export class Peer implements FlightView {
   readonly speed = new Vector3()
   /** A new object only when the kite is a different one. */
   design: KiteDesign = usualDesign('diamond')
+  private bridle = buildKite(this.design).bridle
+  /** There is something to draw. */
+  ready = false
+  readonly knots: Knot[] = []
   private readonly packets: { at: number; data: Packet }[] = []
   private readonly a = new Quaternion()
   private readonly b = new Quaternion()
@@ -123,14 +128,14 @@ export class Peer implements FlightView {
       hummer: (data[2]! & HUMMER) !== 0, lights: (data[2]! & LIGHTS) !== 0,
       train: data[28]!, camera: CAMERA_MOUNTS[data[29]!]!, line: data[34]!,
     }
-    if (JSON.stringify(next) !== JSON.stringify(this.design)) this.design = next
+    if (JSON.stringify(next) !== JSON.stringify(this.design)) { this.design = next; this.bridle = buildKite(next).bridle }
   }
 
   gone(now: number): boolean {
     return now - this.heard > FORGET
   }
 
-  update(now: number, bridle: { x: number; y: number; z: number }): boolean {
+  update(now: number): boolean {
     const { packets } = this
     if (packets.length === 0) return false
     const at = now - this.skew - DELAY
@@ -162,8 +167,8 @@ export class Peer implements FlightView {
     this.mode = AIM_MODES[to.data[35]!]!
     const over = Math.max(0.05, to.at - from.at)
     this.speed.set(to.data[9]! - from.data[9]!, to.data[10]! - from.data[10]!, to.data[11]! - from.data[11]!).multiplyScalar(to === from ? 0 : 1 / over)
-    this.layLine(bridle)
-    return true
+    this.layLine(this.bridle)
+    return (this.ready = true)
   }
 
   /** Of the line itself three points are sent: bend it through them, sharply enough to show where it is caught. */

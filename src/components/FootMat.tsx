@@ -6,9 +6,9 @@ import { COLORS, SPAWN } from '../constants'
 import { recall, type Rig } from '../rig'
 import { BoardButton } from './SignBoard'
 
-/** Looking down as steeply as this (the height of the gaze on a unit circle) brings the buttons up. */
-const DOWN = -0.62
-const PATIENCE = 0.35
+/** Looking down as steeply as this (the height of the gaze on a unit circle; in a headset the eyes do the rest) brings the buttons up. */
+const DOWN = { flat: -0.5, vr: -0.34 } as const
+const PATIENCE = 0.2
 /**
  * They come up closer and higher than the ground itself: in a headset one looks further down with
  * the eyes than with the head. For the same reason the head may turn well away from them before
@@ -16,7 +16,7 @@ const PATIENCE = 0.35
  */
 const AHEAD = 0.72, HEIGHT = 0.42, AWAY = Math.cos(1.15), LINGER = 1.2
 /** With home, or the reel, nearer than this there is nothing to go back to. */
-const NEAR = 4
+const NEAR = 2.5
 /** From here on, players are told about it. */
 const FAR = 15
 type Offer = { home: boolean; reel: boolean }
@@ -40,7 +40,7 @@ export function FootMat({ rig }: { rig: Rig }) {
       if (t.away > LINGER || Math.hypot(eye.x - p.x, eye.z - p.z) > 2.2) { setOffer(null); t.since = 0 }
       return
     }
-    t.since = look.y < DOWN ? t.since + Math.min(delta, 0.1) : 0
+    t.since = look.y < (rig.inVR ? DOWN.vr : DOWN.flat) ? t.since + Math.min(delta, 0.1) : 0
     if (t.since < PATIENCE) return
     const next = { home: home > NEAR, reel: !rig.held && eye.distanceTo(rig.tip) > NEAR }
     if (!next.home && !next.reel) return

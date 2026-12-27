@@ -5,7 +5,7 @@ import { type PerspectiveCamera, Vector3 } from 'three'
 import { KiteAudio } from '../platform/audio'
 import { LineHaptics, pulse } from '../platform/haptics'
 import { other, type Side } from '../platform/hands'
-import { updateTangles } from '../tangles'
+import { tieKnots, updateTangles } from '../tangles'
 import { activate, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
 
 const SIDES = ['left', 'right'] as const
@@ -73,6 +73,8 @@ export function Simulate({ rig }: { rig: Rig }) {
     rig.busy = !rig.held && !taking && SIDES.some((side) => rig.offHands[side].claims)
     if (rig.lineHold) session.moveGrip('flat', rig.lineHold)
     easeWeather(rig, delta)
+    const now = performance.now() / 1000
+    for (const peer of rig.peers.values()) peer.update(now)
     updateTangles(rig, delta)
     for (const flight of flights) {
       const { session } = flight, wasLost = session.phase === 'lost'
@@ -100,6 +102,7 @@ export function Simulate({ rig }: { rig: Rig }) {
         flight.kap.update(delta, temp.whom)
       }
     }
+    tieKnots(rig)
     if (rig.shots !== temp.shots) { temp.shots = rig.shots; audio.current?.shutter() }
 
     const { sim } = session
@@ -117,12 +120,12 @@ export function Simulate({ rig }: { rig: Rig }) {
       // The bow at the nose, louder the closer the kite.
       rig.design.hummer && session.phase === 'flying' ? sim.airSpeed / (1 + rig.tip.distanceTo(rig.render.position as Vector3) * 0.05) : 0)
     if (!rig.inVR) return
-    const now = performance.now()
+    const ms = performance.now()
     // Whoever has the line feels the kite; the reel hand then only feels a little.
-    if (rig.held) temp.reelHand.update(holding.gamepad, session.pinching ? pull * 0.25 : pull, session.lineOut, now)
+    if (rig.held) temp.reelHand.update(holding.gamepad, session.pinching ? pull * 0.25 : pull, session.lineOut, ms)
     for (const side of SIDES) {
       const work = rig.offHands[side], { gamepad } = hands[side]
-      if (work.mode === 'line' && session.puller === side) temp.lineHand.update(gamepad, pull * 1.3, 0, now)
+      if (work.mode === 'line' && session.puller === side) temp.lineHand.update(gamepad, pull * 1.3, 0, ms)
       if (work.mode === 'crank' && work.turned > Math.PI / 6) {
         work.turned = 0
         pulse(gamepad, 0.18 + Math.min(0.5, pull * 0.012), 18)

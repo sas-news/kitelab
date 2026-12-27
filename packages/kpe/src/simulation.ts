@@ -13,8 +13,8 @@ const AIR_DENSITY = 1.225;
 const MAX_FRAME = 0.1;
 const SLACK_SWEEPS = 40;
 /** Where lines cross: stiffness N/m, damping N·s/m, and the distance beyond which the pull grows no more. */
-const SNAG = 45;
-const SNAG_DRAG = 0.6;
+const SNAG = 160;
+const SNAG_DRAG = 1.6;
 const SNAG_REACH = 1.2;
 const MAX_ROUNDS = 16;
 
@@ -507,19 +507,21 @@ export class KiteSimulation {
     const { p, v, n, light } = this, f = clamp(snag.along, 0, 1) * n, i = Math.min(n - 1, Math.floor(f)), t = f - i, j = i * 3;
     const a = i === 0 ? 0 : 1 - t, b = i + 1 >= n ? 0 : i === 0 ? 1 : t, w = a * a * light[i]! + b * b * light[i + 1]!;
     if (w <= 0) return;
-    const k = SNAG * snag.grip, scale = 1 / (1 + h * w * (SNAG_DRAG + h * k)), to = [snag.x, snag.y, snag.z];
+    const k = SNAG * snag.grip, scale = 1 / (1 + h * w * (SNAG_DRAG + h * k)), to = [snag.x, snag.y, snag.z], own = [snag.vx, snag.vy, snag.vz];
     let far = 0;
     for (let c = 0; c < 3; c += 1) { to[c] = to[c]! - (p[j + c]! * (1 - t) + p[j + 3 + c]! * t); far += to[c]! ** 2; }
     // However far off, it never pulls harder than a line can take.
     const soft = Math.min(1, SNAG_REACH / Math.sqrt(Math.max(far, 1e-12)));
     for (let c = 0; c < 3; c += 1) {
-      const speed = a * v[j + c]! + b * v[j + 3 + c]!, push = (k * soft * to[c]! - SNAG_DRAG * snag.grip * speed) * scale * h;
+      const speed = a * v[j + c]! + b * v[j + 3 + c]! - own[c]!, push = (k * soft * to[c]! - SNAG_DRAG * snag.grip * speed) * scale * h;
       for (const [node, share] of [[j, a], [j + 3, b]] as const) {
         const dv = push * share * light[node / 3]!;
         v[node + c] = v[node + c]! + dv;
         p[node + c] = p[node + c]! + dv * h;
       }
     }
+    // The spot goes on with the lines through the steps of a frame.
+    snag.x += snag.vx * h; snag.y += snag.vy * h; snag.z += snag.vz * h;
   }
 
   /**

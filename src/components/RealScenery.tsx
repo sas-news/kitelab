@@ -28,8 +28,9 @@ float fbm2(vec2 p) {
 
 /** Shadows of the clouds, crossing the field with the wind. 1 is full sun. The same in both languages. */
 const CLOUD_SHADOW = /* glsl */`
-uniform vec2 uDrift;
+uniform vec2 uDrift; uniform float uClear;
 float sunAt(vec2 at) {
+  if (uClear > 0.5) return 1.0;
   vec2 p = at - uDrift;
   return 1.0 - smoothstep(0.47, 0.62, noise2(p * 0.011) * 0.75 + noise2(p * 0.037) * 0.25);
 }`
@@ -70,7 +71,7 @@ function createSky(): ShaderMaterial {
     side: BackSide, depthWrite: false, fog: false, toneMapped: false,
     uniforms: { uPhoto: { value: null }, uTurn: { value: 0 }, uGround: { value: new Vector3() },
       uSkyline: { value: null }, uSun: { value: new Vector3(0, 1, 0) }, uPhase: { value: 0 }, uWay: { value: new Vector2(0, -1) },
-      uDrift: { value: new Vector2() }, uShade: { value: 1 },
+      uDrift: { value: new Vector2() }, uShade: { value: 1 }, uClear: { value: 0 },
       uTime: { value: 0 }, uForce: { value: 0 }, uFar: { value: 100 },
     },
     vertexShader: /* glsl */`
@@ -132,7 +133,14 @@ function createSky(): ShaderMaterial {
         // Neither the land nor the sun itself may drift away.
         float free = smoothstep(0.0, 0.12, up(d) - land(across(d))) * smoothstep(0.1, 0.45, acos(clamp(dot(d, uSun), -1.0, 1.0)));
         float sky = smoothstep(0.0, 0.05, e - land(u));
-        if (sky > 0.0) {
+        if (uClear > 0.5) {
+          // Stars and moon keep their places; thin clouds pass before them, lit by the moon.
+          vec2 at = d.xz / max(d.y, 0.05) - uDrift * 0.004;
+          float veil = noise2(at * 0.9) * 0.55 + noise2(at * 2.3 + 7.0) * 0.3 + noise2(at * 6.1) * 0.15;
+          veil = smoothstep(0.52, 0.85, veil) * smoothstep(0.05, 0.3, d.y) * sky * 0.7;
+          float glow = pow(max(0.0, dot(d, uSun)), 24.0);
+          c = mix(c, vec3(0.075, 0.09, 0.125) + vec3(0.3, 0.34, 0.4) * glow, veil * (1.0 - 0.6 * glow));
+        } else if (sky > 0.0) {
           // Two copies take turns: each travels a stretch and jumps back while the other is shown.
           vec2 at = d.xz / max(d.y, 0.03);
           float t = uPhase + 0.35 * noise2(at * 0.5 + 40.0);
@@ -152,14 +160,14 @@ function createSky(): ShaderMaterial {
 
 interface GroundUniforms {
   uTurf: { value: Texture | null }; uNear: { value: Vector3 }; uFar: { value: Vector3 }; uEye: { value: Vector3 }; uShade: { value: number }; uFull: { value: number }
-  uDrift: { value: Vector2 }
+  uDrift: { value: Vector2 }; uClear: { value: number }
 }
 
 /** Turf round the player: detail from a photographed lawn, colour from the panorama. */
 function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; uniforms: GroundUniforms } {
   const uniforms: GroundUniforms = {
     uTurf: { value: null }, uNear: { value: new Vector3() }, uFar: { value: new Vector3() }, uEye: { value: new Vector3() }, uShade: { value: 1 }, uFull: { value: 1 },
-    uDrift: { value: new Vector2() },
+    uDrift: { value: new Vector2() }, uClear: { value: 0 },
   }
   const material = new MeshLambertMaterial({ transparent: true, depthWrite: false, toneMapped: false, fog: false })
   material.onBeforeCompile = (shader) => {
@@ -191,7 +199,7 @@ function createGround(): { mesh: Mesh<CircleGeometry, MeshLambertMaterial>; unif
 }
 
 interface GrassUniforms {
-  uTime: { value: number }; uDrift: { value: Vector2 }; uCentre: { value: Vector3 }; uWind: { value: Vector2 }; uNear: { value: Vector3 }; uFar: { value: Vector3 }; uShade: { value: number }; uFull: { value: number }
+  uTime: { value: number }; uDrift: { value: Vector2 }; uClear: { value: number }; uCentre: { value: Vector3 }; uWind: { value: Vector2 }; uNear: { value: Vector3 }; uFar: { value: Vector3 }; uShade: { value: number }; uFull: { value: number }
 }
 
 /**
@@ -223,7 +231,7 @@ function createGrass(count: number): { mesh: Mesh<InstancedBufferGeometry, MeshL
   const uniforms: GrassUniforms = {
     uTime: { value: 0 }, uCentre: { value: new Vector3() }, uWind: { value: new Vector2() }, 
     uNear: { value: new Vector3() }, uFar: { value: new Vector3() }, uShade: { value: 0.5 }, uFull: { value: 1 },
-    uDrift: { value: new Vector2() },
+    uDrift: { value: new Vector2() }, uClear: { value: 0 },
   }
   const material = new MeshLambertMaterial({ side: DoubleSide, toneMapped: false })
   material.onBeforeCompile = (shader) => {
@@ -332,6 +340,7 @@ export function RealScenery({ rig }: { rig: Rig }) {
     ;(u.uSun!.value as Vector3).copy(objects.sun)
     u.uShade!.value = hour.shade
     u.uFar!.value = hour.distance
+    u.uClear!.value = hour.night ? 1 : 0
     u.uDrift!.value = objects.drift
     const g = objects.ground.uniforms
     g.uTurf.value = turf
@@ -339,6 +348,7 @@ export function RealScenery({ rig }: { rig: Rig }) {
       part.uNear.value.set(...hour.near)
       part.uFar.value.set(...hour.far)
       part.uShade.value = hour.shade
+      part.uClear.value = hour.night ? 1 : 0
       part.uDrift.value = objects.drift
     }
     // What flat ground gets from an unshaded sun (white, so /π).
@@ -377,7 +387,7 @@ export function RealScenery({ rig }: { rig: Rig }) {
     objects.drift.x += wx * speed * delta
     objects.drift.y += wz * speed * delta
     const world = objects.ground.uniforms.uEye.value
-    temp.sunny = 0.25 + 0.75 * sunAt(world.x - objects.drift.x, world.z - objects.drift.y)
+    temp.sunny = hour.night ? 1 : 0.25 + 0.75 * sunAt(world.x - objects.drift.x, world.z - objects.drift.y)
     objects.ground.uniforms.uFull.value = objects.grass.uniforms.uFull.value = temp.full * temp.sunny
 
     const g = objects.grass.uniforms

@@ -8,6 +8,7 @@ import {
 import { createSail, KITE_LOOKS, paintingOf } from '../kites'
 import { pointBelow } from '../line'
 import type { FlightView } from '../rig'
+import { useDim } from '../graphics'
 import { createThread } from './KiteLine'
 import { tailsOf } from '../tails'
 
@@ -60,6 +61,8 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   useEffect(() => () => {
     for (const mesh of [state.sails, state.frames, state.cords]) { mesh.geometry.dispose(); (mesh.material as MeshBasicMaterial).dispose(); mesh.dispose() }
   }, [state])
+  const dim = useDim()
+  useEffect(() => { (state.sails.material as MeshBasicMaterial).color.setScalar(dim) }, [state, dim])
   const tail = useMemo(() => {
     const [piece] = tailsOf({ ...design, tailStyle: 'ribbon' })
     if (!piece || design.train === 0) return null
@@ -137,7 +140,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   return (
     <>
       <primitive object={state.sails} /><primitive object={state.frames} /><primitive object={state.cords} />
-      {tail && <mesh geometry={tail.geometry} frustumCulled={false}><meshBasicMaterial vertexColors side={DoubleSide} /></mesh>}
+      {tail && <mesh geometry={tail.geometry} frustumCulled={false}><meshBasicMaterial vertexColors color={new Color(dim, dim, dim)} side={DoubleSide} /></mesh>}
     </>
   )
 }

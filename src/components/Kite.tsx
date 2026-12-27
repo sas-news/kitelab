@@ -5,6 +5,7 @@ import {
   type Group, Matrix4, type Mesh, Vector3,
 } from 'three'
 import type { KiteDesign, TailStyle } from '@kitelab/kpe'
+import { useDim } from '../graphics'
 import type { FlightView } from '../rig'
 import { tailsOf, type TailPiece } from '../tails'
 import { KiteModel } from './KiteModel'
@@ -21,12 +22,14 @@ const BOW = new BufferGeometry()
 const BOW_EVERY = 2
 
 /** The bows of one tail; `tieBows` puts them where the string is. */
+const grey = (dim: number) => new Color(dim, dim, dim)
 export function Bows({ tail, ref }: { tail: TailPiece; ref: React.Ref<Group> }) {
+  const dim = useDim()
   return (
     <group ref={ref}>
       {Array.from({ length: Math.floor((TAIL_NODES - 1) / BOW_EVERY) }, (_, i) => (
         <mesh key={i} geometry={BOW} scale={tail.width * (1.5 - 0.06 * i)} frustumCulled={false}>
-          <meshBasicMaterial color={tail.colors[i % 2]} side={DoubleSide} />
+          <meshBasicMaterial color={new Color(tail.colors[i % 2]).multiplyScalar(dim)} side={DoubleSide} />
         </mesh>
       ))}
     </group>
@@ -155,7 +158,7 @@ function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
   return (
     <>
       <mesh geometry={state.geometry} frustumCulled={false}>
-        <meshBasicMaterial vertexColors side={DoubleSide} />
+        <meshBasicMaterial vertexColors color={grey(useDim())} side={DoubleSide} />
       </mesh>
       {style === 'bows' && <Bows ref={bows} tail={tail} />}
     </>

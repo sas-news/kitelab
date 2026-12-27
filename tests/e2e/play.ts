@@ -154,17 +154,38 @@ if (device === 'desktop') {
     await page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: ${yaw * 300}, movementY: ${-pitch * 300} }))`)
     await page.waitForTimeout(400)
   }
-  let target = await find('kitelab-wind')
-  for (let i = 0; i < 20 && (target.aimed !== 'kitelab-wind' || Math.hypot(target.yaw, target.pitch) > 0.012); i += 1) {
-    await turnTo(target.yaw, target.pitch)
-    target = await find('kitelab-wind')
-    if (process.env.VERBOSE) console.log(target.yaw, target.pitch, target.aimed)
+  const aim = async () => {
+    let target = await find('kitelab-wind')
+    for (let i = 0; i < 20 && (target.aimed !== 'kitelab-wind' || Math.hypot(target.yaw, target.pitch) > 0.012); i += 1) {
+      await turnTo(target.yaw, target.pitch)
+      target = await find('kitelab-wind')
+      if (process.env.VERBOSE) console.log(target.yaw, target.pitch, target.aimed)
+    }
+    return target
   }
+  const target = await aim()
   check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-wind', target)
   await shot('1b-aiming')
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
   check('a click then moves the slider there, not the reel', Math.abs(await windChoice() - 7.75) < 1.1 && (await state()).phase === 'ready', await windChoice())
+  // Held down, the knob goes along with the view, also when that strays off the board; let go, it stays.
+  // The click has moved the headless mouse, and with it the view.
+  await aim()
+  const was = await windChoice()
+  await page.mouse.down()
+  await page.waitForTimeout(300)
+  await turnTo(0.09, 0.05)
+  const moved = await windChoice()
+  check('held down, the slider comes along', moved > was + 1, [was, moved])
+  await turnTo(-0.05, 0.02)
+  const less = await windChoice()
+  check('both ways', less < moved - 0.4, [moved, less])
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  await turnTo(-0.1, 0)
+  await page.waitForTimeout(1500)
+  check('and let go it stays', await windChoice() === less, [less, await windChoice()])
   // Look back up at the kite's side of the field.
   const kite = await find('kitelab-kite-apply')
   await turnTo(kite.yaw - 0.45, 0.35)
