@@ -37,7 +37,7 @@ function wanted(x, z) {
   // Mountains to the south, and on both sides down to the sea.
   const side = smooth(4300, 11000, Math.abs(x + 900 * noise(z / 5000, 2))), south = smooth(1500, 11500, z)
   const high = Math.max(south, side * 0.8)
-  h += high * (120 + 1250 * ridged(x / 6800 + 3, z / 6800 + 1, 6)) * mix(1, 0.75, fall)
+  h += high * (120 + mix(1250, 3100, south) * ridged(x / 6800 + 3, z / 6800 + 1, 6)) * mix(1, 0.75, fall)
   // Lone hills in the plain.
   for (const [hx, hz, hr, hh] of HILLOCKS) { const d = Math.hypot(x - hx, z - hz) / hr; h += hh * Math.exp(-d * d * 1.4) * (0.8 + 0.4 * noise(x / 160, z / 160)) }
   const sea = n - coast(x)
@@ -50,7 +50,7 @@ const ISLES = [[-1500, -10800, 1000, 190], [1900, -12600, 1500, 300], [-5600, -1
 /** Rim of the hollow: low to the north, high enough elsewhere to hide the mountains. */
 function rimAt(x, z) {
   const a = Math.atan2(x, -z), south = (1 - Math.cos(a)) / 2
-  return { tall: mix(6, 52, smooth(0.06, 0.6, south)) + 1.5 * noise(a * 3, 4) * (1 + south), far: mix(292, 440, smooth(0, 0.5, south)) + 16 * noise(a * 2.2, 9) }
+  return { tall: mix(6, 44, smooth(0.06, 0.5, south)) + 32 * smooth(0.6, 0.97, south) + 1.5 * noise(a * 3, 4) * (1 + south), far: mix(292, 440, smooth(0, 0.5, south)) + 16 * noise(a * 2.2, 9) }
 }
 function hollow(x, z) {
   const r = Math.hypot(x, z), { tall, far } = rimAt(x, z)
@@ -121,6 +121,9 @@ function sampler(h, N) {
   }
 }
 
+/** From this far off the middle nothing beyond the rim may be seen. */
+const FIELD = 60
+const PEAK = { x: 3600, z: 12400, r: 7600, h: 2050 }
 const LAKE = { x: -2350, z: 1150, r: 520 }
 const TOWNS = [{ x: -700, z: -3300, r: 620 }, { x: 2300, z: -4100, r: 460 }, { x: -3700, z: -3300, r: 380 }, { x: 700, z: -6000, r: 760 }, { x: -2300, z: -6300, r: 420 }, { x: 4700, z: -3600, r: 340 }]
 /** The railway crosses the plain on a viaduct and vanishes into the mountains on both sides. */
@@ -138,15 +141,32 @@ function land() {
     N = M
     erode(h, want, N, rounds, 0.0075)
   }
-  // Whoever stands in the hollow, even at its far side, must not see the mountains: they keep below the line over the rim.
+  // Whoever stands where the kites are flown must not see the mountains: they keep below the line over the rim.
+  // (Out at the edge of the field they would show their tops; players are not shown the land beyond the rim at all.)
+  const lineAt = (x, z) => {
+    // Seen at a slant: the lowest part of the rim a little way round is what counts.
+    let line = 1
+    for (let k = -2; k <= 2; k += 1) { const c = Math.cos(k * 0.08), s = Math.sin(k * 0.08), { tall, far } = rimAt(x * c - z * s, x * s + z * c); line = Math.min(line, (tall - 3) / (far + FIELD)) }
+    return line
+  }
+  const n = 128, over = { n, v: new Float32Array(n * n).fill(1) }
+  for (let i = 0; i < N * N; i += 1) { const x = at(i % N, N), z = at((i / N) | 0, N), r = Math.hypot(x, z); if (h[i] > 0 && r > 1200) { const c = Math.floor(((i / N) | 0) / N * n) * n + Math.floor(i % N / N * n); over.v[c] = Math.max(over.v[c], h[i] / (lineAt(x, z) * (r - FIELD) + 2)) } }
+  for (let t = 0; t < 4; t += 1) { const o = Float32Array.from(over.v); for (let j = 1; j < n - 1; j += 1) for (let i = 1; i < n - 1; i += 1) for (const d of [-1, 1, -n, n]) over.v[j * n + i] = Math.max(over.v[j * n + i], o[j * n + i + d]) }
+  for (let t = 0; t < 14; t += 1) { const o = Float32Array.from(over.v); for (let j = 1; j < n - 1; j += 1) for (let i = 1; i < n - 1; i += 1) { const c = j * n + i; over.v[c] = (o[c] + o[c - 1] + o[c + 1] + o[c - n] + o[c + n]) / 5 } }
   for (let i = 0; i < N * N; i += 1) {
     if (h[i] <= 0) continue
     const x = at(i % N, N), z = at((i / N) | 0, N), r = Math.hypot(x, z)
-    // Across the hollow one looks over the rim at a slant: its lowest part some way round is what counts.
-    let line = 1
-    for (let k = -4; k <= 4; k += 1) { const c = Math.cos(k * 0.19), s = Math.sin(k * 0.19), { tall, far } = rimAt(x * c - z * s, x * s + z * c); line = Math.min(line, (tall - 2.5) / (far + 230)) }
-    const most = 0.9 * line * (r - 230) + 2, t = h[i] / most
-    h[i] = most * t / Math.cbrt(1 + t ** 3)
+    const most = lineAt(x, z) * (r - FIELD) + 2
+    // What is too high is made smaller as a whole, so that peaks stay peaks; only the last bit is pressed down.
+    const t = h[i] / most / sampleFlat(over, x, z)
+    h[i] = most * t / (1 + t ** 10) ** 0.1
+    // The great mountain stands by itself: a cone, steeper toward the top, with gullies down its sides.
+    const vx = x - PEAK.x, vz = z - PEAK.z, d = Math.hypot(vx, vz) / PEAK.r
+    if (d < 1) {
+      const a = Math.atan2(vx, vz), gully = ridged(a * 5.5, d * 1.3 + 7, 4) - 0.45
+      const cone = PEAK.h * (1 - d) ** 2.1 + 210 * gully * d * (1 - d) ** 1.2 - 60 * smooth(0.035, 0.012, d)
+      h[i] = Math.min(Math.max(h[i] * mix(0.3, 1, smooth(0.35, 1, d)), cone + h[i] * 0.3 * smooth(0.1, 0.6, d)), most * 0.99)
+    }
   }
   // The lake in the western highland, then the hollow, put in by hand.
   const level = sampler(h, N)(LAKE.x, LAKE.z) + 6
@@ -182,13 +202,13 @@ function rivers(h, N) {
 }
 const BIN = 200, BINS = Math.ceil(SPAN / BIN)
 /** All stretches of the lines, by the squares they pass through. */
-function index(lines) {
+function index(lines, near = 90) {
   const bins = new Map(), parts = []
   for (const line of lines) for (let i = 1; i < line.length; i += 1) {
     const [ax, az, aw] = line[i - 1], [bx, bz, bw] = line[i], n = parts.length / 6
     parts.push(ax, az, bx, bz, aw, bw)
     const b = (v) => Math.floor((v + SPAN / 2) / BIN)
-    for (let j = b(Math.min(az, bz) - 90); j <= b(Math.max(az, bz) + 90); j += 1) for (let k = b(Math.min(ax, bx) - 90); k <= b(Math.max(ax, bx) + 90); k += 1) { const key = j * BINS + k; if (!bins.has(key)) bins.set(key, []); bins.get(key).push(n) }
+    for (let j = b(Math.min(az, bz) - near); j <= b(Math.max(az, bz) + near); j += 1) for (let k = b(Math.min(ax, bx) - near); k <= b(Math.max(ax, bx) + near); k += 1) { const key = j * BINS + k; if (!bins.has(key)) bins.set(key, []); bins.get(key).push(n) }
   }
   return { bins, parts }
 }
@@ -207,8 +227,31 @@ const C = Object.fromEntries(Object.entries({ meadow: '#7ba24e', meadow2: '#9bb0
 const CROPS = ['#8fbf4d', '#a6cc58', '#79ad48', '#d6cf62', '#c2b35a', '#9bb85c', '#6f9e45', '#e0d873', '#a88a5c', '#86b552'].map(rgb), ROOFS = ['#5b6470', '#7b4b3c', '#8c8f94', '#4a5563', '#9b5a43', '#6b6f76'].map(rgb)
 const townAt = (x, z) => { let best = 0; for (const t of TOWNS) best = Math.max(best, 1.25 - Math.hypot(x - t.x, z - t.z) / t.r + 0.35 * noise(x / 180, z / 180)); return best }
 
+/** Country roads through the highland, where houses stand by themselves. */
+const ROADS = [
+  [[-5600, 700], [-4300, 380], [-3200, 330], [-2300, 420], [-1600, 700], [-1150, 1300], [-300, 1550], [700, 1400], [1600, 950], [2600, 620], [3800, 300], [5400, -150]],
+  [[-300, 1550], [-120, 2400], [300, 3300], [150, 4500], [900, 5700], [1700, 7000]],
+  [[1600, 950], [2000, 1900], [1700, 2900], [2500, 4000], [2700, 5600]],
+  [[-1150, 1300], [-1500, 2300], [-2600, 2900], [-3300, 4000]],
+  [[-3200, 330], [-3500, 1500], [-2600, 2900]],
+  [[2600, 620], [3100, 1700], [4300, 2300], [5600, 2400]],
+].map((line) => {
+  const points = []
+  for (let i = 1; i < line.length; i += 1) for (let k = 0; k < 24; k += 1) {
+    // Rounded through the given points.
+    const p = (n) => line[clamp(i + n, 0, line.length - 1)], t = k / 24, c = (n) => 0.5 * (2 * p(-1)[n] + (p(0)[n] - p(-2)[n]) * t + (2 * p(-2)[n] - 5 * p(-1)[n] + 4 * p(0)[n] - p(1)[n]) * t * t + (3 * p(-1)[n] - p(-2)[n] - 3 * p(0)[n] + p(1)[n]) * t ** 3)
+    const x = c(0), z = c(1)
+    points.push([x + 55 * noise(x / 420, z / 420 + 3) * Math.min(1, k / 6, (24 - k) / 6), z + 55 * noise(x / 420 + 8, z / 420) * Math.min(1, k / 6, (24 - k) / 6), 7])
+  }
+  points.push([...line[line.length - 1], 7])
+  return points
+})
+/** Fields of flowers, in rows: where, how large, and in what colours. */
+const FLOWERS = [{ x: 1900, z: 640, r: 330, c: ['#d8487a', '#f2c53d', '#e8e6ee', '#c93b3b', '#8a54b5'] }, { x: -900, z: 1750, r: 260, c: ['#7d5bb8', '#8f6cc4', '#6d4da8'] }, { x: 700, z: 2250, r: 240, c: ['#f0c832', '#e7b820'] }, { x: -3650, z: 760, r: 300, c: ['#e07aa4', '#f3e9ee', '#cf5b8c'] }, { x: 3500, z: 900, r: 280, c: ['#f0c832', '#d95f3b', '#f4efe6'] }]
+const flowersAt = (x, z) => { let best = 0, of = null; for (const f of FLOWERS) { const d = 1.2 - Math.hypot(x - f.x, z - f.z) / f.r + 0.3 * noise(x / 130, z / 130); if (d > best) { best = d; of = f } } return { much: smooth(0.2, 0.26, best), of } }
+
 /** Everything about one spot. */
-function makeSpot({ h, N, level, net }) {
+function makeSpot({ h, N, level, net, roads }) {
   const ground = sampler(h, N), cell = 14
   return (x, z, fine) => {
     const r = Math.hypot(x, z), base = ground(x, z)
@@ -216,10 +259,16 @@ function makeSpot({ h, N, level, net }) {
     const river = r < 700 ? 999 : bank(net, x, z), lake = Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.6 && base < level, sea = base < SEA
     const plain = smooth(0.09, 0.045, steep) * smooth(-300, -335, base) * smooth(SEA + 3, SEA + 9, base)
     const town = plain > 0.3 && river > 25 ? townAt(x, z) : 0
-    const patch = fbm(x / 520 + 3, z / 520, 4), high = smooth(330, 560, base + 150 * fbm(x / 700, z / 700, 4))
+    const patch = fbm(x / 520 + 3, z / 520, 4), high = smooth(560, 860, base + 220 * fbm(x / 700, z / 700, 4))
     let wood = smooth(-0.06, 0.05, patch + steep * 0.9 - 0.08) * smooth(520, 700, r + 60 * patch) * (1 - plain * (patch < 0.24 ? 1 : 0.2)) * (1 - high) * (sea || lake ? 0 : 1) * smooth(4, 22, river) * smooth(SEA + 5, SEA + 14, base)
     if (town > 0.2) wood = 0
-    return { r, base, gx, gz, steep, river, lake, sea, plain, town, patch, high, wood }
+    // Along the roads the woods are cleared, and what lies level is farmed.
+    const road = r > 600 && r < 9000 && !lake && !sea ? bank(roads, x, z) : 999
+    const farm = plain > 0.3 || river < 14 ? 0 : smooth(230, 150, road + 90 * noise(x / 230, z / 230)) * smooth(0.24, 0.15, steep)
+    wood *= 1 - Math.max(farm, smooth(40, 14, road))
+    const bed = r > 620 && r < 6000 && plain < 0.1 && !lake && river > 10 && steep < 0.35 ? flowersAt(x, z) : { much: 0, of: null }
+    wood *= 1 - bed.much
+    return { r, base, gx, gz, steep, river, lake, sea, plain, town, patch, high, wood, road, farm, bed }
   }
 }
 function colour(s, x, z, px) {
@@ -227,7 +276,8 @@ function colour(s, x, z, px) {
   let c = tone(C.meadow, C.meadow2, clamp(0.5 + 0.7 * fbm(x / 240, z / 240, 3)))
   // Round the players the grass is just grass; colour belongs to the open highland.
   if (s.r > 420) c = tone(c, C.dry, 0.55 * smooth(0.05, 0.4, fbm(x / 900 + 9, z / 900, 3)) * smooth(420, 1200, s.r))
-  if (s.plain > 0.02 && s.town < 0.5) {
+  const tilled = Math.max(s.plain, s.farm)
+  if (tilled > 0.02 && s.town < 0.5) {
     // Fields lie differently in each part of the plain.
     let one = 9, two = 9, ci = 0, cj = 0
     const u = x / 950, v = z / 950, iu = Math.floor(u), iv = Math.floor(v)
@@ -238,8 +288,17 @@ function colour(s, x, z, px) {
     crop = tone(crop, [0.3, 0.42, 0.16], 0.1 + 0.12 * Math.sin(a / 2.6) * near + 0.12 * blot)
     crop = tone(C.path, crop, smooth(1.5, 1.5 + Math.max(2.5, px), edge))
     crop = tone(C.road, crop, smooth(4, 4 + px, (two - one) * 475))
-    c = tone(c, crop, s.plain * (s.wood > 0.4 ? 0 : 1))
+    c = tone(c, crop, tilled * (s.wood > 0.4 ? 0 : 1))
   }
+  if (s.bed.much > 0) {
+    // Rows of one colour each, with a path between the beds.
+    const { of, much } = s.bed, a = (x * 0.94 + z * 0.34) / 26, k = Math.floor(a), b = (z * 0.94 - x * 0.34) / 120
+    let f = tone(rgb(of.c[((k % of.c.length) + of.c.length) % of.c.length]), C.meadow, 0.16 + 0.1 * blot)
+    f = tone(C.wood2, f, smooth(1, 1 + Math.max(2, px), Math.min(a - k, 1 - a + k) * 26))
+    f = tone(C.path, f, smooth(2, 2 + Math.max(2, px), Math.min(b - Math.floor(b), 1 - b + Math.floor(b)) * 120))
+    c = tone(c, f, much)
+  }
+  if (s.road < 6) c = tone(C.road, c, smooth(0, Math.max(3, px), s.road))
   if (s.wood > 0.01) {
     const kind = clamp(0.5 + 1.1 * fbm(x / 420 + 50, z / 420, 3) + s.base / 900)
     let f = tone(tone(C.wood2, C.wood, clamp(0.5 + blot * 0.7)), C.fir, smooth(0.35, 0.8, kind))
@@ -256,7 +315,7 @@ function colour(s, x, z, px) {
   }
   const bare = smooth(0.62, 0.95, s.steep + 0.18 * blot) * (s.r > 480 ? 1 : 0)
   c = tone(c, tone(C.rock, C.rock2, clamp(0.5 + fbm(x / 60, z / 26, 3) * 1.4)), Math.max(bare, s.high * 0.85))
-  c = tone(c, C.snow, smooth(400, 520, s.base + 160 * fbm(x / 420, z / 420, 4) - 170 * smooth(0.55, 1.1, s.steep)))
+  c = tone(c, C.snow, smooth(640, 860, s.base + 260 * fbm(x / 420, z / 420, 4) - 260 * smooth(0.6, 1.25, s.steep)))
   if (s.river < 14 && !s.sea) c = tone(c, C.sand, 0.75 * smooth(14, 3, s.river) * (0.6 + 0.4 * blot))
   if (!s.sea) c = tone(c, C.sand, smooth(SEA + 8, SEA + 3, s.base) * smooth(0.25, 0.1, s.steep))
   if (s.river < 0 && !s.sea) c = tone(C.shoal, C.river, smooth(0, -9, s.river))
@@ -324,7 +383,7 @@ if (!isMainThread) { const { color, relief } = paint(workerData); parentPort.pos
   const n = 512, k = N / n, v = new Float32Array(n * n)
   for (let i = 0; i < N * N; i += 1) v[Math.floor(((i / N) | 0) / k) * n + Math.floor(i % N / k)] += h[i] / k / k
   for (let t = 0; t < 6; t += 1) { const o = Float32Array.from(v); for (let j = 1; j < n - 1; j += 1) for (let i = 1; i < n - 1; i += 1) { const c = j * n + i; v[c] = (o[c] + o[c - 1] + o[c + 1] + o[c - n] + o[c + n]) / 5 } }
-  const shared = { h, N, level, net, wide: { v, n } }, spot = makeSpot(shared), ground = sampler(h, N)
+  const shared = { h, N, level, net, roads: index(ROADS, 330), wide: { v, n } }, spot = makeSpot(shared), ground = sampler(h, N)
 
   // Heights, ring by ring, in quarters of a metre. Water lies flat.
   const heights = []
@@ -333,7 +392,7 @@ if (!isMainThread) { const { color, relief } = paint(workerData); parentPort.pos
   const trees = []
   for (let i = 0; trees.length < 4600 * 3 && i < 400000; i += 1) {
     const a = hash(i, 1) * Math.PI * 2, r = 330 + 2300 * hash(i, 2) ** 1.6, x = Math.sin(a) * r, z = -Math.cos(a) * r, s = spot(x, z)
-    if (s.steep > 0.8 || s.river < 6 || s.sea || s.lake || s.town > 0.2 || s.base > 260 || (r < 470 && z > -r * 0.5)) continue
+    if (s.steep > 0.8 || s.river < 6 || s.sea || s.lake || s.town > 0.2 || s.base > 300 || s.farm > 0.5 || s.road < 12 || s.bed.much > 0.2 || (r < 470 && z > -r * 0.5)) continue
     if (hash(i, 3) < (s.wood > 0.5 ? 0.85 : s.plain > 0.5 ? 0.004 : 0.035)) trees.push(x * 4, z * 4, Math.round((7 + 9 * hash(i, 4)) * 10) + (hash(i, 5) < 0.35 + s.base / 700 ? 1000 : 0))
   }
   // Houses along the streets: x, z, and size with height; farms here and there.
@@ -352,9 +411,29 @@ if (!isMainThread) { const { color, relief } = paint(workerData); parentPort.pos
   }
   houses.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
   const list = houses.slice(0, 3600).flatMap(({ x, z, key }) => [x * 4, z * 4, key])
+  // Houses by the country roads, each facing it: x, z, and turn (1/100) with kind (farmhouse, barn, cabin) in thousands.
+  const cottages = [], put = (x, z, turn, kind, room) => {
+    const s = spot(x, z)
+    if (s.steep > 0.3 || s.river < 16 || s.lake || s.road < 7 || s.bed.much > 0.3 || s.base > 420) return false
+    for (let i = 0; i < cottages.length; i += 3) if (Math.hypot(cottages[i] / 4 - x, cottages[i + 1] / 4 - z) < room) return false
+    cottages.push(x * 4, z * 4, Math.round((((turn % 6.28) + 6.28) % 6.28) * 100) + kind * 1000)
+    return true
+  }
+  ROADS.forEach((line, l) => line.forEach(([x, z], i) => {
+    if (i === 0) return
+    const [bx, bz] = line[i - 1], far = Math.hypot(x - bx, z - bz), turn = Math.atan2(x - bx, z - bz), dense = 0.24 + 0.5 * smooth(0, 0.35, noise(x / 700 + 4, z / 700))
+    for (let t = 0; t < far; t += 24) for (const side of [-1, 1]) {
+      const k = hash(l * 977 + i * 31 + Math.round(t / 24), side + 5), off = 17 + 24 * hash(i + t, side + l)
+      if (k > dense * (Math.hypot(x, z) < 4200 ? 1 : 0.5)) continue
+      const px = bx + (x - bx) * t / far + Math.cos(turn) * side * off, pz = bz + (z - bz) * t / far - Math.sin(turn) * side * off
+      if (put(px, pz, turn + (side > 0 ? -1 : 1) * Math.PI / 2, 0, 20) && k < 0.09) put(px + Math.cos(turn) * side * 30, pz - Math.sin(turn) * side * 30, turn, 1, 20)
+    }
+  }))
+  // Cabins round the lake.
+  for (let i = 0; i < 90; i += 1) { const a = i / 90 * 6.283; for (let r = 300; r < 1000; r += 6) { const x = LAKE.x + Math.sin(a) * r, z = LAKE.z + Math.cos(a) * r; if (ground(x, z) > level + 3) { if (hash(i, 77) < 0.5) put(x + Math.sin(a) * 8, z + Math.cos(a) * 8, a + Math.PI, 2, 17); break } } }
   const rail = []
   for (let x = -6800; x <= 6800; x += 40) rail.push(x * 4, railAt(x) * 4, DECK * 4)
-  writeFileSync('public/land.glb', glb({ heights, trees, houses: list, rail })); say(`${trees.length / 3} trees, ${houses.length} houses, lake at ${level.toFixed(1)}`)
+  writeFileSync('public/land.glb', glb({ heights, trees, houses: list, rail, cottages })); say(`${trees.length / 3} trees, ${houses.length} houses, ${cottages.length / 3} cottages, lake at ${level.toFixed(1)}`)
   const jobs = Math.min(8, availableParallelism()), step = size / 32
   const color = Buffer.alloc(size * size * 3), relief = Buffer.alloc(small * small * 3), rows = Array.from({ length: 32 }, (_, i) => i * step)
   await Promise.all(Array.from({ length: jobs }, async () => { for (let from = rows.shift(); from !== undefined; from = rows.shift()) await new Promise((done, fail) => {

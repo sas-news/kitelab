@@ -48,6 +48,7 @@ if (wants('kite')) {
   for (let i = 0; i < 4 && !(await get('r.carrying')); i += 1) {
     await button('right', 'squeeze', 0); await page.waitForTimeout(300); await button('right', 'squeeze', 1); await page.waitForTimeout(600)
   }
+  await page.waitForFunction('window.kitelab.carrying && window.kitelab.session.phase === "carried"', undefined, { timeout: 5000 }).catch(() => undefined)
   check('the kite can be taken in the hand', await get('r.carrying && s.phase === "carried"'), await get('[r.carrying, s.phase]'))
   await sim(page, 0.4)
   // Turn the hand over: nothing holds the kite upright.

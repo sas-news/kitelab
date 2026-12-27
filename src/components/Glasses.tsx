@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
   Euler, type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type PerspectiveCamera as Eye, PerspectiveCamera, Quaternion, ShaderMaterial, Vector3,
 } from 'three'
+import { useLook } from '../graphics'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
 import { Surface } from './Surface'
@@ -38,10 +39,14 @@ export function Glasses({ rig }: { rig: Rig }) {
           float inside = 1.0 - smoothstep(0.985, 1.0, r);
           vec3 view = texture2D(uView, vec2(p.x / ${WIDE.toFixed(2)}, p.y) * 0.5 + 0.5).rgb * (1.0 - 0.55 * smoothstep(0.75, 1.0, r));
           gl_FragColor = vec4(mix(vec3(0.004), view, inside), max(inside, uDark));
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     }),
   }), [])
+  // The computed light of the better graphics is brighter than a screen; three's own curve brings it down, as for the rest of the view.
+  const real = useLook().graphics === 'real'
+  useEffect(() => { state.material.toneMapped = real; state.material.needsUpdate = true }, [real, state])
   useEffect(() => () => state.material.dispose(), [state])
   useEffect(() => forEyesOnly(hud.current), [])
   const next = useCallback(() => { state.power = (state.power + 1) % POWERS.length }, [state])

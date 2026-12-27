@@ -1,6 +1,6 @@
 /**
  * Things other than the reel: binoculars, the camera on the line and its transmitter, and putting it all back.
- *   tsx tests/e2e/tools.ts [glasses|camera|contest|edge|home|wheel|vr]
+ *   tsx tests/e2e/tools.ts [glasses|camera|cameras|edge|home|wheel|vr]
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
 
@@ -132,8 +132,13 @@ if (part === 'camera') {
   check('while its button is held, the camera looks where the operator does', apart < 0.12, apart)
   await page.screenshot({ path: `${out}/tools-3-transmitter.png` })
   await page.mouse.up()
+  await turn(-300, 0)
+  await sim(page, 3)
+  const kept = await get<number>('Math.abs(r.kap.goal.pan - r.kap.pan)')
+  check('let go, it stays as it was left', kept < 0.05 && await get('r.kap.goal.mode') === 'free' && await off() > 0.3, [kept, await off(), await get('r.kap.goal.mode')])
+  await push(page, 'kitelab-kap-mode')
   await sim(page, 4)
-  check('let go, it follows again', await off() < 0.15 && await get('r.kap.goal.mode') === 'follow', await off())
+  check('and follows again when told to', await off() < 0.15 && await get('r.kap.goal.mode') === 'follow', await off())
   const shots = await get<number>('r.shots'), wide = await get<number>('r.kap.fov')
   check('and that took no photograph', shots === 0, shots)
   // Down and up in one go; see play.ts.
@@ -146,6 +151,13 @@ if (part === 'camera') {
   await until(`r.kap.fov < ${wide} - 2`)
   const zoomOf = (fov: number) => Math.tan(Math.PI / 6) / Math.tan(fov * Math.PI / 360)
   check('a tap on the zoom goes a step closer, and takes no photograph', zoomOf(await get<number>('r.kap.fov')) - zoomOf(wide) > 0.05 && await get('r.shots') === shots + 1, [wide, await get('r.kap.fov')])
+}
+
+if (part === 'cameras') {
+  await hoist()
+  await sim(page, 1.5)
+  await take('camera')
+  const shots = await get<number>('r.shots')
   // As XRift draws the player: headless for their own eyes, whole for everybody else's.
   const head = await get<number>(`(() => { const lens = { layers: null }; const gl = r.root.__r3f.root.getState().gl, draw = gl.render
     let seen = -1; gl.render = function (scene, camera) { if (camera !== ${camera} && Math.abs(camera.aspect - 16 / 9) < 0.01) seen = camera.layers.mask; return draw.call(this, scene, camera) }
@@ -158,55 +170,28 @@ if (part === 'camera') {
   await page.waitForTimeout(300)
   await push(page, 'kitelab-kap-mount')
   await page.waitForFunction('window.kitelab.cameras === 2', undefined, { timeout: 5000 }).catch(() => undefined)
-  await turn(0, -200)
+  // Up into the sky, where no button is aimed at: one would have the click. The first click moves the
+  // headless mouse, and with it the view, so that is done beforehand.
+  await page.mouse.move(320, 180)
+  await turn(0, -450)
   await drawn(); await page.waitForTimeout(400)
+  check('nothing but sky is aimed at', await until('r.aimed === null'), await get('r.aimed?.userData.id'))
   const owner = () => get<string>(`(() => { let t = r.root, hit = ''; t.traverse((o) => { if (typeof o.text === 'string' && /^じぶん \\dつめ$/.test(o.text)) hit = o.text }); return hit })()`)
   const reads = (n: number) => until(`(() => { let t = r.root, hit = false; t.traverse((o) => { hit ||= o.text === 'じぶん ${n}つめ' }); return hit })()`)
   await reads(2)
   const showing = await owner()
   await page.mouse.click(320, 180); await page.mouse.click(320, 180)
   await reads(1); await page.waitForTimeout(1200)
-  check('two clicks go to the other camera', showing === 'じぶん 2つめ' && await owner() === 'じぶん 1つめ' && await get('r.shots') === shots + 1, [showing, await owner(), await get('r.shots')])
+  check('two clicks go to the other camera', showing === 'じぶん 2つめ' && await owner() === 'じぶん 1つめ' && await get('r.shots') === shots, [showing, await owner(), await get('r.shots')])
   await page.mouse.click(320, 180)
-  await until(`r.shots > ${shots + 1}`)
-  check('one still takes a photograph', await get('r.shots') === shots + 2, await get('r.shots'))
+  await until(`r.shots > ${shots}`)
+  check('one still takes a photograph', await get('r.shots') === shots + 1, await get('r.shots'))
   await push(page, 'kitelab-kite-which')
   await page.keyboard.press('g')
   await page.waitForTimeout(300)
   for (const id of ['mount', 'mount']) { await push(page, `kitelab-kap-${id}`); await page.waitForTimeout(150) }
   await page.waitForFunction('!window.kitelab.kap.out', undefined, { timeout: 5000 }).catch(() => undefined)
   check('it can be taken off in flight', await get('r.design.camera === "none" && s.phase === "flying" && !r.kap.out'), await get('[r.design.camera, s.phase]'))
-}
-
-if (part === 'contest') {
-  await page.waitForFunction('window.kitelab.land', undefined, { timeout: 30_000 })
-  await hoist()
-  const board = (words: string, wait = 8000) => page.waitForFunction(`(() => { let t = window.kitelab.root, hit = false; while (t.parent) t = t.parent
-    t.traverse((o) => { hit ||= typeof o.text === 'string' && o.text.includes('${words}') }); return hit })()`, undefined, { timeout: wait }).then(() => true, () => false)
-  await push(page, 'kitelab-kap-game')
-  check('a contest is announced', await board('ではじまります') && await get('r.tasks.length === 3'))
-  await push(page, 'kitelab-kap-mode')
-  // Up where the first picture was taken from, more or less, as it would be after some minutes.
-  await get(`(() => { const p = r.tasks[0].position, k = p.length() / (p.length() + 2.2), nodes = new Float32Array(75), to = [p.x / k, p.y / k, p.z / k]
-    for (let i = 0; i < 25; i += 1) for (let n = 0; n < 3; n += 1) nodes[i * 3 + n] = r.tip.getComponent(n) + (to[n] - r.tip.getComponent(n)) * i / 24
-    s.adopt({ position: { x: to[0], y: to[1], z: to[2] }, quaternion: { ...r.render.quaternion }, velocity: { x: 0, y: 0, z: 0 }, nodes, length: Math.hypot(to[0], to[1], to[2]) }) })()`)
-  await take('camera')
-  check('it begins', await board('1問め／3', 30_000))
-  const aim = () => get(`Object.assign(r.kap.goal, { mode: 'free', pan: r.tasks[0].pan, tilt: r.tasks[0].tilt, fov: r.tasks[0].fov })`)
-  await aim(); await sim(page, 1.2); await aim(); await sim(page, 0.8)
-  await push(page, 'kitelab-kap-shoot')
-  await page.waitForTimeout(500)
-  await page.screenshot({ path: `${out}/tools-8-contest.png` })
-  const points = await get<number>(`(() => { let t = r.root, hit = -1; while (t.parent) t = t.parent; t.traverse((o) => { const m = typeof o.text === 'string' && /この問 (\\d+)点/.exec(o.text); if (m) hit = Number(m[1]) }); return hit })()`)
-  check('a picture much like it gets many points', points > 40, [points, await get('[r.kap.position.toArray(), r.tasks[0]]')])
-  await get(`Object.assign(r.kap.goal, { pan: r.tasks[0].pan + 2 })`); await sim(page, 2)
-  await push(page, 'kitelab-kap-shoot')
-  check('and a worse one takes none away', await board(`最高 ${points}点`))
-  await get(`Object.assign(r.kap.goal, { pan: r.tasks[0].pan })`)
-  await page.mouse.down(); await sim(page, 2)
-  await page.screenshot({ path: `${out}/tools-9-whole.png` })
-  check('held down, its picture fills the view', await get<boolean>(`(() => { let t = r.root, wide = 0; while (t.parent) t = t.parent; const cam = ${camera}; t.traverse((o) => { if (o.isMesh && o.renderOrder === 995) { let on = true; for (let q = o; q; q = q.parent) on &&= q.visible; if (on) wide = Math.max(wide, o.getWorldScale(r.tip.clone()).x) } }); return wide >= 2 * Math.tan(cam.fov * Math.PI / 360) * cam.aspect * 0.98 })()`))
-  await page.mouse.up()
 }
 
 if (part === 'edge') {

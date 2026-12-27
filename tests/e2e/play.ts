@@ -152,7 +152,9 @@ if (device === 'desktop') {
   // Headless pointer lock reports positions rather than movements, so send the movement itself.
   const turnTo = async (yaw: number, pitch: number) => {
     await page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: ${yaw * 300}, movementY: ${-pitch * 300} }))`)
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(300)
+    // Two whole frames, so that the beam has come along.
+    await page.evaluate('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))')
   }
   const aim = async () => {
     let target = await find('kitelab-wind')
@@ -256,10 +258,13 @@ await fairWeather()
 const tap = async () => {
   // Down and up in one go: at a few frames a second, two round trips would be a long press.
   if (device === 'desktop') await page.mouse.click(400, 230)
+  // Controllers are polled once a frame: let the pull be seen, and end it from within the page at once.
+  else if (device === 'vr') await page.evaluate(`(async () => {
+    const pull = (v) => window.headset.controllers.right.updateButtonValue('trigger', v), end = performance.now() + 5000
+    pull(1); while (!window.kitelab.session.pressed && performance.now() < end) await new Promise((ok) => setTimeout(ok, 4)); pull(0)
+  })()`)
   else {
     await press()
-    // Controllers are polled once a frame: let the pull be seen before it ends.
-    if (device === 'vr') await page.waitForFunction('window.kitelab.session.pressed', undefined, { timeout: 5000 }).catch(() => undefined)
     await release()
   }
 }

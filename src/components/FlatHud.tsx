@@ -10,6 +10,7 @@ import { HintHolder, hintFor } from '../hints'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import { knotHint } from '../tangles'
 import { coaches, eyeOf, wayBack, type Rig } from '../rig'
+import { useLook } from '../graphics'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
@@ -164,6 +165,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     }
   })
 
+  const real = useLook().graphics === 'real'
   const flat = { depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false }
   return (
     <group ref={hud} matrixAutoUpdate={false} visible={false}>
@@ -175,7 +177,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
         </mesh>
         <mesh renderOrder={1001}>
           <circleGeometry args={[1, 48]} />
-          <meshBasicMaterial map={target.texture} {...flat} />
+          <meshBasicMaterial key={String(real)} map={target.texture} {...flat} toneMapped={real} />
         </mesh>
         <mesh ref={arrow} renderOrder={1001}>
           <circleGeometry args={[0.13, 3, Math.PI / 2]} />

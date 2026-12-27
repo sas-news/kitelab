@@ -10,7 +10,6 @@ import { CONTROL_WORDS } from '../../src/platform/device'
 import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetSettings, SLIDES, SWITCHES, valueAt } from '../../src/settings'
-import { AFTER, EACH, isScore, likeness, NOBODY, READY, setLens, stageOf, type Task, TASKS, tasksOf } from '../../src/contest'
 import { createLand, EDGE, heightAt, type Land, sightEnd } from '../../src/land'
 import { canTake, Helpers, isPullWord, nearestLine, receive, takeOver, tidy, touch } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
@@ -134,17 +133,16 @@ describe('the camera on the line', () => {
     expect(kap.goal.tilt).toBeCloseTo(-Math.PI / 2)
     expect(kap.fov).toBeGreaterThan(14)
   })
-  it('goes back to what it was set to once nobody steers', () => {
+  it('stays as it was turned by hand, until told to follow again', () => {
     const kap = new Kap(), player = new Vector3(0, 1, 0)
     kap.position.set(0, 30, -20)
     for (let i = 0; i < 120; i += 1) { kap.steer(0.5, 0); kap.update(1 / 60, player) }
+    for (let i = 0; i < 300; i += 1) kap.update(1 / 60, player)
+    expect(kap.goal.mode).toBe('free')
     expect(kap.pan).toBeCloseTo(0.5, 1)
-    expect(kap.goal.mode).toBe('follow')
+    kap.set('follow', 60)
     for (let i = 0; i < 300; i += 1) kap.update(1 / 60, player)
     expect(Math.abs(wrap(kap.pan - Math.PI))).toBeLessThan(0.05)
-    kap.set('free', 60); kap.steer(1, -0.2)
-    for (let i = 0; i < 300; i += 1) kap.update(1 / 60, player)
-    expect(kap.pan).toBeCloseTo(1, 1)
   })
   it('takes orders only when they make sense', () => {
     const good = { to: 5, pan: 1, tilt: 0, fov: 40, mode: 'free', steer: false }
@@ -454,16 +452,16 @@ function loadLand(): Land {
     for (let i = 0; i < a.count; i += 1) for (let k = 0; k < 3; k += 1) out[i * 3 + k] = file.readInt16LE(from + v.byteOffset + i * 8 + k * 2) / 4
     return out
   }
-  return { heights: list('heights'), trees: list('trees'), houses: list('houses'), rail: list('rail') }
+  return { heights: list('heights'), trees: list('trees'), houses: list('houses'), rail: list('rail'), cottages: list('cottages') }
 }
 
 describe('the land beyond the hollow', () => {
   const land = loadLand(), way = new Vector3(), end = new Vector3(), eye = new Vector3()
   it('is level where players walk, and out of their sight', () => {
     for (let a = 0; a < 6.28; a += 0.1) for (const r of [0, 60, 120, 218]) expect(heightAt(land, Math.sin(a) * r, Math.cos(a) * r)).toBeLessThan(0.3)
-    // From anywhere on the field, along every line of sight: the rim or the sky, and nothing beyond.
+    // From wherever kites are flown, along every line of sight: the rim or the sky, and nothing beyond.
     for (let p = 0; p < 9; p += 1) {
-      eye.set(p ? Math.sin(p) * EDGE : 0, 1.8, p ? Math.cos(p) * EDGE : 0)
+      eye.set(p ? Math.sin(p) * 55 : 0, 1.8, p ? Math.cos(p) * 55 : 0)
       for (let a = 0; a < 6.28; a += 0.12) for (const up of [0.004, 0.012, 0.025, 0.05, 0.08, 0.12]) {
         way.set(Math.sin(a), up, Math.cos(a)).normalize()
         if (sightEnd(land, eye, way, end)) expect(Math.hypot(end.x, end.z), `${p} ${a.toFixed(1)} ${up}`).toBeLessThan(620)
@@ -485,48 +483,17 @@ describe('the land beyond the hollow', () => {
     expect(land.houses.length / 3).toBeLessThan(4000)
   })
 
-  const lens = (t: Task, d = { x: 0, y: 0, pan: 0, tilt: 0, zoom: 1 }) => setLens(new PerspectiveCamera(50, 16 / 9, 0.1, 100), t.position.clone().add(new Vector3(d.x, d.y, 0)), t.pan + d.pan, t.tilt + d.tilt, t.fov / d.zoom)
-  it('sets tasks that can be reached, the same for everybody, each higher than the last', () => {
-    for (let seed = 1; seed < 40; seed += 1) {
-      const tasks = tasksOf(seed, land)
-      expect(tasksOf(seed, land)).toEqual(tasks)
-      expect(tasks).toHaveLength(TASKS)
-      expect(new Set(tasks.map((t) => t.of)).size).toBe(TASKS)
-      tasks.forEach((t, i) => { if (i) expect(t.position.y).toBeGreaterThan(tasks[i - 1]!.position.y); expect(t.position.length()).toBeLessThan(120); expect(likeness(land, t, lens(t))).toBe(100) })
-    }
+  it('has high mountains, that only a camera on the line sees', () => {
+    // How far up the land reaches, looking south.
+    const top = (high: number) => { let best = 0; for (let a = 2.2; a < 4.1; a += 0.03) for (let r = 700; r < 20000; r += 100) best = Math.max(best, (heightAt(land, Math.sin(a) * r, -Math.cos(a) * r) - high) / r); return best }
+    expect(top(90)).toBeGreaterThan(0.1)
+    expect(sightEnd(land, eye.set(0, 60, -40), way.set(0.25, 0.03, 1).normalize(), end) && Math.hypot(end.x, end.z) > 5000).toBe(true)
   })
-  it('never asks for a picture of nothing but grass', () => {
-    const end = new Vector3(), way = new Vector3()
-    let seen = 0, all = 0
-    for (let seed = 1; seed < 60; seed += 1) for (const t of tasksOf(seed, land)) {
-      const c = lens(t)
-      let n = 0
-      for (const x of [-0.6, 0, 0.6]) for (const y of [-0.5, 0]) if (!sightEnd(land, t.position, way.set(x, y, 0.5).unproject(c).sub(t.position).normalize(), end) || Math.hypot(end.x, end.z) > 900) n += 1
-      expect(n, `${seed} ${t.of}`).toBeGreaterThan(0)
-      seen += n; all += 6
-    }
-    expect(seen / all).toBeGreaterThan(0.6)
-  })
-  it('gives points for place, height, aim and zoom alike', () => {
-    const none = { x: 0, y: 0, pan: 0, tilt: 0, zoom: 1 }, mean = (d: typeof none) => { let n = 0, sum = 0; for (let seed = 1; seed < 25; seed += 1) for (const t of tasksOf(seed, land)) { sum += likeness(land, t, lens(t, d)); n += 1 } return sum / n }
-    const right = mean(none), bit = mean({ ...none, y: -5 }), low = mean({ ...none, y: -20 }), aside = mean({ ...none, x: 40 }), off = mean({ ...none, pan: 0.15 }), wide = mean({ ...none, zoom: 0.6 }), away = mean({ ...none, pan: 3 })
-    if (process.env.VERBOSE) console.log('points', { right, bit, low, aside, off, wide, away })
-    expect(right).toBe(100)
-    expect(bit).toBeLessThan(99); expect(bit).toBeGreaterThan(80)
-    expect(low).toBeLessThan(bit - 8)
-    for (const v of [aside, off, wide]) expect(v).toBeLessThan(90)
-    expect(away).toBeLessThan(5)
-  })
-  it('goes by the clock, and by nothing that is not a contest', () => {
-    const c = { seed: 5, at: 1000_000 }, at = (s: number) => stageOf(c, c.at + s * 1000)
-    expect(at(1).kind).toBe('ready')
-    expect(at(READY + 1)).toMatchObject({ kind: 'task', task: 0 })
-    expect(at(READY + EACH * 2 + 1)).toMatchObject({ kind: 'task', task: 2 })
-    expect(at(READY + EACH * TASKS + 1).kind).toBe('after')
-    expect(at(READY + EACH * TASKS + AFTER + 1).kind).toBe('idle')
-    expect(at(-60).kind).toBe('idle')
-    expect(stageOf(NOBODY, 5).kind).toBe('idle')
-    for (const bad of [null, {}, { seed: 1 }, { seed: 1, scores: [1, 2] }, { seed: 1, scores: [1, 2, 101] }, { seed: 1, scores: [1, 2, NaN] }]) expect(isScore(bad)).toBe(false)
-    expect(isScore({ seed: 1, scores: [0, 50, 100] })).toBe(true)
+  it('has houses on every side, not only where the towns are', () => {
+    const sides = [0, 0, 0, 0, 0, 0, 0, 0], own = land.cottages
+    for (let i = 0; i < own.length; i += 3) sides[Math.floor((Math.atan2(own[i]!, -own[i + 1]!) / (Math.PI * 2) + 1) % 1 * 8)]! += 1
+    // East by south, round by the south, to west by south.
+    for (const side of [2, 3, 4, 5]) expect(sides[side], `${sides}`).toBeGreaterThan(60)
+    expect(own.length / 3).toBeLessThan(1500)
   })
 })

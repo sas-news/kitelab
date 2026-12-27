@@ -1,9 +1,15 @@
 import {
   BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry, Euler, Float32BufferAttribute, BufferGeometry as Geometry, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Material, Quaternion, SphereGeometry, Vector2, Vector3,
 } from 'three'
-import { CASTLE, heightAt, type Land, random, SEA } from './land'
+import { CASTLE, heightAt, LAKE, type Land, random, SEA } from './land'
 
-/** Several shapes in one, coloured by corner; `glow` is how much shines by itself after dark. */
+/** Walls with this much `glow` have rows of windows, painted on where they are drawn. */
+const WINDOWS = 2
+/**
+ * Several shapes in one, coloured by corner; `glow` is how much shines by itself after dark.
+ * Kilometres away a hand's breadth between two faces is nothing, and they would flicker: what lies
+ * on a wall must be part of it, never a second face just in front.
+ */
 class Shape {
   private readonly position: number[] = []
   private readonly normal: number[] = []
@@ -25,36 +31,96 @@ class Shape {
   }
 }
 const box = (x: number, y: number, z: number) => new BoxGeometry(x, y, z)
+/** Boxes of one width on top of each other, from `y` up: height, colour, glow. */
+const stack = (s: Shape, w: number, d: number, x: number, y: number, z: number, parts: [number, string, number?][]) => {
+  for (const [h, color, glow] of parts) { s.add(box(w, h, d), color, [x, y + h / 2, z], [0, 0, 0], [1, 1, 1], glow ?? 0); y += h }
+  return s
+}
 
+/** Single leaves, or rather sprays of them, about a point, turned toward the light as the crown is. */
+function leaves(count: number, put: (i: number, at: Vector3, out: Vector3, tone: Color) => number, seed: number): BufferGeometry {
+  const next = random(seed), position: number[] = [], normal: number[] = [], color: number[] = []
+  const at = new Vector3(), out = new Vector3(), u = new Vector3(), v = new Vector3(), p = new Vector3(), tone = new Color()
+  for (let i = 0; i < count; i += 1) {
+    const size = put(i, at, out, tone)
+    // Any way round, but rather flat against the crown than on edge to it.
+    u.set(next() - 0.5, next() - 0.5, next() - 0.5).cross(out).normalize()
+    v.crossVectors(out, u).addScaledVector(out, (next() - 0.5) * 1.1).normalize()
+    const turn = next() * 6.28
+    for (let k = 0; k < 3; k += 1) {
+      const a = turn + k * 2.094, r = size * (0.7 + 0.6 * next())
+      p.copy(at).addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r)
+      position.push(p.x, p.y, p.z); normal.push(out.x, out.y, out.z); color.push(tone.r, tone.g, tone.b, 0)
+    }
+  }
+  const g = new Geometry()
+  g.setAttribute('position', new Float32BufferAttribute(position, 3)); g.setAttribute('normal', new Float32BufferAttribute(normal, 3)); g.setAttribute('aTone', new Float32BufferAttribute(color, 4))
+  return g
+}
+const join = (...parts: BufferGeometry[]): BufferGeometry => {
+  const g = new Geometry()
+  for (const [name, size] of [['position', 3], ['normal', 3], ['aTone', 4]] as const) g.setAttribute(name, new Float32BufferAttribute(parts.flatMap((p) => [...p.getAttribute(name).array]), size))
+  for (const p of parts) p.dispose()
+  return g
+}
+
+const BOUGHS = [[0, 0.56, 0, 0.27], [0.19, 0.5, 0.07, 0.19], [-0.17, 0.52, 0.11, 0.2], [-0.03, 0.49, -0.2, 0.19], [0.06, 0.78, 0.02, 0.18], [0.12, 0.66, -0.14, 0.17], [-0.12, 0.7, -0.05, 0.18]] as const
 /** A crown of several uneven masses, lighter toward the top. One metre tall. */
 function broadleaf(fine: boolean): BufferGeometry {
-  const s = new Shape()
-  if (fine) s.add(new CylinderGeometry(0.025, 0.045, 0.4, 5, 1, true), '#5d4733', [0, 0.2, 0])
-  const next = random(9)
-  for (const [x, y, z, r, tone] of [[0, 0.56, 0, 0.3, '#46703a'], [0.17, 0.48, 0.06, 0.22, '#3c6433'], [-0.15, 0.5, 0.1, 0.22, '#416a36'], [-0.02, 0.48, -0.18, 0.22, '#3a6032'], [0.05, 0.78, 0.02, 0.21, '#5a8445']] as const) {
-    // From a kilometre away three plain lumps look the same as five round ones.
-    if (!fine && (x === 0.17 || z === -0.18)) continue
-    const ball = new IcosahedronGeometry(fine ? r : r * 1.15, fine ? 1 : 0), p = ball.getAttribute('position')
-    for (let i = 0; i < p.count; i += 1) { const k = 0.9 + 0.2 * Math.abs(Math.sin(p.getX(i) * 91 + p.getY(i) * 57 + p.getZ(i) * 73)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.92, p.getZ(i) * k) }
-    ball.computeVertexNormals()
-    s.add(ball, tone, [x, y, z], [0, next() * 6, 0])
+  const s = new Shape(), next = random(9)
+  if (!fine) {
+    // From a kilometre away three plain lumps look the same as a crown of leaves.
+    for (const [x, y, z, r, tone] of [[0, 0.56, 0, 0.34, '#46703a'], [-0.15, 0.5, 0.1, 0.25, '#416a36'], [0.05, 0.78, 0.02, 0.24, '#5a8445']] as const) s.add(new IcosahedronGeometry(r, 0), tone, [x, y, z], [0, next() * 6, 0])
+    return s.build()
   }
-  return s.build()
+  s.add(new CylinderGeometry(0.018, 0.045, 0.5, 6, 1, true), '#5d4733', [0, 0.25, 0])
+  for (const [x, y, z, r] of BOUGHS.slice(0, 5)) s.add(new IcosahedronGeometry(r * 0.86, 0), '#2c4a27', [x, y, z], [0, next() * 6, 0])
+  const centre = new Vector3(0, 0.5, 0), low = new Color('#35592f'), high = new Color('#7ba052')
+  return join(s.build(), leaves(430, (i, at, out, tone) => {
+    const [x, y, z, r] = BOUGHS[i % BOUGHS.length]!, a = next() * 6.283, h = next() * 1.7 - 0.7, w = Math.sqrt(Math.max(0, 1 - h * h))
+    out.set(Math.cos(a) * w, h, Math.sin(a) * w)
+    at.set(x, y, z).addScaledVector(out, r * (0.86 + 0.24 * next()))
+    out.add(centre.clone().subVectors(at, centre).normalize()).normalize()
+    tone.lerpColors(low, high, Math.min(1, Math.max(0, (at.y - 0.36) * 1.35 + (next() - 0.5) * 0.45)))
+    return 0.062 + 0.02 * next()
+  }, 21))
 }
-const fir = (fine: boolean) => (fine ? [0, 1, 2, 3] : [0, 1.5, 3]).reduce((s, i) => s.add(new ConeGeometry(0.23 - i * 0.047, fine ? 0.36 : 0.46, fine ? 7 : 5, 1, true), i < 1 ? '#274634' : i < 2 ? '#2d4f39' : i < 3 ? '#33593f' : '#3b6546', [0, 0.3 + i * 0.19, 0], [0, i * 0.5, 0]), new Shape().add(new CylinderGeometry(0.02, 0.035, 0.2, 5, 1, true), '#54402f', [0, 0.1, 0])).build()
+function fir(fine: boolean): BufferGeometry {
+  const s = new Shape().add(new CylinderGeometry(0.008, 0.028, fine ? 0.96 : 0.2, 5, 1, true), '#54402f', [0, fine ? 0.48 : 0.1, 0])
+  if (!fine) { for (const i of [0, 1.5, 3]) s.add(new ConeGeometry(0.23 - i * 0.047, 0.46, 5, 1, true), i < 1 ? '#274634' : i < 2 ? '#2d4f39' : '#3b6546', [0, 0.3 + i * 0.19, 0], [0, i * 0.5, 0]); return s.build() }
+  s.add(new ConeGeometry(0.13, 0.8, 7, 1, true), '#1f3a2a', [0, 0.54, 0])
+  const next = random(5), low = new Color('#234031'), high = new Color('#4b7650')
+  // Tier on tier of drooping branches, shorter toward the top.
+  return join(s.build(), leaves(400, (i, at, out, tone) => {
+    const tier = Math.floor(i / 400 * 13), y = 0.15 + tier * 0.064, long = 0.24 * (1 - tier / 13.5) ** 0.85, a = next() * 6.283, t = 0.3 + 0.7 * Math.sqrt(next())
+    at.set(Math.cos(a) * long * t, y + 0.075 * (1 - t) - 0.02 * next(), Math.sin(a) * long * t)
+    out.set(Math.cos(a) * 0.8, 0.75, Math.sin(a) * 0.8).normalize()
+    tone.lerpColors(low, high, Math.min(1, t * 0.55 + 0.45 * next()))
+    return (0.026 + 0.03 * (1 - tier / 13)) * (0.8 + 0.5 * next())
+  }, 31))
+}
 
 /** One metre each way; the roof keeps its pitch by being part of the height. */
 function house(): BufferGeometry {
   const roof = new Geometry(), e = 0.56
   roof.setAttribute('position', new Float32BufferAttribute([-e, 0.66, e, e, 0.66, e, e, 1, 0, -e, 0.66, e, e, 1, 0, -e, 1, 0, e, 0.66, -e, -e, 0.66, -e, -e, 1, 0, e, 0.66, -e, -e, 1, 0, e, 1, 0, e, 0.66, e, e, 0.66, -e, e, 1, 0, -e, 0.66, -e, -e, 0.66, e, -e, 1, 0], 3))
   roof.computeVertexNormals()
-  return new Shape().add(box(1, 0.86, 1), '#ffffff', [0, 0.27, 0]).add(roof, '#59606b').add(box(1.02, 0.14, 0.5), '#5a636b', [0, 0.36, 0], [0, 0, 0], [1, 1, 1], 1).build()
+  return new Shape().add(box(1, 0.86, 1), '#ffffff', [0, 0.27, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(roof, '#59606b').build()
 }
-function tower(): BufferGeometry {
-  const s = new Shape().add(box(1, 1.1, 1), '#c9ced2', [0, 0.45, 0])
-  for (let i = 0; i < 5; i += 1) s.add(box(1.03, 0.07, 1.03), '#4f6474', [0, 0.14 + i * 0.18, 0], [0, 0, 0], [1, 1, 1], 0.8)
-  return s.build()
+const tower = () => new Shape().add(box(1, 1.1, 1), '#c9ced2', [0, 0.45, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(box(0.4, 0.06, 0.4), '#8f979d', [0.1, 1.03, 0.1]).build()
+
+/** A gabled roof over a floor of `w` by `d` metres, its ridge along x. */
+function gable(w: number, d: number, tall: number, eaves = 0.8): BufferGeometry {
+  const g = new Geometry(), x = w / 2 + eaves, z = d / 2 + eaves, y = -eaves * tall / (d / 2)
+  g.setAttribute('position', new Float32BufferAttribute([-x, y, z, x, y, z, x, tall, 0, -x, y, z, x, tall, 0, -x, tall, 0, x, y, -z, -x, y, -z, -x, tall, 0, x, y, -z, -x, tall, 0, x, tall, 0, x, y, z, x, y, -z, x, tall, 0, -x, y, -z, -x, y, z, -x, tall, 0], 3))
+  g.computeVertexNormals()
+  return g
 }
+/** In metres, the front toward z: a house with a wing and a chimney; a barn with its silo; a cabin of logs. */
+const farmhouse = (roof: string) => new Shape().add(box(12, 6, 8), '#ffffff', [0, 2, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(12, 8, 4), roof, [0, 5, 0])
+  .add(box(6, 4.4, 6), '#f4efe4', [-6.5, 1.2, 4.5], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(6, 6, 2.6), roof, [-6.5, 3.4, 4.5], [0, Math.PI / 2, 0]).add(box(1.1, 3.4, 1.1), '#94604c', [3.4, 8.2, -1.2]).build()
+const barn = () => new Shape().add(box(18, 7, 11), '#a5402f', [0, 2.5, 0]).add(gable(18, 11, 5.5), '#6c6f73', [0, 6, 0]).add(box(0.8, 4.6, 5), '#efe7d8', [9.1, 1.8, 0]).add(new CylinderGeometry(2.6, 2.6, 13, 12), '#c9cdd0', [-12.5, 6, -2]).add(new SphereGeometry(2.6, 12, 6, 0, 6.3, 0, 1.6), '#aab0b5', [-12.5, 12.5, -2]).build()
+const cabin = () => new Shape().add(box(8, 4.4, 7), '#8a6242', [0, 1.6, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(gable(8, 7, 4.6, 1.2), '#3f4a45', [0, 3.8, 0]).add(box(9.5, 0.4, 3), '#a98560', [0, 0.2, 5]).build()
 
 /** White walls in five storeys under curved grey roofs, on a stone base. */
 function castle(): BufferGeometry {
@@ -64,7 +130,7 @@ function castle(): BufferGeometry {
   let y = 8
   for (let i = 0; i < 5; i += 1) {
     const w = 38 - i * 6.6, d = w * 0.82
-    s.add(box(w, 7, d), '#f4f1e8', [0, y + 3.5, 0]).add(box(w * 0.86, 1.5, d + 0.4), '#39424c', [0, y + 4, 0], [0, 0, 0], [1, 1, 1], 0.9).add(box(w + 0.4, 1.5, d * 0.82), '#39424c', [0, y + 4, 0], [0, 0, 0], [1, 1, 1], 0.9)
+    stack(s, w, d, 0, y, 0, [[3, '#f4f1e8'], [1.6, '#4a525b', 0.9], [2.4, '#f4f1e8']])
     s.add(frustum(w + 8, w - 3, 3.4), '#4a545e', [0, y + 8, 0], [0, 0, 0], [1, 1, 0.84])
     if (i % 2 === 0) for (const side of [-1, 1]) s.add(new CylinderGeometry(0.01, w * 0.2, 5, 3).rotateX(-Math.PI / 2 * 0), '#56616c', [0, y + 9.5, side * d * 0.42], [0, side > 0 ? Math.PI : 0, 0], [1, 1, 0.5])
     y += 8.6
@@ -77,7 +143,7 @@ function castle(): BufferGeometry {
 const lighthouse = () => new Shape().add(new CylinderGeometry(3.2, 5, 30, 14), '#fbfaf5', [0, 13, 0]).add(new CylinderGeometry(4, 4, 1.2, 14), '#d8dde0', [0, 28.5, 0]).add(new CylinderGeometry(2.4, 2.4, 4.5, 10), '#fff2b8', [0, 31, 0], [0, 0, 0], [1, 1, 1], 1).add(new ConeGeometry(3.2, 3, 12), '#c8442f', [0, 34.6, 0]).add(box(14, 5, 8), '#f5f1e6', [10, 1.5, 0]).build()
 const mast = () => new Shape().add(new CylinderGeometry(1.3, 2.4, 84, 10), '#eef1f3', [0, 40, 0]).add(box(4, 4, 10), '#e6eaec', [0, 83, -1.5]).build()
 const blades = () => [0, 1, 2].reduce((s, i) => s.add(new CylinderGeometry(0.35, 1.7, 36, 5).translate(0, 19, 0), '#f7f9fa', [0, 0, 0], [0, 0, i * Math.PI * 2 / 3], [1, 1, 0.35]), new Shape().add(new SphereGeometry(2, 10, 8), '#e6eaec')).build()
-const ship = () => new Shape().add(new CylinderGeometry(7, 5, 58, 6).rotateX(Math.PI / 2), '#f4f6f7', [0, 0.5, 0], [0, 0, 0], [1, 0.75, 1]).add(box(9, 6, 32), '#ffffff', [0, 6.5, 4]).add(box(9.2, 1.3, 30), '#3b5468', [0, 7, 4], [0, 0, 0], [1, 1, 1], 1).add(box(7, 4, 14), '#ffffff', [0, 11, 8]).add(new CylinderGeometry(1.6, 1.8, 6, 8), '#d2502f', [0, 15, 11])
+const ship = () => new Shape().add(new CylinderGeometry(7, 5, 58, 6).rotateX(Math.PI / 2), '#f4f6f7', [0, 0.5, 0], [0, 0, 0], [1, 0.75, 1]).add(box(9, 3, 32), '#ffffff', [0, 5, 4]).add(box(9, 1.3, 32), '#3b5468', [0, 7.15, 4], [0, 0, 0], [1, 1, 1], 1).add(box(9, 1.7, 32), '#ffffff', [0, 8.65, 4]).add(box(7, 4, 14), '#ffffff', [0, 11, 8]).add(new CylinderGeometry(1.6, 1.8, 6, 8), '#d2502f', [0, 15, 11])
   // Its wake, opening behind it.
   .add(new CylinderGeometry(1, 13, 170, 3, 1).rotateX(-Math.PI / 2), '#e8f3f5', [0, 0.35, 112], [0, 0, 0], [1, 0.01, 1]).build()
 const sail = () => new Shape().add(new CylinderGeometry(2.6, 1.6, 15, 6).rotateX(Math.PI / 2), '#ffffff', [0, 0.6, 0], [0, 0, 0], [1, 0.8, 1]).add(new ConeGeometry(6, 24, 3), '#fbfbf7', [0, 14, 1], [0, 0.5, 0], [0.16, 1, 1]).build()
@@ -86,6 +152,19 @@ function balloon(a: string, b: string): BufferGeometry {
   for (let i = 0; i < 12; i += 1) s.add(new LatheGeometry(profile, 2, i * Math.PI / 6, Math.PI / 6), i % 2 ? a : b, [0, 0, 0], [0, 0, 0], [1, 1, 1], 0.35)
   return s.add(box(2.2, 1.8, 2.2), '#7a5434', [0, -15.5, 0]).build()
 }
+const observatory = () => new Shape().add(new CylinderGeometry(15, 16, 14, 24), '#eceff1', [0, 5, 0]).add(new SphereGeometry(14.6, 24, 12, 0.35, 5.6, 0, 1.58), '#ffffff', [0, 12, 0]).add(new SphereGeometry(13.6, 12, 10, 0, 6.3, 0, 1.58), '#3a434c', [0, 12, 0], [0, 0, 0], [1, 1, 1], 0.5).add(box(34, 7, 12), '#dfe3e6', [26, 2.5, 0], [0, 0, 0], [1, 1, 1], WINDOWS).build()
+function pagoda(): BufferGeometry {
+  const s = new Shape().add(box(20, 3, 20), '#8a857b', [0, 0, 0])
+  for (let i = 0; i < 5; i += 1) { const w = 11 - i * 1.3, y = 1.5 + i * 6.4; stack(s, w, w, 0, y, 0, [[1.2, '#a33a2a'], [2.6, '#f1e7d2', 0.7], [0.9, '#a33a2a']]).add(new CylinderGeometry((w - 1) / Math.SQRT2, (w + 7) / Math.SQRT2, 2, 4).rotateY(Math.PI / 4), '#4b5355', [0, y + 5.6, 0]) }
+  return s.add(new CylinderGeometry(0.25, 0.5, 11, 6), '#c8a04a', [0, 38, 0]).build()
+}
+const torii = () => new Shape().add(new CylinderGeometry(1, 1.25, 20, 10), '#d5402b', [-8, 9, 0], [0, 0, -0.04]).add(new CylinderGeometry(1, 1.25, 20, 10), '#d5402b', [8, 9, 0], [0, 0, 0.04]).add(box(21, 1.3, 1.4), '#d5402b', [0, 14.4, 0]).add(box(27, 1.7, 2.4), '#d5402b', [0, 19, 0]).add(box(29, 0.8, 3.2), '#33383b', [0, 20.3, 0]).add(box(1.3, 3.4, 1.2), '#d5402b', [0, 16.7, 0]).build()
+const mill = () => new Shape().add(new CylinderGeometry(3.4, 5.4, 15, 8), '#f1ead9', [0, 6.5, 0], [0, 0, 0], [1, 1, 1], WINDOWS).add(new CylinderGeometry(0.4, 4.2, 4.2, 8), '#7c4a34', [0, 16, 0]).add(new CylinderGeometry(6.4, 6.4, 0.6, 8), '#7a5c40', [0, 5, 0]).build()
+const vanes = () => [0, 1, 2, 3].reduce((s, i) => s.add(box(0.5, 12, 0.4).translate(0, 6, 0), '#6d4c34', [0, 0, 0], [0, 0, i * Math.PI / 2]).add(box(2.4, 9, 0.2).translate(1.5, 7, 0), '#fbf6ea', [0, 0, 0], [0, 0, i * Math.PI / 2]), new Shape()).build()
+const airship = () => new Shape().add(new SphereGeometry(1, 24, 16), '#f3f5f7', [0, 0, 0], [0, 0, 0], [11, 11, 38]).add(new CylinderGeometry(11.1, 11.1, 9, 24, 1, true).rotateX(Math.PI / 2), '#d5402b', [0, 0, 0]).add(box(4, 3.4, 13), '#39424c', [0, -12, -6], [0, 0, 0], [1, 1, 1], 0.8)
+  .add(box(0.7, 17, 9), '#d5402b', [0, 0, 32]).add(box(17, 0.7, 9), '#d5402b', [0, 0, 32]).build()
+const gondola = () => stack(new Shape(), 4, 5.4, 0, -6, 0, [[1.4, '#d5402b'], [1.7, '#33434f', 0.9], [0.5, '#f4f4f0']]).add(box(0.3, 2.6, 0.3), '#4a5055', [0, -1.1, 0]).build()
+const pylon = () => new Shape().add(new CylinderGeometry(0.9, 1.9, 26, 6), '#aab2b8', [0, 11, 0]).add(box(9, 1, 1.4), '#8d959b', [0, 24, 0]).build()
 
 const SLICES = 12
 /** Trees within this distance are seen well enough to be worth their leaves. */
@@ -93,10 +172,10 @@ const DETAILED = 900
 /** What has been put up in the land, and how it moves. */
 export interface Landmarks { /** The trees on the inside of the bowl, which the players see too. */ near: InstancedMesh[]; /** To be drawn only when their part of the land is in the picture. */ woods: { mesh: InstancedMesh; bearing: number; half: number }[]; far: (Mesh | InstancedMesh)[]; move: (time: number) => void; dispose: () => void }
 
-export function createLandmarks(land: Land, material: Material): Landmarks {
+export function createLandmarks(land: Land, material: Material, foliage: Material): Landmarks {
   const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(), up = new Vector3(0, 1, 0), next = random(17), tint = new Color()
-  const many = (g: BufferGeometry, count: number, put: (i: number, tint: Color) => void) => {
-    const mesh = new InstancedMesh(g, material, count)
+  const many = (g: BufferGeometry, count: number, put: (i: number, tint: Color) => void, of = material) => {
+    const mesh = new InstancedMesh(g, of, count)
     for (let i = 0; i < count; i += 1) { put(i, tint.set('#ffffff')); mesh.setMatrixAt(i, m.compose(p, q, s)); mesh.setColorAt(i, tint) }
     mesh.frustumCulled = false
     return mesh
@@ -108,7 +187,7 @@ export function createLandmarks(land: Land, material: Material): Landmarks {
   const inner = Array.from({ length: 120 }, () => { const a = next() * 6.283, r = 130 + 290 * Math.sqrt(next()); return [Math.sin(a) * r, -Math.cos(a) * r, 5 + next() * 6] as [number, number, number] })
     // To the north the rim is low, and a clear view of the sky belongs to the flyers.
     .filter(([x, z]) => Math.atan2(Math.abs(x), -z) > 0.8)
-  const forest = (list: [number, number, number][], g: BufferGeometry) => many(g, list.length, (i, c) => { tree(...list[i]!); shade(c) })
+  const forest = (list: [number, number, number][], g: BufferGeometry) => many(g, list.length, (i, c) => { tree(...list[i]!); shade(c) }, foliage)
   const near = [forest(inner.filter((_, i) => i % 3), broadleaf(true)), forest(inner.filter((_, i) => i % 3 === 0), fir(true))]
 
   const small: number[] = [], tall: number[] = []
@@ -127,7 +206,7 @@ export function createLandmarks(land: Land, material: Material): Landmarks {
   const a = new Vector3(), b = new Vector3(), d = new Vector3(), stage = (from: number, to: number) => { on(from, a); on(to, b); d.subVectors(b, a); p.addVectors(a, b).multiplyScalar(0.5); q.setFromUnitVectors(new Vector3(1, 0, 0), d.clone().normalize()); return d.length() }
   const deck = many(new Shape().add(box(1, 2.2, 11), '#cfcac0', [0, 0, 0]).add(box(1, 1.3, 0.5), '#dad6cd', [0, 1.7, 5.3]).add(box(1, 1.3, 0.5), '#dad6cd', [0, 1.7, -5.3]).build(), n - 1, (i) => { s.set(stage(i / (n - 1), (i + 1) / (n - 1)) + 0.5, 1, 1) })
   const piers = many(new Shape().add(box(3.4, 60, 7), '#bdb8ae', [0, -31, 0]).build(), n, (i) => { on(i / (n - 1), p); stage(Math.max(0, i - 1) / (n - 1), Math.min(n - 1, i + 1) / (n - 1)); on(i / (n - 1), p); s.setScalar(1) })
-  const CARS = 10, train = many(new Shape().add(new CylinderGeometry(1.9, 2.1, 24.4, 8).rotateZ(Math.PI / 2), '#f7fafc', [0, 3.2, 0], [0, 0, 0], [1, 1.05, 1]).add(box(24, 0.8, 4.1), '#2b5f9e', [0, 2.4, 0]).add(box(22, 0.9, 4.02), '#22303c', [0, 3.7, 0], [0, 0, 0], [1, 1, 1], 1).build(), CARS, () => { p.set(0, SEA - 90, 0); s.setScalar(1) })
+  const CARS = 10, train = many(stack(new Shape(), 24.4, 3.6, 0, 1.2, 0, [[0.9, '#f7fafc'], [0.7, '#2b5f9e'], [0.5, '#f7fafc'], [0.9, '#22303c', 1], [0.9, '#f7fafc']]).build(), CARS, () => { p.set(0, SEA - 90, 0); s.setScalar(1) })
 
   const lone = (g: BufferGeometry, x: number, z: number, y = heightAt(land, x, z), turn = 0, scale = 1) => { const mesh = new Mesh(g, material); mesh.position.set(x, y, z); mesh.rotation.y = turn; mesh.scale.setScalar(scale); mesh.frustumCulled = false; return mesh }
   let top = -1e9; const crest = new Vector3()
@@ -142,6 +221,38 @@ export function createLandmarks(land: Land, material: Material): Landmarks {
     .filter(({ x, z }) => heightAt(land, x, z) <= SEA + 0.5)
   const ferries = many(ship(), 4, () => { p.set(0, SEA - 200, 0); s.setScalar(1) }), sails = many(sail(), 10, () => { p.set(0, SEA - 200, 0); s.setScalar(1) })
   const balloons = ([['#e2503a', '#fbe7b0'], ['#2f6fb5', '#f4f7f9'], ['#f0b03a', '#c8442f'], ['#3b9a6d', '#f7edc6']] as const).map(([c, e]) => lone(balloon(c, e), 0, 0, 0, 0, 1.25))
+
+  // The highland: farms by the roads, cabins at the lake, and a few things worth climbing for.
+  const farms: number[][] = [[], [], [], [], []]
+  for (let i = 0; i < land.cottages.length; i += 3) { const v = Math.round(land.cottages[i + 2]! * 4), kind = Math.floor(v / 1000); farms[kind === 0 ? (i / 3) % 3 : kind + 2]!.push(i) }
+  const tints = ['#ffffff', '#f3e6cf', '#e9dcc3', '#dfe6e8', '#f0d9c0', '#f7f2e6']
+  const rural = farms.map((list, kind) => many(kind < 3 ? farmhouse(['#a5503a', '#5b6470', '#7b5b3c'][kind]!) : kind === 3 ? barn() : cabin(), list.length, (i, c) => {
+    const o = list[i]!, x = land.cottages[o]!, z = land.cottages[o + 1]!
+    p.set(x, heightAt(land, x, z) - 0.3, z); q.setFromAxisAngle(up, (Math.round(land.cottages[o + 2]! * 4) % 1000) / 100); s.setScalar(1.05 + 0.25 * next())
+    if (kind < 3) c.set(tints[i % tints.length]!)
+  }))
+  const highest = (x: number, z: number, from: number, to: number) => {
+    const best = new Vector3(x, -1e9, z)
+    for (let a = 0; a < 6.28; a += 0.1) for (let r = from; r <= to; r += 50) { const u = x + Math.sin(a) * r, v = z + Math.cos(a) * r, y = heightAt(land, u, v); if (y > best.y && v > 1400) best.set(u, y, v) }
+    return best
+  }
+  const valley = new Vector3(-120, heightAt(land, -120, 2400), 2400), summit = highest(valley.x, valley.z, 1100, 2200)
+  const temple = highest(-1900, 2300, 0, 500), star = highest(3000, 2000, 0, 900)
+  const SPANS = Math.ceil(valley.distanceTo(summit) / 230), carry = (i: number, out: Vector3) => { out.lerpVectors(valley, summit, i / SPANS); out.y = heightAt(land, out.x, out.z) + 24; return out }
+  const pylons = many(pylon(), SPANS + 1, (i) => { carry(i, p); p.y -= 24; q.setFromAxisAngle(up, Math.atan2(summit.x - valley.x, summit.z - valley.z)); s.setScalar(1) })
+  const cables = many(new Shape().add(box(0.35, 0.35, 1), '#5c646a').build(), SPANS * 2, (i) => {
+    carry(i >> 1, a); carry((i >> 1) + 1, b); d.subVectors(b, a); p.addVectors(a, b).multiplyScalar(0.5); q.setFromUnitVectors(new Vector3(0, 0, 1), d.clone().normalize())
+    const side = i % 2 ? 4 : -4, flat = Math.hypot(d.x, d.z); p.x += d.z / flat * side; p.z -= d.x / flat * side; s.set(1, 1, d.length())
+  })
+  const CABINS = 14, cabins = many(gondola(), CABINS, () => { p.copy(valley); q.identity(); s.setScalar(1.5) })
+  const mills = [[1750, 380], [2120, 480], [2300, 900], [3350, 700], [-3500, 560]] as const
+  const stands = many(mill(), mills.length, (i) => { const [x, z] = mills[i]!; p.set(x, heightAt(land, x, z), z); q.setFromAxisAngle(up, Math.atan2(-x, -z)); s.setScalar(1.7) })
+  const wheels = many(vanes(), mills.length, (i) => { p.set(mills[i]![0], 0, mills[i]![1]); q.identity(); s.setScalar(1.7) })
+  const water = heightAt(land, LAKE[0], LAKE[1])
+  const dinghies = many(sail(), 7, () => { p.set(LAKE[0], water, LAKE[1]); s.setScalar(0.55) })
+  const drifters = ([['#e2503a', '#ffffff'], ['#7a4fa3', '#f6d860'], ['#2f8f9d', '#fbe7b0'], ['#f08a2c', '#2f4a7a']] as const).map(([c, e]) => lone(balloon(c, e), 0, 0, 0, 0, 1.4)), blimp = lone(airship(), 0, 0, 0, 0, 1.2)
+  // Toward the town end of the lake, standing in the shallows and looking to the field.
+  const gate = lone(torii(), LAKE[0] + 330, LAKE[1] - 170, water - 1, Math.atan2(-LAKE[0], -LAKE[1]) + 0.3, 1.5)
 
   const place = (mesh: InstancedMesh, i: number) => { mesh.setMatrixAt(i, m.compose(p, q, s)); mesh.instanceMatrix.needsUpdate = true }
   const spin = new Quaternion(), axis = new Vector3(0, 0, 1)
@@ -164,6 +275,18 @@ export function createLandmarks(land: Land, material: Material): Landmarks {
       s.setScalar(1)
       if (i < 4) place(ferries, i); else if (i < 14) place(sails, i - 4)
     })
+    for (let i = 0; i < CABINS; i += 1) {
+      const t = (i / CABINS + time / 420) % 1, back = t > 0.5, f = Math.min(SPANS - 1e-3, (back ? 2 - t * 2 : t * 2) * SPANS), k = Math.floor(f)
+      carry(k, a); carry(k + 1, b); d.subVectors(b, a); const flat = Math.hypot(d.x, d.z), side = back ? 4 : -4
+      p.lerpVectors(a, b, f - k); p.x += d.z / flat * side; p.z -= d.x / flat * side
+      q.setFromAxisAngle(up, Math.atan2(d.x, d.z)); s.setScalar(1.5); place(cabins, i)
+    }
+    mills.forEach(([x, z], i) => { const turn = Math.atan2(-x, -z); p.set(x + Math.sin(turn) * 7.4, heightAt(land, x, z) + 24.5, z + Math.cos(turn) * 7.4); q.setFromAxisAngle(up, turn).multiply(spin.setFromAxisAngle(axis, -time * 0.55 - i)); s.setScalar(1.7); place(wheels, i) })
+    for (let i = 0; i < 7; i += 1) { const t = time * 0.012 * (1 + i * 0.07) + i * 2.1, r = 130 + (i % 3) * 75; p.set(LAKE[0] + Math.sin(t) * r * 1.2, water + 0.3, LAKE[1] + Math.cos(t) * r * 0.8); q.setFromAxisAngle(up, t - Math.PI / 2); s.setScalar(0.55); place(dinghies, i) }
+    drifters.forEach((b, i) => { const t = time / 240 + i * 1.9, x = [-1500, 350, 1500, 2700][i]! + 240 * Math.sin(t), z = [1500, 2100, 1650, 900][i]! + 200 * Math.cos(t * 0.8); b.position.set(x, heightAt(land, x, z) + 95 + i * 9 + 14 * Math.sin(t * 2.3), z) })
+    // The airship goes to and fro in a wide arc beyond the southern rim.
+    const turn = time / 190, arc = Math.PI + 1.25 * Math.sin(turn), ahead = Math.PI + 1.25 * Math.sin(turn + 0.01)
+    blimp.position.set(Math.sin(arc) * 2300, 205, -Math.cos(arc) * 2300); blimp.rotation.y = Math.atan2(Math.sin(arc) - Math.sin(ahead), Math.cos(ahead) - Math.cos(arc))
     balloons.forEach((b, i) => { const t = time / 260 + i * 1.7; b.position.set(-900 + i * 640 + 260 * Math.sin(t), -95 - i * 38 + 22 * Math.sin(t * 2.3), -1450 - i * 330 + 200 * Math.cos(t * 0.8)) })
   }
   // The woods in slices, like the land under them.
@@ -171,7 +294,8 @@ export function createLandmarks(land: Land, material: Material): Landmarks {
     const mesh = forest(list.filter(([x, z]) => Math.hypot(x, z) < DETAILED === fine && Math.floor(((Math.atan2(x, -z) / (Math.PI * 2) + 1) % 1) * SLICES) === i), k ? fir(fine) : broadleaf(fine))
     return { mesh, bearing: (i + 0.5) / SLICES * Math.PI * 2, half: Math.PI / SLICES }
   }))).filter(({ mesh }) => mesh.count > 0)
-  const far = [homes(small, house(), 10.5), homes(tall, tower(), 17), deck, piers, train, masts, rotors, ferries, sails, ...balloons,
+  const far = [homes(small, house(), 10.5), homes(tall, tower(), 17), deck, piers, train, masts, rotors, ferries, sails, ...balloons, ...rural, pylons, cables, cabins, stands, wheels, dinghies, ...drifters, blimp, gate,
+    lone(observatory(), star.x, star.z, star.y - 1, 2.4, 1.5), lone(pagoda(), temple.x, temple.z, temple.y, 0.4, 1.4),
     lone(castle(), crest.x, crest.z, crest.y - 5, 0.5, 1.15), lone(lighthouse(), cape.x, cape.z, cape.y - 1, 0, 1.4)]
   move(0)
   return { near, woods, far, move, dispose: () => { for (const o of [...near, ...woods.map((w) => w.mesh), ...far]) { o.geometry.dispose(); if (o instanceof InstancedMesh) o.dispose() } } }

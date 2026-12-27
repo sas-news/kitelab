@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-/** `real` is the beta: a photographed field all round, with real shadows and grass that moves. */
+/** `real` draws the same land under a computed sky: light by the hour, clouds with depth, shadows, and grass that moves. */
 export type Graphics = 'normal' | 'real'
 export type Hour = 'morning' | 'noon' | 'evening' | 'night'
 export interface Look { graphics: Graphics; hour: Hour }
@@ -8,69 +8,41 @@ export interface Look { graphics: Graphics; hour: Hour }
 export const LookContext = createContext<Look>({ graphics: 'normal', hour: 'noon' })
 export const useLook = () => useContext(LookContext)
 /** How bright things are that are drawn without light: thread, tails, paper. */
-export const useDim = (): number => { const { graphics, hour } = useLook(); return graphics === 'real' ? HOURS[hour].night ?? 1 : 1 }
+export const useDim = (): number => { const { graphics, hour } = useLook(); return graphics === 'real' ? HOURS[hour].dim : 1 }
 
-export interface Scene {
+type Triple = readonly [number, number, number]
+/** One hour of the day. Sky, land, grass and kites are all lit from this one table, so that none can differ from the rest. */
+export interface Daylight {
   label: string
-  /** 360° photograph in public/, from the zenith down to just below the horizon. */
-  photo: string
-  /** Height of trees and hills all round it, left to right: half degrees, from '0'. Only what is above drifts. */
-  skyline: string
-  /** Which stretches of it are trees, as parts of the width: these sway. */
-  trees: [number, number][]
-  /** How far off its trees stand, metres: they shift and grow as the player walks. */
-  distance: number
-  /** Turns the photograph so that its sun stands well for a kite downwind (−z). */
-  turn: number
-  /** Where the sun is in it: across (0–1) and up (radians). */
-  sunAt: [number, number]
-  sunColor: string
-  sunPower: number
-  /** Light from the photograph on everything that is not part of it. */
-  ambient: number
-  /** Linear colour of its grass, far off and nearby, so that ours continues it. */
-  far: [number, number, number]
-  near: [number, number, number]
-  /** How much light is left in a shadow. */
-  shade: number
-  /** Stars, and the moon for a sun: they stay where they are, and what has no light of its own in the drawing is darkened by this. */
-  night?: number
+  /** Where the sun stands, or the moon: degrees round from −z toward +x, and up. */
+  at: readonly [number, number]
+  /** What a white surface gives back that faces it, and what it gives back of the rest of the sky; linear. */
+  sun: Triple
+  sky: Triple
+  /** How bright the computed air comes out. */
+  exposure: number
+  /** Colour of the light that has come a long way through it, near the horizon. */
+  tint: Triple
+  /** How hazy the air is: near the sun for the sky, and over distance for the land. */
+  dust: number
+  thick: number
+  /** How much of the sky is clouded, from 0 (clear) to 1. */
+  cover: number
+  dim: number
+  night: boolean
 }
-const DEG = Math.PI / 180
 
-export const HOURS: Readonly<Record<Hour, Scene>> = {
-  morning: {
-    label: '朝', photo: 'sky-morning.jpg', trees: [[0.12, 0.24], [0.84, 0.93]], distance: 420,
-    skyline: '66666666666666669999888788888777666666666666666666666666666666666666666666666666666666666666666666666666666888888888888766666666',
-    turn: 45 * DEG, sunAt: [0.5935, 7 * DEG], sunColor: '#ffd9a0', sunPower: 3, ambient: 1,
-    far: [0.157, 0.158, 0.066], near: [0.105, 0.115, 0.046], shade: 0.5,
-  },
-  noon: {
-    label: '昼', photo: 'sky-noon.jpg', trees: [[0, 1]], distance: 95,
-    skyline: 'AA@<666>>>>=<<<<6666666666<?@BBBB@@<76666666:==???BBBBB?@DRTY\\\\\\\\\\YTNELMMPRRSSSS_bdffffed]]^``bbbba[POOMNNOOOOMHA==>>>>?BBCDDDDB',
-    turn: 100 * DEG, sunAt: [0.6018, 24.7 * DEG], sunColor: '#fff1dc', sunPower: 3, ambient: 1.3,
-    far: [0.1, 0.153, 0.047], near: [0.078, 0.145, 0.037], shade: 0.42,
-  },
-  evening: {
-    label: '夕方', photo: 'sky-evening.jpg', trees: [[0.14, 0.46]], distance: 260,
-    skyline: '77766777777777666;;;====>>>?????????>>@@@@@>>><<<::::;;;;:9776777766666666666666666666666666666666666666666666666677777777766777',
-    turn: -88 * DEG, sunAt: [0.6, 6 * DEG], sunColor: '#ffb27a', sunPower: 1.6, ambient: 1.4,
-    far: [0.077, 0.115, 0.044], near: [0.066, 0.09, 0.038], shade: 0.7,
-  },
-  night: {
-    label: '夜', photo: 'sky-night.jpg', trees: [], distance: 420,
-    skyline: '77778755654446545455344544456553533332312111112121213443222352221222122111111111111111111111111122222233333337763222221125676777',
-    turn: 0, sunAt: [0.5986, 17.2 * DEG], sunColor: '#c4d8ff', sunPower: 0.9, ambient: 1.1,
-    far: [0.034, 0.0355, 0.0185], near: [0.026, 0.0275, 0.0145], shade: 0.55, night: 0.45,
-  },
+export const HOURS: Readonly<Record<Hour, Daylight>> = {
+  morning: { label: '朝', at: [78, 13], sun: [1.35, 0.92, 0.55], sky: [0.3, 0.36, 0.47], exposure: 0.04, tint: [1.08, 0.97, 0.92], dust: 1.8, thick: 1.2, cover: 0.4, dim: 1, night: false },
+  noon: { label: '昼', at: [128, 50], sun: [1.42, 1.32, 1.16], sky: [0.3, 0.4, 0.55], exposure: 0.032, tint: [0.97, 1, 1.05], dust: 0.8, thick: 0.55, cover: 0.42, dim: 1, night: false },
+  // Low over the sea, where the kites' cameras look.
+  evening: { label: '夕方', at: [-42, 5], sun: [1.45, 0.66, 0.27], sky: [0.3, 0.29, 0.38], exposure: 0.042, tint: [1.3, 0.8, 0.62], dust: 1.6, thick: 0.85, cover: 0.55, dim: 0.95, night: false },
+  night: { label: '夜', at: [38, 33], sun: [0.075, 0.095, 0.14], sky: [0.018, 0.025, 0.045], exposure: 0.0016, tint: [0.62, 0.86, 1.5], dust: 1, thick: 0.9, cover: 0.35, dim: 0.45, night: true },
 }
 export const HOUR_ORDER: readonly Hour[] = ['noon', 'evening', 'night', 'morning']
 
-/** Direction toward the sun, once the photograph is turned. */
-export function sunOf({ turn, sunAt: [u, up] }: Scene): [number, number, number] {
-  const round = (u - 0.5) * Math.PI * 2 + turn
-  return [Math.cos(up) * Math.sin(round), Math.sin(up), -Math.cos(up) * Math.cos(round)]
+/** Direction toward the sun. */
+export function sunOf({ at: [round, up] }: Daylight): [number, number, number] {
+  const a = round * Math.PI / 180, e = up * Math.PI / 180
+  return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]
 }
-
-/** Above this height, radians, there is nothing but sky in it all round. */
-export const clearOf = ({ skyline }: Scene): number => Math.max(...[...skyline].map((c) => c.charCodeAt(0) - 48)) / 2 * DEG + 0.05

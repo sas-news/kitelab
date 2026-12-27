@@ -10,10 +10,10 @@ export const REACH = 25000, ROUND = 512, RINGS = 160, SEA = -420
 export const BOWL = 26
 /** Nobody gets further than this on foot: the ground is flat to there, and no further. */
 export const EDGE = 218
-export const TOWNS = [[-700, -3300], [2300, -4100], [-3700, -3300], [700, -6000]] as const
 export const CASTLE = [1150, -2750] as const
+export const LAKE = [-2350, 1150] as const
 
-export interface Land { heights: Float32Array; trees: Float32Array; houses: Float32Array; rail: Float32Array }
+export interface Land { heights: Float32Array; trees: Float32Array; houses: Float32Array; rail: Float32Array; /** Houses by the country roads: x, z, and 100 × turn + 1000 × kind (farmhouse, barn, cabin), in quarters like the rest. */ cottages: Float32Array }
 
 /** Three whole numbers to a point; positions and heights are in quarters of a metre. */
 export function readLand(scene: Object3D): Land {
@@ -22,7 +22,7 @@ export function readLand(scene: Object3D): Land {
     for (let i = 0; i < p.count; i += 1) { out[i * 3] = p.getX(i) * scale; out[i * 3 + 1] = p.getY(i) * scale; out[i * 3 + 2] = p.getZ(i) * scale }
     return out
   }
-  return { heights: list('heights', 0.25), trees: list('trees', 0.25), houses: list('houses', 0.25), rail: list('rail', 0.25) }
+  return { heights: list('heights', 0.25), trees: list('trees', 0.25), houses: list('houses', 0.25), rail: list('rail', 0.25), cottages: list('cottages', 0.25) }
 }
 
 export const radiusOf = (ring: number) => REACH * (ring / RINGS) ** 2

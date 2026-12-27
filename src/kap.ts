@@ -48,10 +48,11 @@ export class Kap {
     this.goal.fov = clamp(fov, FOV_RANGE)
   }
 
-  /** Look there, for as long as this is called; what it does by itself is not changed by it. */
+  /** Look there. Once turned by hand it stays as it was left, and no longer follows anybody. */
   steer(pan: number, tilt: number, by = '', first = false): boolean {
     if (this.steering && this.operator !== by && !first) return false
     this.operator = by
+    this.goal.mode = 'free'
     this.goal.pan = wrap(pan)
     this.goal.tilt = clamp(tilt, TILT_RANGE)
     this.steered = STEER_FOR
