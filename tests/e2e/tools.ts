@@ -2,6 +2,7 @@
  * Things other than the reel: binoculars, the camera on the line and its transmitter, and putting it all back.
  *   tsx tests/e2e/tools.ts [glasses|camera|cameras|edge|home|wheel|vr]
  */
+import { readFile } from 'node:fs/promises'
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
 
 const part = process.argv[2] ?? 'glasses'
@@ -145,6 +146,11 @@ if (part === 'camera') {
   await page.mouse.click(320, 180)
   await until(`r.shots > ${shots}`)
   check('a click takes a photograph', await get<number>('r.shots') === shots + 1, await get('r.shots'))
+  await page.waitForTimeout(1200)
+  const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), push(page, 'kitelab-print-0')])
+  await saved.saveAs(`${out}/photo.jpg`)
+  const bytes = await readFile(`${out}/photo.jpg`)
+  check('a photograph can be kept, as a JPEG', /^kitelab-[0-9]{8}-[0-9]{6}[.]jpg$/.test(saved.suggestedFilename()) && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length > 20_000, [saved.suggestedFilename(), bytes.length])
   await face(await place('kitelab-kap-zoom'))
   await page.waitForTimeout(400)
   await page.mouse.click(320, 180)
@@ -180,12 +186,22 @@ if (part === 'cameras') {
   const reads = (n: number) => until(`(() => { let t = r.root, hit = false; t.traverse((o) => { hit ||= o.text === 'じぶん ${n}つめ' }); return hit })()`)
   await reads(2)
   const showing = await owner()
-  await page.mouse.click(320, 180); await page.mouse.click(320, 180)
+  // In one go: sent one by one, they come too far apart when the computer is busy.
+  await page.mouse.dblclick(320, 180)
   await reads(1); await page.waitForTimeout(1200)
   check('two clicks go to the other camera', showing === 'じぶん 2つめ' && await owner() === 'じぶん 1つめ' && await get('r.shots') === shots, [showing, await owner(), await get('r.shots')])
+  // The board stays with the first until the holder has their picture put up there for all.
+  const words = () => get<string>(`(() => { let t = r.root, w = ''; t.traverse((o) => { if (o.userData.id === 'kitelab-kap-whose') o.parent.traverse((c) => { if (typeof c.text === 'string') w += c.text }) }); return w })()`)
+  const castable = () => until(`(() => { let hit = false; r.root.traverse((o) => { hit ||= o.userData.id === 'kitelab-kap-cast' }); return hit })()`)
+  const kept = await words(), offered = await castable()
+  await push(page, 'kitelab-kap-cast')
+  for (let i = 0; i < 24 && !/1つめ/.test(await words()); i += 1) await page.waitForTimeout(250)
+  check('what the transmitter shows can be put on the board', /2つめ/.test(kept) && offered && /1つめ/.test(await words()), [kept, offered, await words()])
+  // The clicks may have turned the view on to a button, which would have the next one: back to the sky.
+  for (let i = 0; i < 6 && !(await get('r.aimed === null')); i += 1) { await turn(0, -200); await drawn(); await page.waitForTimeout(300) }
   await page.mouse.click(320, 180)
   await until(`r.shots > ${shots}`)
-  check('one still takes a photograph', await get('r.shots') === shots + 1, await get('r.shots'))
+  check('one still takes a photograph', await get('r.shots') === shots + 1, await get('[r.shots, r.aimed?.userData.id, r.flights.map((f) => [f.kap.out, f.session.phase]), r.tool, !!document.pointerLockElement]'))
   await push(page, 'kitelab-kite-which')
   await page.keyboard.press('g')
   await page.waitForTimeout(300)

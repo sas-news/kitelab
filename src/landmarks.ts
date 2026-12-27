@@ -37,8 +37,10 @@ const stack = (s: Shape, w: number, d: number, x: number, y: number, z: number, 
   return s
 }
 
-/** Leaves to a tree seen from close by, and to one a few hundred metres off; still further away it has none. */
-const MANY = 420, SOME = 130
+/** Leaves to a tree, as far as one can tell them apart. */
+const MANY = 420
+/** Nearer than this to the closest tree of a lot it has its leaves, metres; and a little to spare, so that it does not go to and fro. */
+const LEAFY = 95, SPARE = 12
 /** Single leaves, or rather sprays of them, about a point, turned toward the light as the crown is. */
 function leaves(count: number, put: (i: number, at: Vector3, out: Vector3, tone: Color) => number, seed: number): BufferGeometry {
   const next = random(seed), position: number[] = [], normal: number[] = [], color: number[] = []
@@ -67,40 +69,67 @@ const join = (...parts: BufferGeometry[]): BufferGeometry => {
 }
 
 const BOUGHS = [[0, 0.56, 0, 0.27], [0.19, 0.5, 0.07, 0.19], [-0.17, 0.52, 0.11, 0.2], [-0.03, 0.49, -0.2, 0.19], [0.06, 0.78, 0.02, 0.18], [0.12, 0.66, -0.14, 0.17], [-0.12, 0.7, -0.05, 0.18]] as const
+/**
+ * A lump of a crown, uneven and closed, lighter where the light falls. Single leaves are finer than
+ * the picture from a hundred metres on, and sparkle; this has nothing that could.
+ */
+function lump(r: number, fine: number, at: [number, number, number], low: Color, high: Color): BufferGeometry {
+  const g = new IcosahedronGeometry(r, fine), p = g.getAttribute('position'), n = g.getAttribute('normal'), tone: number[] = [], v = new Vector3(), c = new Color()
+  for (let i = 0; i < p.count; i += 1) {
+    v.fromBufferAttribute(p, i)
+    // The same for corners that lie together, so that it stays closed.
+    const hash = Math.sin(Math.round(v.x / r * 50) * 12.9 + Math.round(v.y / r * 50) * 78.2 + Math.round(v.z / r * 50) * 37.7 + at[0] * 91) * 43758.5, own = hash - Math.floor(hash)
+    v.multiplyScalar(0.88 + 0.24 * own)
+    const out = v.clone().normalize()
+    p.setXYZ(i, v.x + at[0], v.y + at[1], v.z + at[2]); n.setXYZ(i, out.x, out.y, out.z)
+    c.lerpColors(low, high, Math.min(1, Math.max(0, (v.y + at[1] - 0.36) * 1.2 + (own - 0.5) * 0.3)))
+    tone.push(c.r, c.g, c.b, 0)
+  }
+  g.deleteAttribute('uv')
+  g.setAttribute('aTone', new Float32BufferAttribute(tone, 4))
+  return g
+}
+/** How a tree is made: with leaves, from some way off, or as one of a wood a kilometre away. */
+type Make = 'leaves' | 'crown' | 'lumps'
 /** A crown of several uneven masses, lighter toward the top. One metre tall. */
-function broadleaf(count: number): BufferGeometry {
-  const s = new Shape(), next = random(9)
-  if (count === 0) {
-    // From a kilometre away three plain lumps look the same as a crown of leaves.
-    for (const [x, y, z, r, tone] of [[0, 0.56, 0, 0.34, '#46703a'], [-0.15, 0.5, 0.1, 0.25, '#416a36'], [0.05, 0.78, 0.02, 0.24, '#5a8445']] as const) s.add(new IcosahedronGeometry(r, 0), tone, [x, y, z], [0, next() * 6, 0])
-    return s.build()
+function broadleaf(make: Make): BufferGeometry {
+  const s = new Shape(), next = random(9), low = new Color('#35592f'), high = new Color('#7ba052')
+  if (make !== 'leaves') {
+    const dark = new Color('#456b38'), light = new Color('#84ab58'), fine = make === 'crown' ? 1 : 0
+    if (fine) s.add(new CylinderGeometry(0.02, 0.045, 0.5, 5, 1, true), '#5d4733', [0, 0.25, 0])
+    return join(s.build(), lump(0.33, fine, [0, 0.58, 0], dark, light), lump(0.23, 0, [-0.17, 0.51, 0.1], dark, light), lump(0.23, 0, [0.17, 0.5, -0.06], dark, light), lump(0.22, 0, [0.05, 0.78, 0.02], dark, light))
   }
   s.add(new CylinderGeometry(0.018, 0.045, 0.5, 5, 1, true), '#5d4733', [0, 0.25, 0])
-  const sparse = Math.sqrt(MANY / count)
-  for (const [x, y, z, r] of BOUGHS.slice(0, count < MANY ? 3 : 5)) s.add(new IcosahedronGeometry(r * 0.86, 0), '#2c4a27', [x, y, z], [0, next() * 6, 0])
-  const centre = new Vector3(0, 0.5, 0), low = new Color('#35592f'), high = new Color('#7ba052')
-  return join(s.build(), leaves(count, (i, at, out, tone) => {
+  for (const [x, y, z, r] of BOUGHS.slice(0, 5)) s.add(new IcosahedronGeometry(r * 0.86, 0), '#2c4a27', [x, y, z], [0, next() * 6, 0])
+  const centre = new Vector3(0, 0.5, 0)
+  return join(s.build(), leaves(MANY, (i, at, out, tone) => {
     const [x, y, z, r] = BOUGHS[i % BOUGHS.length]!, a = next() * 6.283, h = next() * 1.7 - 0.7, w = Math.sqrt(Math.max(0, 1 - h * h))
     out.set(Math.cos(a) * w, h, Math.sin(a) * w)
     at.set(x, y, z).addScaledVector(out, r * (0.86 + 0.24 * next()))
     out.add(centre.clone().subVectors(at, centre).normalize()).normalize()
     tone.lerpColors(low, high, Math.min(1, Math.max(0, (at.y - 0.36) * 1.35 + (next() - 0.5) * 0.45)))
-    return (0.062 + 0.02 * next()) * sparse
+    return 0.062 + 0.02 * next()
   }, 21))
 }
-function fir(count: number): BufferGeometry {
-  const fine = count > 0
-  const s = new Shape().add(new CylinderGeometry(0.008, 0.028, fine ? 0.96 : 0.2, 5, 1, true), '#54402f', [0, fine ? 0.48 : 0.1, 0])
-  if (!fine) { for (const i of [0, 1.5, 3]) s.add(new ConeGeometry(0.23 - i * 0.047, 0.46, 5, 1, true), i < 1 ? '#274634' : i < 2 ? '#2d4f39' : '#3b6546', [0, 0.3 + i * 0.19, 0], [0, i * 0.5, 0]); return s.build() }
+function fir(make: Make): BufferGeometry {
+  if (make !== 'leaves') {
+    const near = make === 'crown', s = new Shape().add(new CylinderGeometry(0.02, 0.028, 0.24, 5, 1, true), '#54402f', [0, 0.1, 0]), tiers = near ? 5 : 3
+    for (let i = 0; i < tiers; i += 1) {
+      const t = i / tiers, tall = near ? 0.34 : 0.46
+      s.add(new ConeGeometry(0.235 * (1 - t * 0.86), tall, near ? 8 : 5, 1, true), ['#35593f', '#3a6044', '#406948', '#48744f', '#528057'][near ? i : i * 2]!, [0, 0.16 + tall / 2 + t * 0.8 * (near ? 0.76 : 0.72), 0], [0, i * 0.5, 0])
+    }
+    return s.build()
+  }
+  const s = new Shape().add(new CylinderGeometry(0.008, 0.028, 0.96, 5, 1, true), '#54402f', [0, 0.48, 0])
   s.add(new ConeGeometry(0.13, 0.8, 7, 1, true), '#1f3a2a', [0, 0.54, 0])
   const next = random(5), low = new Color('#234031'), high = new Color('#4b7650')
   // Tier on tier of drooping branches, shorter toward the top.
-  return join(s.build(), leaves(count, (i, at, out, tone) => {
-    const tier = Math.floor(i / count * 13), y = 0.15 + tier * 0.064, long = 0.24 * (1 - tier / 13.5) ** 0.85, a = next() * 6.283, t = 0.3 + 0.7 * Math.sqrt(next())
+  return join(s.build(), leaves(MANY, (i, at, out, tone) => {
+    const tier = Math.floor(i / MANY * 13), y = 0.15 + tier * 0.064, long = 0.24 * (1 - tier / 13.5) ** 0.85, a = next() * 6.283, t = 0.3 + 0.7 * Math.sqrt(next())
     at.set(Math.cos(a) * long * t, y + 0.075 * (1 - t) - 0.02 * next(), Math.sin(a) * long * t)
     out.set(Math.cos(a) * 0.8, 0.75, Math.sin(a) * 0.8).normalize()
     tone.lerpColors(low, high, Math.min(1, t * 0.55 + 0.45 * next()))
-    return (0.026 + 0.03 * (1 - tier / 13)) * (0.8 + 0.5 * next()) * Math.sqrt(MANY / count)
+    return (0.026 + 0.03 * (1 - tier / 13)) * (0.8 + 0.5 * next())
   }, 31))
 }
 
@@ -177,7 +206,7 @@ function airship(): BufferGeometry {
 const gondola = () => stack(new Shape(), 4, 5.4, 0, -6, 0, [[1.4, '#d5402b'], [1.7, '#33434f', 0.9], [0.5, '#f4f4f0']]).add(box(0.3, 2.6, 0.3), '#4a5055', [0, -1.1, 0]).build()
 const pylon = () => new Shape().add(new CylinderGeometry(0.9, 1.9, 26, 6), '#aab2b8', [0, 11, 0]).add(box(9, 1, 1.4), '#8d959b', [0, 24, 0]).build()
 
-/** Trees within this distance of the middle keep some leaves. */
+/** Trees within this distance of the middle have a trunk and a rounder crown. */
 const DETAILED = 1000
 /** What has been put up in the land, and how it moves. */
 export interface Landmarks {
@@ -190,6 +219,8 @@ export interface Landmarks {
   /** Small moving things. */
   loose: Mesh[]
   move: (time: number) => void
+  /** Gives leaves to the trees near this eye or lens, and takes them from the others. */
+  approach: (eye: Vector3) => void
   dispose: () => void
 }
 
@@ -222,14 +253,28 @@ export function createLandmarks(land: Land, foliage: Material, material: Materia
   const forest = (list: [number, number, number][], g: BufferGeometry, of: Material) => many(g, list.length, (i, c) => { tree(...list[i]!); shade(c) }, of)
   // Culled by three itself, so in lots that are not all round one.
   const around = (list: [number, number, number][], g: BufferGeometry) => spread(list, ([x, z]) => [x, z], 6, 0, (some) => { const mesh = forest(some, g, foliage); mesh.frustumCulled = true; return mesh }).map((l) => l.mesh)
-  const close = ([x, z]: [number, number, number]) => Math.hypot(x, z) < 250, leafy = inner.filter((_, i) => i % 3), dark = inner.filter((_, i) => i % 3 === 0)
-  const shapes = { broad: [broadleaf(MANY), broadleaf(SOME), broadleaf(0)], fir: [fir(MANY), fir(SOME), fir(0)] } as const
-  const near = [...around(leafy.filter(close), shapes.broad[0]), ...around(leafy.filter((t) => !close(t)), shapes.broad[1]), ...around(dark.filter(close), shapes.fir[0]), ...around(dark.filter((t) => !close(t)), shapes.fir[1])]
+  const leafy = inner.filter((_, i) => i % 3), dark = inner.filter((_, i) => i % 3 === 0)
+  const shapes = { broad: { leaves: broadleaf('leaves'), crown: broadleaf('crown'), lumps: broadleaf('lumps') }, fir: { leaves: fir('leaves'), crown: fir('crown'), lumps: fir('lumps') } }
+  /** The same trees twice over, of which one set is ever shown. */
+  const pairs = ([[leafy, shapes.broad], [dark, shapes.fir]] as const).flatMap(([list, shape]) => around(list, shape.crown).map((crown) => {
+    const full = new InstancedMesh(shape.leaves, foliage, crown.count), at = new Vector3()
+    full.instanceMatrix = crown.instanceMatrix; full.instanceColor = crown.instanceColor
+    full.visible = false
+    return { crown, full, spots: Array.from({ length: crown.count }, (_, i) => { crown.getMatrixAt(i, m); return at.setFromMatrixPosition(m).clone() }) }
+  }))
+  const near = pairs.flatMap(({ crown, full }) => [crown, full])
+  const approach = (eye: Vector3) => {
+    for (const { crown, full, spots } of pairs) {
+      const reach = LEAFY + (full.visible ? SPARE : 0)
+      full.visible = spots.some((at) => at.distanceToSquared(eye) < reach * reach)
+      crown.visible = !full.visible
+    }
+  }
   const bowl = radiusOf(BOWL), high: InstancedMesh[] = []
   kinds.forEach((list, k) => {
-    const [, some, none] = k ? shapes.fir : shapes.broad, far = ([x, z]: [number, number, number]) => Math.hypot(x, z)
-    high.push(...around(list.filter((t) => far(t) < bowl), some))
-    lots.push(...spread(list.filter((t) => far(t) >= bowl && far(t) < DETAILED), ([x, z]) => [x, z], 12, 14, (l) => forest(l, some, woodland)), ...spread(list.filter((t) => far(t) >= DETAILED), ([x, z]) => [x, z], 12, 14, (l) => forest(l, none, woodland)))
+    const { crown, lumps } = k ? shapes.fir : shapes.broad, far = ([x, z]: [number, number, number]) => Math.hypot(x, z)
+    high.push(...around(list.filter((t) => far(t) < bowl), crown))
+    lots.push(...spread(list.filter((t) => far(t) >= bowl && far(t) < DETAILED), ([x, z]) => [x, z], 12, 14, (l) => forest(l, crown, woodland)), ...spread(list.filter((t) => far(t) >= DETAILED), ([x, z]) => [x, z], 12, 14, (l) => forest(l, lumps, woodland)))
   })
 
   const small: number[] = [], tall: number[] = []
@@ -346,8 +391,8 @@ export function createLandmarks(land: Land, foliage: Material, material: Materia
   single(lone(castle(), crest.x, crest.z, crest.y - 5, 0.5, 1.15), 75); single(lone(lighthouse(), cape.x, cape.z, cape.y - 1, 0, 1.4), 52)
   const loose = [ferries, sails, ...balloons, dinghies, ...drifters, blimp]
   move(0)
-  return { near, inner: high, lots, loose, move, dispose: () => {
+  return { near, inner: high, lots, loose, move, approach, dispose: () => {
     for (const o of [...near, ...high, ...lots.map((l) => l.mesh), ...loose]) { o.geometry.dispose(); if (o instanceof InstancedMesh) o.dispose() }
-    for (const g of [...shapes.broad, ...shapes.fir]) g.dispose()
+    for (const g of [...Object.values(shapes.broad), ...Object.values(shapes.fir)]) g.dispose()
   } }
 }

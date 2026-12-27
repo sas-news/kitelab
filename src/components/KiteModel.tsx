@@ -7,6 +7,8 @@ import { useDim, useLook, useNight } from '../graphics'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
+/** Paper with a light behind it. */
+const LANTERN = new Color(0.85, 0.62, 0.38)
 
 /** A kite in its own body axes, without its tail; used in flight and in the workshop. */
 export function KiteModel({ design, strings = true }: { design: KiteDesign; strings?: boolean }) {
@@ -37,7 +39,7 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
               key={`${id}${color}real`} map={parts.painting} emissiveMap={parts.painting} emissive={lit ? '#ffc98a' : '#ffffff'}
               emissiveIntensity={lit ? 0.4 : 0.16 * dim} roughness={0.75} side={DoubleSide}
             />
-          : <meshBasicMaterial key={`${id}${color}`} map={parts.painting} vertexColors side={DoubleSide} toneMapped={false} />}
+          : <meshBasicMaterial key={`${id}${color}`} map={parts.painting} vertexColors color={lit ? LANTERN : new Color(dim, dim, dim)} side={DoubleSide} toneMapped={false} />}
       </mesh>
       {strings && look.ties.length > 0 && (
         <lineSegments geometry={parts.cords}><lineBasicMaterial color={new Color(dim, dim, dim)} /></lineSegments>

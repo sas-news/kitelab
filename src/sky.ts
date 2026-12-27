@@ -92,9 +92,8 @@ const CLOUDS = /* glsl */`
     gl_FragColor = vec4(sum + back * left, left * (1.0 - ice * 0.7));
   }`
 
-const DOME = /* glsl */`
-  varying vec3 vDir; uniform sampler2D uAir, uOne, uTwo; uniform vec3 uSun, uSunlight; uniform float uBlend, uReady, uNight;
-  ${WHERE}
+/** The moon in the sky of either look. */
+export const MOON = /* glsl */`
   // One dark plain: where on the face, how wide, and how far across for its height.
   float mare(vec2 m, vec2 at, vec2 size) { vec2 v = (m - at) / size; return 1.0 - smoothstep(0.3, 1.3, length(v)); }
   /** The face the moon always turns to us: the seas in their places, and Tycho with its rays. */
@@ -119,6 +118,18 @@ const DOME = /* glsl */`
     float light = (0.74 + grain + 0.3 * rays) * mix(1.0, 0.27, smoothstep(0.05, 0.85, seas)) * sqrt(max(0.0, 1.0 - 0.45 * r * r));
     return vec3(1.0, 0.97, 0.9) * light;
   }
+  /** What it adds to the sky toward d, itself standing toward "at", off radians away. */
+  vec3 moonlit(vec3 d, vec3 at, float off) {
+    vec3 x = normalize(cross(at, vec3(0.0, 1.0, 0.0))), y = cross(x, at); vec2 m = vec2(dot(d, x), dot(d, y)) / 0.017;
+    float r = length(m);
+    vec3 c = vec3(0.10, 0.12, 0.17) * (exp(-off * 24.0) * 0.5 + exp(-off * 7.0) * 0.1);
+    return off < 0.1 && r < 1.1 ? c + moon(mat2(0.94, -0.34, 0.34, 0.94) * m, r) * (1.0 - smoothstep(0.97, 1.03, r)) : c;
+  }`
+
+const DOME = /* glsl */`
+  varying vec3 vDir; uniform sampler2D uAir, uOne, uTwo; uniform vec3 uSun, uSunlight; uniform float uBlend, uReady, uNight;
+  ${WHERE}
+  ${MOON}
   void main() {
     vec3 d = normalize(vDir); vec2 at = onDome(d);
     // Across the seam the place in the picture jumps: its size must not be worked out from that.
@@ -127,10 +138,7 @@ const DOME = /* glsl */`
     float off = acos(clamp(dot(d, uSun), -1.0, 1.0));
     if (uNight > 0.5) {
       // The moon, larger than life so that its face can be made out.
-      vec3 x = normalize(cross(uSun, vec3(0.0, 1.0, 0.0))), y = cross(x, uSun); vec2 m = vec2(dot(d, x), dot(d, y)) / 0.017;
-      float r = length(m);
-      if (r < 1.1) c.rgb += c.a * moon(mat2(0.94, -0.34, 0.34, 0.94) * m, r) * (1.0 - smoothstep(0.97, 1.03, r));
-      c.rgb += c.a * vec3(0.10, 0.12, 0.17) * (exp(-off * 24.0) * 0.5 + exp(-off * 7.0) * 0.1);
+      c.rgb += c.a * moonlit(d, uSun, off);
     } else c.rgb += c.a * uSunlight * (14.0 * (1.0 - smoothstep(0.0055, 0.0085, off)) + 0.7 * exp(-off * 34.0) + 0.16 * exp(-off * 8.0));
     gl_FragColor = vec4(c.rgb, 1.0);
     #include <tonemapping_fragment>
@@ -169,7 +177,7 @@ function createPuffs(size = 48): Data3DTexture {
   return texture
 }
 
-function createStars(count = 1500): BufferGeometry {
+export function createStars(count = 1500): BufferGeometry {
   const next = random(4), position: number[] = [], tone: number[] = []
   for (let i = 0; i < count; i += 1) {
     const y = next(), a = next() * 6.283, r = Math.sqrt(1 - y * y), bright = 0.12 + 0.95 * next() ** 7, warm = next()

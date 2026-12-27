@@ -15,12 +15,20 @@ const SWAP = new Euler(), eye = new Vector3()
 export const gripOf = (peer: Peer, out: Vector3): Vector3 => out.copy(peer.tip).sub(eyeOf(peer.lean, eye).applyQuaternion(peer.turn))
 export const canTake = (peer: Peer): boolean => peer.ready && !peer.held && !peer.carrying && !peer.cut
 
+/** Goes along with the flights, last in the list: all of the sender's kites in their own order, also those not told of. */
+export const roll = (rig: Rig): number[] => rig.flights.map((f) => f.tag)
+
 /** What a player has out. Returns whether anything has come, gone or changed hands. */
 export function receive(rig: Rig, list: readonly unknown[], sender: string, stamp: number, now: number): boolean {
   const { peers } = rig, named = tagsIn(list)
   let changed = false
   for (const peer of peers.values()) if (peer.owner === sender && !named.has(peer.tag)) peer.missing ??= now
   for (const packet of list.slice(0, MOST_FLIGHTS + 1).filter(isPacket)) changed = hear(rig, packet, sender, stamp, now) || changed
+  const all = list[list.length - 1]
+  if (Array.isArray(all) && all.length <= MOST_FLIGHTS) for (const peer of peers.values()) {
+    const at = peer.owner === sender ? all.indexOf(peer.tag) : -1
+    if (at >= 0) { peer.nth = at + 1; peer.of = all.length }
+  }
   return changed
 }
 

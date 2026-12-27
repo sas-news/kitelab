@@ -40,9 +40,8 @@ interface Props {
 type Hold = Side | 'crosshair' | 'finger'
 
 /**
- * A number on a track. Pressed beside the knob, the knob comes there at once; pressed on it, it stays
- * under the hand as it was taken. Either way it goes along for as long as the button, finger or
- * trigger is down, however far one strays above or below. XRift says only that a button was
+ * A number on a track. Wherever it is pressed, the knob comes there at once, and goes along for as
+ * long as the button, finger or trigger is down, however far one strays above or below. XRift says only that a button was
  * pressed, not where: that is worked out here.
  */
 export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Props) {
@@ -53,7 +52,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
   const [own, setOwn] = useState<number | null>(null)
   const length = width - PAD * 2
   const t = useMemo(() => ({
-    caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, asked: false, pressed: null as { hold: Hold; where: number } | null, from: 0, begun: 0, where: 0, sent: NaN, rest: 0, down: { left: true, right: true }, finger: 0, hover: false,
+    caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, asked: false, pressed: null as { hold: Hold; where: number } | null, where: 0, sent: NaN, rest: 0, down: { left: true, right: true }, finger: 0, hover: false,
   }), [])
   useEffect(() => pointers.watch(), [])
 
@@ -90,7 +89,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
   const partOf = (v: number) => MathUtils.clamp((v - min) / (max - min), 0, 1)
 
   useFrame(({ camera }, delta) => {
-    const take = (hold: Hold, where: number) => { t.hold = hold; t.from = t.where = where; t.begun = Math.abs(where - partOf(shown)) * length < KNOB * 1.3 ? partOf(shown) : MathUtils.clamp(where, 0, 1); t.sent = shown }
+    const take = (hold: Hold, where: number) => { t.hold = hold; t.where = where; t.sent = shown }
     const crosshair = () => { t.caster.setFromCamera(CENTRE, camera); return t.caster.ray }
     const finger = () => { pointers.cast(t.caster, camera, gl.domElement); return t.caster.ray }
     let hover = false, once = false
@@ -127,8 +126,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
         // A held-out arm trembles.
         if (where !== null) t.where += (where - t.where) * (side ? 1 - Math.exp(-delta * 18) : 1)
       }
-      // Up to half a knob off it stays that much off; beyond the ends it waits there for the hand.
-      const next = valueAt(slide, t.begun + t.where - t.from)
+      const next = valueAt(slide, t.where)
       if (next !== t.sent || ends) {
         t.sent = ends ? NaN : next
         setOwn(next)

@@ -1,8 +1,11 @@
+import { SKIES } from '@kitelab/kpe'
 import { DEFAULT_WIND, neverSnaps, setGoal, setSky, type Rig } from './rig'
 
 /** A number to slide between two ends. */
 export interface Slide {
   id: string
+  /** Changes it for everybody here, not just for the player. */
+  shared: boolean
   label: string
   range: readonly [number, number]
   step: number
@@ -15,7 +18,7 @@ export interface Switch { id: string; label: string; show: (rig: Rig) => string;
 
 type Knob = 'speed' | 'gust' | 'turbulence' | 'calm' | 'squall' | 'shift' | 'thermal' | 'whirl' | 'period'
 const knob = (id: Knob, label: string, step: number, min: number, max: number, show: (value: number) => string): Slide => ({
-  id, label, step, range: [min, max], show, get: (rig) => rig.goal[id], set: (rig, value) => setGoal(rig, id, value),
+  id, label, step, range: [min, max], show, shared: true, get: (rig) => rig.goal[id], set: (rig, value) => setGoal(rig, id, value),
 })
 const percent = (v: number) => `${Math.round(v * 100)}%`
 const speed = (v: number) => `${v.toFixed(1)}m/s`
@@ -36,12 +39,12 @@ export const SLIDES: readonly Slide[] = [
   knob('period', '急変の間隔', 5, 20, 90, (v) => `${Math.round(v)}秒`),
   {
     // Beyond the strongest comes one that never snaps.
-    id: 'strength', label: '糸の強さ', range: [0.2, NEVER], step: 0.1, show: (v) => (v > STRONGEST + 0.01 ? '切れない' : percent(v)),
+    id: 'strength', shared: false, label: '糸の強さ', range: [0.2, NEVER], step: 0.1, show: (v) => (v > STRONGEST + 0.01 ? '切れない' : percent(v)),
     get: (rig) => (neverSnaps(rig) ? NEVER : rig.lineScale),
     set: (rig, v) => { rig.unbreakable = v > STRONGEST + 0.01; rig.lineScale = Math.min(STRONGEST, v) },
   },
   {
-    id: 'length', label: '糸の長さ', range: [60, 300], step: 20, show: (v) => `${v}m`,
+    id: 'length', shared: false, label: '糸の長さ', range: [60, 300], step: 20, show: (v) => `${v}m`,
     get: (rig) => rig.session.sim.line.maxLength,
     set: (rig, v) => { for (const f of rig.flights) f.session.sim.line.maxLength = v },
   },
@@ -63,10 +66,19 @@ export function valueAt({ range: [min, max], step }: Pick<Slide, 'range' | 'step
   return Math.min(max, Math.max(min, Number(value.toFixed(6))))
 }
 
-/** Back to the chosen sky as it comes. */
-export function resetSettings(rig: Rig): void {
+/** Back to the chosen sky as it comes, for everybody. What is the player's own stays as it is. */
+export function resetShared(rig: Rig): void {
+  const { lineScale } = rig, assist = rig.flights.map((f) => f.session.assist)
   setSky(rig, rig.sky)
   setGoal(rig, 'speed', DEFAULT_WIND)
+  rig.lineScale = lineScale
+  rig.flights.forEach((f, i) => { f.session.assist = assist[i]! })
+}
+
+/** The player's own settings back to what goes with the sky. */
+export function resetOwn(rig: Rig): void {
+  for (const f of rig.flights) f.session.assist = SKIES[rig.sky].assist
+  rig.lineScale = Math.min(1, SKIES[rig.sky].strength)
   rig.unbreakable = null
   rig.tangling = true
   for (const f of rig.flights) f.session.sim.line.maxLength = 120

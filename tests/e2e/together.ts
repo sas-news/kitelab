@@ -46,8 +46,35 @@ await push(two.page, 'kitelab-kap-whom')
 await one.page.waitForFunction('window.kitelab.kap.goal.whom !== ""', undefined, { timeout: 10_000 }).catch(() => undefined)
 check('and choose whom it follows', await get(one, 'r.kap.goal.mode === "follow" && r.kap.goal.whom !== ""'), await get(one, 'r.kap.goal'))
 await push(two.page, 'kitelab-kap-shoot')
-await two.page.waitForTimeout(800)
-check('and photograph with it', await get(two, 'r.shots') === 1)
+await two.page.waitForFunction('window.kitelab.shots === 1', undefined, { timeout: 8000 }).catch(() => undefined)
+check('and photograph with it', await get(two, 'r.shots') === 1, await get(two, '[r.shots, r.cameras, [...r.peers.values()].map((p) => p.kap.out)]'))
+
+// The board shows everybody the same camera, and the time of day is one for all.
+const row = (p: typeof one, id: string) => get<string>(p, `(() => { let t = r.root, words = ''; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === '${id}') o.parent.traverse((c) => { if (typeof c.text === 'string') words += c.text + '|' }) }); return words })()`)
+const second = await get<number>(one, 'r.active.tag')
+await push(one.page, 'kitelab-kite-add')
+await one.page.waitForTimeout(300)
+await push(one.page, 'kitelab-kap-mount')
+// One that has never been up is not told of.
+// A new reel is still settling at its place, which forgets the word to let go; and then it waits for its wind.
+for (let i = 0; i < 40 && await get(one, 'r.chosen.session.phase') !== 'flying'; i += 1) { await get(one, 'r.chosen.session.launch()'); await one.page.waitForTimeout(1000) }
+await two.page.waitForFunction('window.kitelab.cameras === 2', undefined, { timeout: 15_000 }).catch(() => undefined)
+for (const p of [one, two]) for (let i = 0; i < 40 && await row(p, 'kitelab-kap-whose') === ''; i += 1) await p.page.waitForTimeout(250)
+check('both boards offer the two cameras', await row(one, 'kitelab-kap-whose') !== '' && await row(two, 'kitelab-kap-whose') !== '', await get(two, '[r.cameras, [...r.peers.values()].map((p) => [p.nth, p.of])]'))
+const nth = async (p: typeof one) => /2つめ/.test(await row(p, 'kitelab-kap-whose')) ? 2 : 1
+const agree = async () => { for (let i = 0; i < 20 && await nth(one) !== await nth(two); i += 1) await one.page.waitForTimeout(250); return [await nth(one), await nth(two)] }
+const first = await agree()
+await push(two.page, 'kitelab-kap-whose')
+for (let i = 0; i < 40 && (await nth(one) === first[0] || await nth(two) === first[1]); i += 1) await two.page.waitForTimeout(250)
+const then = await agree()
+check('whoever turns the board to another camera turns it for all', first[0] === first[1] && then[0] === then[1] && first[0] !== then[0], [first, then])
+for (const p of [one, two]) { await push(p.page, 'kitelab-page'); await p.page.waitForTimeout(300) }
+await push(two.page, 'kitelab-hour')
+await one.page.waitForTimeout(1000)
+check('and the hour', (await row(one, 'kitelab-hour')).includes('夕方') && (await row(two, 'kitelab-hour')).includes('夕方'), [await row(one, 'kitelab-hour'), await row(two, 'kitelab-hour')])
+for (const p of [one, two]) await push(p.page, 'kitelab-page')
+// Back to the kite that is up, for what follows.
+await get(one, `(() => { const f = r.flights.find((v) => v.tag === ${second}); for (let i = 0; i < 3 && r.active !== f; i += 1) { Object.assign(r, { active: f, chosen: f }); r.refresh() } })()`)
 
 // The reel, left standing, is simply taken in the hand, and the kite goes on flying there.
 // At a few frames a second it may have come down by now.
@@ -120,6 +147,29 @@ await two.page.screenshot({ path: `${out}/together-pull.png` }).catch(() => unde
 await two.page.keyboard.press('g')
 await two.page.waitForTimeout(1200)
 check('until it is let go', !await get(two, 'r.pulls.has("flat")') && await pinched() === 0, await pinched())
+
+// "Have a look at this": whoever stands by sees on a transmitter what its holder does, not what the board shows.
+const lying = `(() => { let hit; r.root.traverse((o) => { if (Object.values(o.userData).includes('kitelab-camera-0')) hit ??= o }); return hit.getWorldPosition(r.tip.clone()) })()`
+await lock(one)
+for (let i = 0; i < 6 && await get(one, 'r.tool') !== 'camera'; i += 1) { await face(one, lying); await one.page.waitForTimeout(400); await one.page.keyboard.press('g'); await one.page.waitForFunction('window.kitelab.tool === "camera"', undefined, { timeout: 3000 }).catch(() => undefined) }
+// The label follows some frames later, and frames are slow here.
+await one.page.waitForTimeout(3000)
+/** The number on the transmitter, as this player sees it. */
+const label = async (p: Player) => Number((await get<string>(p, `(() => { let w = ''; r.root.traverse((o) => { if (typeof o.text === 'string' && / [123]つめ$/.test(o.text) && o.fontSize < 0.02) w = o.text }); return w })()`)).at(-3))
+const settles = async (p: Player, n: number) => { for (let k = 0; k < 24 && await label(p) !== n; k += 1) await p.page.waitForTimeout(250); return label(p) }
+const held = await label(one), shown = 3 - held
+for (let i = 0; i < 3 && await nth(two) !== shown; i += 1) { await push(one.page, 'kitelab-kap-whose'); for (let k = 0; k < 20 && await nth(two) !== shown; k += 1) await one.page.waitForTimeout(250) }
+await lock(two)
+// With few frames a second the turning overshoots: make sure of where they look.
+const gaze = () => get<number>(two, `${lying}.sub(${camera}.getWorldPosition(r.tip.clone())).normalize().dot(${camera}.getWorldDirection(r.tip.clone()))`)
+await two.page.waitForTimeout(500)
+for (let i = 0; i < 12 && await gaze() < 0.95; i += 1) { await lock(two); await face(two, lying); await two.page.waitForTimeout(1000) }
+const aside = await settles(two, shown)
+// Tabs do not pass on who holds what, as XRift does: say so by hand.
+await get(two, "r.toolsHeld.add('kitelab-camera-0')")
+const seen = await settles(two, held)
+check("somebody else's transmitter shows what its holder sees", await get(one, 'r.tool') === 'camera' && aside === shown && seen === held, [await get(one, 'r.tool'), held, shown, aside, seen, await get(two, `${lying}.distanceTo(${camera}.getWorldPosition(r.tip.clone()))`), await gaze()])
+await get(two, "r.toolsHeld.delete('kitelab-camera-0')")
 
 // A line that snaps is seen to snap: the kite stays, no longer tied to the reel.
 if (await get(one, `${flying}.session.phase`) !== 'flying') { await get(one, `${flying}.session.launch()`); await sim(one.page, 5) }

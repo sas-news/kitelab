@@ -101,6 +101,9 @@ export class Peer implements FlightView {
   readonly turn = new Quaternion()
   /** Since when its owner has not mentioned it. */
   missing: number | null = null
+  /** Its number among its owner's kites, as they count them themselves, and how many they have. */
+  nth = 1
+  of = 1
   /** Our own hand on its line, as far as it is the one the kite pulls on: drawn at once, not when the answer comes. */
   pull: Pull | null = null
   carrying = false

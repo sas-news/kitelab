@@ -2,24 +2,20 @@ import { useGLTF } from '@react-three/drei'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useXRift } from '@xrift/world-components'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
-import { BackSide, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, MathUtils, Mesh, MeshBasicMaterial, NoColorSpace, type PerspectiveCamera, ShaderMaterial, SphereGeometry, SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3 } from 'three'
-import { COLORS } from '../constants'
-import { HOURS, sunOf, useLook } from '../graphics'
+import { AdditiveBlending, BackSide, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, MathUtils, Mesh, MeshBasicMaterial, NoColorSpace, type PerspectiveCamera, Points, ShaderMaterial, SphereGeometry, SRGBColorSpace, type Texture, TextureLoader, Vector2, Vector3 } from 'three'
+import { HOURS, PLAIN, sunOf, useLook } from '../graphics'
 import { createLand, createNoise, type Land, Outlook, REACH, readLand, spotsOf } from '../land'
 import { createLandmarks } from '../landmarks'
 import { detectFlatDevice } from '../platform/device'
 import { lensOnly } from '../platform/view'
 import type { Rig } from '../rig'
-import { Sky } from '../sky'
+import { createStars, MOON, Sky } from '../sky'
 
 const f = (v: number) => v.toFixed(1)
 /** From this height on, a lens may see over the rim. */
 const ABOVE = 7
 /** Nearest thing beyond the bowl, as seen by a kite's camera. */
 const CLOSEST = 40
-/** Sun of the plain graphics, and the light of its sky. */
-const NOON = new Vector3(0.62, 0.62, 0.48).normalize()
-
 /** What everything out there has in common: how it is lit, and how the air lies before it. */
 const AIR = /* glsl */`
   uniform sampler2D uNoise, uAir; uniform vec3 uSun, uSunlight, uSkylight, uHaze, uGlow; uniform float uTime, uNight, uThick; uniform vec2 uDrift;
@@ -58,7 +54,8 @@ const FIRST = -8, SKY = { first: -10, last: 5 }
 function createUniforms() {
   return {
     uNoise: { value: null as Texture | null }, uAir: { value: null as Texture | null }, uTurf: { value: null as Texture | null }, uColour: { value: null as Texture | null }, uRelief: { value: null as Texture | null },
-    uSun: { value: NOON.clone() }, uSunlight: { value: new Vector3(1.35, 1.25, 1.06) }, uSkylight: { value: new Vector3(0.42, 0.52, 0.64) }, uHaze: { value: new Vector3() }, uGlow: { value: new Vector3() },
+    uSun: { value: new Vector3(0, 1, 0) }, uSunlight: { value: new Vector3() }, uSkylight: { value: new Vector3() }, uHaze: { value: new Vector3() }, uGlow: { value: new Vector3() },
+    uTop: { value: new Vector3() }, uCloud: { value: new Vector3() }, uShade: { value: new Vector3() }, uShine: { value: new Vector3() },
     uWind: { value: new Vector2() }, uTime: { value: 0 }, uNight: { value: 0 }, uThick: { value: 1 }, uDrift: { value: new Vector2() },
   }
 }
@@ -209,8 +206,10 @@ function thingMaterial(uniforms: Uniforms, real: boolean, foliage: boolean, far:
         tone = mix(tone, vec3(0.36, 0.35, 0.34), 0.6 * mass);
         n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.45 * mass));
         #else
-        // Leaves that have become finer than the picture would sparkle: they run together into one crown.
-        n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.7 * smoothstep(150.0, 1200.0, far)));
+        // What has become finer than the picture would sparkle: it runs together into one crown.
+        n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.85 * smoothstep(60.0, 450.0, far)));
+        // And a tree of a few dots only, into the green round it.
+        tone = mix(tone, vec3(0.10, 0.18, 0.06), 0.75 * smoothstep(250.0, 1500.0, far));
         #endif
         vec3 lit = tone * (uSunlight * (max(0.0, dot(n, uSun)) * 0.86 + 0.14) * sun + uSkylight * (0.6 + 0.4 * n.y));
         lit = mix(lit, vec3(1.0, 0.72, 0.36) * 0.9, min(1.0, glow) * uNight);
@@ -224,22 +223,24 @@ function thingMaterial(uniforms: Uniforms, real: boolean, foliage: boolean, far:
 /** The sky of the plain graphics: the same air, and clouds on the wind whose shadows lie on the land. */
 function skyMaterial(uniforms: Uniforms): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { ...uniforms, uTop: { value: new Color(COLORS.skyTop) } }, side: BackSide, depthWrite: false, fog: false, toneMapped: false,
+    uniforms, side: BackSide, depthWrite: false, fog: false, toneMapped: false,
     vertexShader: 'varying vec3 vDir; void main() { vDir = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */`
-      varying vec3 vDir; uniform vec3 uTop;
+      varying vec3 vDir; uniform vec3 uTop, uCloud, uShade, uShine;
       ${AIR}
+      ${MOON}
       float puff(vec2 at) { return texture2D(uNoise, at / 7600.0).r * 0.72 + texture2D(uNoise, at / 1900.0 + 0.3).a * 0.28; }
       void main() {
         vec3 d = normalize(vDir);
         float up = max(0.0, d.y), s = max(0.0, dot(d, uSun));
         vec3 c = mix(hazeAt(d), uTop, pow(up, 0.5));
-        c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.16);
+        c += uShine * (pow(s, 900.0) * 3.0 + pow(s, 60.0) * 0.16);
+        if (uNight > 0.5) c += moonlit(d, uSun, acos(clamp(dot(d, uSun), -1.0, 1.0)));
         if (d.y > 0.015) {
           // A ceiling some way up: each cloud is brighter on its sunny side.
           vec2 at = cameraPosition.xz + d.xz / (d.y + 0.03) * 1150.0 - uDrift;
           float thick = smoothstep(0.52, 0.74, puff(at)), toSun = smoothstep(0.42, 0.78, texture2D(uNoise, (at + uSun.xz * 330.0) / 7600.0).r);
-          vec3 cloud = mix(vec3(1.0, 0.99, 0.97), vec3(0.66, 0.73, 0.82), clamp(toSun * 0.75 + thick * 0.18, 0.0, 1.0));
+          vec3 cloud = mix(uCloud, uShade, clamp(toSun * 0.75 + thick * 0.18, 0.0, 1.0));
           c = mix(c, mix(hazeAt(d), cloud, smoothstep(0.0, 0.2, d.y)), thick * 0.93 * smoothstep(0.015, 0.13, d.y));
         }
         gl_FragColor = vec4(c, 1.0);
@@ -248,12 +249,31 @@ function skyMaterial(uniforms: Uniforms): ShaderMaterial {
   })
 }
 
+/** Stars for the plain sky, behind its clouds. */
+function plainStars(uniforms: Uniforms): Points<BufferGeometry, ShaderMaterial> {
+  const stars = new Points(createStars(700), new ShaderMaterial({
+    uniforms, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false,
+    vertexShader: `attribute vec3 color; varying vec3 vTone; uniform sampler2D uNoise; uniform vec2 uDrift;
+      void main() {
+        vec2 at = cameraPosition.xz + position.xz / (position.y + 0.03) * 1150.0 - uDrift;
+        float thick = smoothstep(0.52, 0.74, textureLod(uNoise, at / 7600.0, 0.0).r * 0.72 + textureLod(uNoise, at / 1900.0 + 0.3, 0.0).a * 0.28);
+        vTone = color * (1.0 - thick) * smoothstep(0.02, 0.3, position.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position * 940.0, 1.0);
+        gl_PointSize = 2.4 * (0.7 + 0.9 * max(color.r, color.b));
+      }`,
+    fragmentShader: 'varying vec3 vTone; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vTone * smoothstep(1.0, 0.1, r), 1.0); }',
+  }))
+  stars.frustumCulled = false
+  stars.visible = false
+  return stars
+}
+
 /** What stands behind everything, for whatever else is to be lit like it. */
 export interface Backdrop { sky: Sky; colour: Texture; noise: Texture; drift: Vector2; /** How much sun is left under the clouds just there, 0.25–1. */ sunny: (x: number, z: number) => number }
 
 /** The land all round. The players see the bowl they stand in; all the rest is drawn only for a lens that hangs above the rim. */
 export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the better graphics: a close look at a lawn. */ turf?: Texture; onReady?: (backdrop: Backdrop) => void }) {
-  const { baseUrl } = useXRift(), { gl } = useThree(), hour = HOURS[useLook().hour], real = turf !== undefined
+  const { baseUrl } = useXRift(), { gl } = useThree(), at = useLook().hour, hour = HOURS[at], plain = PLAIN[at], real = turf !== undefined
   const { scene } = useGLTF(`${baseUrl}land.glb`, false, false)
   const strong = detectFlatDevice() === 'desktop' && !gl.xr.isPresenting
   // Chosen once: another one is not worth loading halfway through.
@@ -277,14 +297,15 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     for (const mesh of [divide, ...lots.map((l) => l.mesh), ...marks.loose]) { mesh.frustumCulled = false; if (mesh !== divide) mesh.renderOrder = FIRST }
     const noise = createNoise(), deep = real ? new Sky(noise, strong) : null, sky = real ? null : new Mesh(new SphereGeometry(950, 32, 20), skyMaterial(uniforms))
     if (sky) sky.frustumCulled = false
-    return { uniforms, ground, lawn, materials: [ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
+    const stars = deep?.stars ?? plainStars(uniforms)
+    return { uniforms, stars, back: (deep?.mesh ?? sky)!, eye: new Vector3(), ground, lawn, materials: [ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
   }, [land, real])
   useEffect(() => () => {
     for (const m of made.materials) m.dispose()
     made.deep?.dispose(); made.noise.dispose(); made.marks.dispose()
     for (const { geometry } of [...made.bowl, ...made.lots.map((l) => l.mesh), made.divide]) geometry.dispose()
     made.divide.material.dispose()
-    if (made.sky) { made.sky.geometry.dispose(); made.sky.material.dispose() }
+    if (made.sky) { made.sky.geometry.dispose(); made.sky.material.dispose(); made.stars.geometry.dispose(); made.stars.material.dispose() }
   }, [made])
   useEffect(() => { rig.land = land; return () => { if (rig.land === land) rig.land = null } }, [land, rig])
 
@@ -307,14 +328,18 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
       }
       onReady?.({ sky: made.deep, colour, noise: made.noise, drift: u.uDrift.value, sunny })
     } else {
-      const haze = new Color(COLORS.horizon), glow = new Color('#fff3d6')
-      u.uHaze.value.set(haze.r, haze.g, haze.b); u.uGlow.value.set(glow.r, glow.g, glow.b)
+      const tone = new Color()
+      for (const [to, from] of [[u.uHaze, plain.haze], [u.uGlow, plain.glow], [u.uTop, plain.top]] as const) { tone.set(from); to.value.set(tone.r, tone.g, tone.b) }
+      for (const [to, from] of [[u.uSun, plain.sunAt], [u.uSunlight, plain.sun], [u.uSkylight, plain.sky], [u.uCloud, plain.cloud], [u.uShade, plain.shade], [u.uShine, plain.shine]] as const) to.value.fromArray(from)
+      u.uSun.value.normalize()
+      u.uNight.value = hour.night ? 1 : 0
+      made.stars.visible = hour.night
     }
-  }, [colour, gl, hour, made, onReady, relief, strong, turf])
+  }, [colour, gl, hour, made, onReady, plain, relief, strong, turf])
 
   // Before each picture through a lens: put up what that lens can see. Afterwards nobody else is troubled with it.
   useEffect(() => {
-    const eye = new Vector3(), way = new Vector3(), { bowl, lots, divide, marks, outlook, uniforms } = made
+    const eye = new Vector3(), way = new Vector3(), own = made.eye, { bowl, lots, divide, marks, outlook, uniforms } = made
     const show = (lens: PerspectiveCamera | null) => {
       if (lens) { eye.setFromMatrixPosition(lens.matrixWorld); way.set(0, 0, -1).transformDirection(lens.matrixWorld) }
       const over = lens !== null && eye.y > ABOVE
@@ -326,9 +351,10 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
       for (const mesh of marks.inner) mesh.visible = over
       for (const mesh of bowl) mesh.material = lens ? made.ground : made.lawn
       divide.visible = over
+      marks.approach(lens ? eye : own)
       // With nothing far to go before it, the sky comes last, and only where nothing hides it.
-      if (made.sky) made.sky.renderOrder = over ? SKY.first : SKY.last
-      if (made.deep) { made.deep.mesh.renderOrder = over ? SKY.first : SKY.last; made.deep.stars.renderOrder = made.deep.mesh.renderOrder + 1 }
+      made.back.renderOrder = over ? SKY.first : SKY.last
+      made.stars.renderOrder = made.back.renderOrder + 1
     }
     show(null)
     lensOnly.add(show)
@@ -342,10 +368,12 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     u.uTime.value = (rig.session.sim.time + rig.wind.clock) % 7200
     u.uDrift.value.x -= Math.sin(rig.wind.heading) * pace * delta
     u.uDrift.value.y -= Math.cos(rig.wind.heading) * pace * delta
-    const back = made.sky ?? made.deep?.mesh
-    if (back) { camera.getWorldPosition(back.position); rig.root?.worldToLocal(back.position) }
+    camera.getWorldPosition(made.eye)
+    made.marks.approach(made.eye)
+    made.back.position.copy(made.eye)
+    rig.root?.worldToLocal(made.back.position)
+    made.stars.position.copy(made.back.position)
     if (made.deep) {
-      made.deep.stars.position.copy(made.deep.mesh.position)
       made.deep.update(gl, u.uDrift.value, delta)
       const { x, z } = rig.wind.sample(0, 8, 0, rig.session.sim.time, air), ease = 1 - Math.exp(-delta * 1.2)
       u.uWind.value.x += (x - u.uWind.value.x) * ease; u.uWind.value.y += (z - u.uWind.value.y) * ease
@@ -353,8 +381,7 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
   })
   return (
     <group>
-      {made.sky && <primitive object={made.sky} />}
-      {made.deep && <><primitive object={made.deep.mesh} /><primitive object={made.deep.stars} /></>}
+      <primitive object={made.back} /><primitive object={made.stars} />
       {[...made.bowl, ...made.marks.near, ...made.marks.inner, ...made.lots.map((l) => l.mesh), ...made.marks.loose, made.divide].map((o, i) => <primitive key={i} object={o} />)}
     </group>
   )

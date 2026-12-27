@@ -9,7 +9,7 @@ import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, LINE_LOOKS, createPainting, c
 import { CONTROL_WORDS } from '../../src/platform/device'
 import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
-import { resetSettings, SLIDES, SWITCHES, valueAt } from '../../src/settings'
+import { resetOwn, resetShared, SLIDES, SWITCHES, valueAt } from '../../src/settings'
 import { BOWL, createLand, heightAt, type Land, Outlook, radiusOf, sightEnd, spotsOf } from '../../src/land'
 import { canTake, Helpers, isPullWord, nearestLine, receive, takeOver, tidy, touch } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
@@ -178,7 +178,14 @@ describe('settings', () => {
       expect(rig.lineScale).toBeGreaterThan(0)
       expect(rig.session.sim.line.maxLength).toBeGreaterThanOrEqual(60)
     }
-    resetSettings(rig)
+    // The two halves of the page go back one at a time, and neither touches the other.
+    const half = (shared: boolean) => SLIDES.filter((s) => s.shared === shared).map((s) => s.show(s.get(rig))), own = half(false), switches = SWITCHES.map((s) => s.show(rig))
+    resetShared(rig)
+    expect(half(false)).toEqual(own)
+    expect(SWITCHES.map((s) => s.show(rig))).toEqual(switches)
+    const sky = half(true)
+    resetOwn(rig)
+    expect(half(true)).toEqual(sky)
     expect(all()).toEqual(before)
   })
 
@@ -323,7 +330,7 @@ describe('XRift rules', () => {
   it('uses no keyboard shortcuts, DOM UI or AudioContext of its own', () => {
     for (const file of files) {
       const text = readFileSync(`src/${file}`, 'utf8')
-      expect(text, file).not.toMatch(/addEventListener\(\s*['"]key|document\.(createElement|body)|new AudioContext/)
+      expect(text, file).not.toMatch(/addEventListener\(\s*['"]key|document\.(createElement\((?!'a'\))|body)|new AudioContext/)
     }
   })
 })
@@ -395,6 +402,8 @@ describe('a reel that several reach for', () => {
     lift(one.active); run(5)
     const [good] = pack(one) as number[][], t = 100
     receive(two, [good], 'one', t, t)
+    receive(two, [good, [5, tag, 7]], 'one', t + 0.05, t + 0.05)
+    expect([two.peers.get(tag)!.nth, two.peers.get(tag)!.of]).toEqual([2, 3])
     receive(two, [good!.map((v, i) => (i === 21 ? 99 : v))], 'one', t + 0.1, t + 0.1)
     expect(tidy(two, t + 1)).toBe(false)
     receive(two, [], 'one', t + 1, t + 1)

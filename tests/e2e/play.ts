@@ -231,6 +231,15 @@ if (device === 'vr') {
     c.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp)
   })()`)
   await page.waitForTimeout(1200)
+  // XRift's beam leaves the grip at an angle of its own: turn the hand until that is on the button.
+  for (let i = 0; i < 4; i += 1) {
+    await page.evaluate(`(() => {
+      const c = window.headset.controllers.left, r = window.kitelab, V = r.tip.constructor, Q = r.hands.left.quaternion.constructor, { origin, direction } = r.hands.left.ray
+      const wanted = new V(...${JSON.stringify(target.at)}).sub(origin).normalize(), turn = new Q().setFromUnitVectors(direction, wanted)
+      const { x, y, z, w } = c.quaternion, q = turn.multiply(new Q(x, y, z, w)); c.quaternion.set(q.x, q.y, q.z, q.w)
+    })()`)
+    await page.waitForTimeout(400)
+  }
   const pointed = await pointedWind(true)
   for (let i = 0; i < 4 && await windChoice() === 5.5; i += 1) {
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")

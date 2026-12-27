@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, type Side, FrontSide, SRGBColorSpace } from 'three'
-import { useLook } from '../graphics'
+import { useDim, useLook } from '../graphics'
 
 type Kind = 'wood' | 'metal' | 'paint' | 'paper' | 'cloth'
 const FINISH: Record<Kind, { roughness: number; metalness: number }> = {
@@ -43,10 +43,10 @@ export function Surface({ color, kind = 'paint', glow = 0, side = FrontSide }: {
   glow?: number
   side?: Side
 }) {
-  const real = useLook().graphics === 'real'
+  const real = useLook().graphics === 'real', dim = useDim()
   const grain = useMemo(() => (real && kind === 'wood' ? createGrain() : null), [real, kind])
   useEffect(() => () => grain?.dispose(), [grain])
   return real
     ? <meshStandardMaterial key="real" color={color} map={grain} {...FINISH[kind]} emissive={color} emissiveIntensity={glow * 0.5} side={side} />
-    : <meshLambertMaterial key="normal" color={color} emissive={color} emissiveIntensity={glow} side={side} />
+    : <meshLambertMaterial key="normal" color={color} emissive={color} emissiveIntensity={glow * (0.35 + 0.65 * dim)} side={side} />
 }

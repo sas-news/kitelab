@@ -5,7 +5,7 @@ import type { Group } from 'three'
 import { encode, type Peer, sendRate } from '../net'
 import type { Rig } from '../rig'
 import { reportOf } from '../tangles'
-import { Helpers, isPullWord, type PullWord, receive, tidy } from '../together'
+import { Helpers, isPullWord, type PullWord, receive, roll, tidy } from '../together'
 import { Kite } from './Kite'
 import { KapRig } from './KapRig'
 import { KiteLine } from './KiteLine'
@@ -48,7 +48,7 @@ export function Others({ rig }: { rig: Rig }) {
     if (s.since >= 1 / sendRate(peers.size) || tags !== s.tags) {
       s.since = 0
       s.tags = tags
-      if (out.length > 0 || s.sending) emit(out.map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me)))
+      if (out.length > 0 || s.sending) emit([...out.map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me)), roll(rig)])
       s.sending = out.length > 0
     }
 

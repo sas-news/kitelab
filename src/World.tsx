@@ -1,4 +1,4 @@
-import { SpawnPoint } from '@xrift/world-components'
+import { SpawnPoint, useInstanceState } from '@xrift/world-components'
 import type { CameraMount, KiteDesign } from '@kitelab/kpe'
 import { memo, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { FlatHud } from './components/FlatHud'
@@ -20,7 +20,7 @@ import { SharedSky } from './components/SharedSky'
 import { SignBoard } from './components/SignBoard'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
-import { LookContext, type Look } from './graphics'
+import { isHour, LookContext, type Look } from './graphics'
 import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, removeFlight, setCamera, setKite, type Rig } from './rig'
 
 export interface WorldProps {
@@ -33,7 +33,11 @@ export interface WorldProps {
 export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
   const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
   const [, refresh] = useReducer((n: number) => n + 1, 0)
-  const [look, setLook] = useState<Look>({ graphics: 'normal', hour: 'noon', guides: true })
+  const [own, setOwn] = useState<Pick<Look, 'graphics' | 'guides'>>({ graphics: 'normal', guides: true })
+  // Everybody flies at the same time of day, whatever graphics each has chosen.
+  const [shared, setHour] = useInstanceState<unknown>('kitelab-hour', 'noon'), hour = isHour(shared) ? shared : 'noon'
+  const look = useMemo<Look>(() => ({ ...own, hour }), [own, hour])
+  const setLook = useCallback(({ hour: next, ...rest }: Look) => { setOwn(rest); if (next !== hour) setHour(next) }, [hour, setHour])
   const { chosen, design } = rig
   const apply = useCallback((next: KiteDesign) => { setKite(rig.chosen, next); refresh() }, [rig])
   const hang = useCallback((mount: CameraMount) => { setCamera(rig.chosen, mount); refresh() }, [rig])

@@ -10,8 +10,9 @@ export interface Hand {
   /** Palm, in world space. */
   readonly position: Vector3
   readonly quaternion: Quaternion
-  /** Where the controller points, in world space, as the platform's own pointer does. */
+  /** The beam the platform shows, in world space. */
   readonly ray: Ray
+  /** Which way the headset says the controller points; tools lie in the hand by this. */
   readonly aim: Quaternion
   /** Fist closed, with the platform's own thresholds. */
   grip: boolean
@@ -20,6 +21,12 @@ export interface Hand {
 }
 
 const PRESS = 0.6, RELEASE = 0.3
+/**
+ * XRift's beam leaves a controller from the palm, 45° down from the way the grip points, and not
+ * along the ray the headset gives. Whoever wants to know what is being pointed at has to go by
+ * the beam that is seen. Bare hands do point along the headset's ray.
+ */
+const BEAM = new Vector3(0, 0, -1).applyAxisAngle(new Vector3(1, 0, 0), -Math.PI / 4)
 
 /** Both VR controllers, read directly: XRift tells a world about the holding hand only. */
 export class Hands {
@@ -45,12 +52,13 @@ export class Hands {
         if (camera.parent) this.pose.premultiply(camera.parent.matrixWorld)
         this.pose.decompose(hand.position, hand.quaternion, this.scale)
         hand.tracked = true
+        hand.ray.origin.copy(hand.position)
+        hand.ray.direction.copy(BEAM).applyQuaternion(hand.quaternion)
         const aim = frame.getPose(source.targetRaySpace, space)
         if (aim) {
           this.pose.fromArray(aim.transform.matrix)
           if (camera.parent) this.pose.premultiply(camera.parent.matrixWorld)
-          hand.ray.origin.setFromMatrixPosition(this.pose)
-          hand.ray.direction.set(0, 0, -1).transformDirection(this.pose)
+          if (source.hand) { hand.ray.origin.setFromMatrixPosition(this.pose); hand.ray.direction.set(0, 0, -1).transformDirection(this.pose) }
           hand.aim.setFromRotationMatrix(this.pose)
         }
         const squeeze = source.gamepad?.buttons[1]?.value ?? 0

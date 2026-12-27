@@ -6,7 +6,7 @@ import { COLORS, FONT_PATH, SKY_LEVELS } from '../constants'
 import { HOUR_ORDER, HOURS, type Look } from '../graphics'
 import { CONTROL_WORDS, detectFlatDevice, type Device } from '../platform/device'
 import { recall, setSky, type Rig } from '../rig'
-import { resetSettings, SLIDES, SWITCHES, WIND_SLIDE } from '../settings'
+import { resetOwn, resetShared, SLIDES, SWITCHES, WIND_SLIDE } from '../settings'
 import { BoardSlider } from './BoardSlider'
 import { Surface } from './Surface'
 
@@ -89,11 +89,12 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     if (id === 'sky') setSky(rig, rig.custom ? rig.sky : next(SKY_LEVELS, SKY_LEVELS.findIndex((s) => s.id === rig.sky)).id)
     else if (id === 'launch') rig.chosen.session.relaunch()
     else if (id === 'graphics') onLook({ ...look, graphics: look.graphics === 'real' ? 'normal' : 'real' })
-    else if (id === 'hour') onLook({ ...look, graphics: 'real', hour: next(HOUR_ORDER, HOUR_ORDER.indexOf(look.hour)) })
+    else if (id === 'hour') onLook({ ...look, hour: next(HOUR_ORDER, HOUR_ORDER.indexOf(look.hour)) })
     else if (id === 'guides') onLook({ ...look, guides: !look.guides })
     else if (id === 'page') setPage((p) => (p === 'main' ? 'settings' : 'main'))
     else if (id === 'recall') recall(rig)
-    else if (id === 'reset') { resetSettings(rig); onLook({ ...look, guides: true }) }
+    else if (id === 'reset') { resetShared(rig); onLook({ ...look, hour: 'noon' }) }
+    else if (id === 'reset-own') { resetOwn(rig); onLook({ ...look, guides: true }) }
     else SWITCHES.find((s) => s.id === id)?.flip(rig)
     setPresses((n) => n + 1)
   }, [look, onLook, rig])
@@ -113,8 +114,8 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           <Surface color="#7a5232" kind="wood" />
         </mesh>
       ))}
-      <mesh position={[0, 1.3, -0.02]}>
-        <boxGeometry args={[1.7, 1.32, 0.04]} />
+      <mesh position={[0, page === 'main' ? 1.3 : 1.255, -0.02]}>
+        <boxGeometry args={[1.7, page === 'main' ? 1.32 : 1.41, 0.04]} />
         <Surface color={COLORS.paper} kind="paper" glow={0.25} />
       </mesh>
       {page === 'main' ? (
@@ -145,16 +146,24 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
         </group>
       ) : (
         <group key="settings">
-          <Text font={font} fontSize={0.08} color={COLORS.red} position={[0, 1.88, 0.01]} anchorY="middle">くわしい設定</Text>
-          {SLIDES.map((s, i) => slide(s, s.id, [i % 2 ? 0.42 : -0.42, 1.76 - Math.floor(i / 2) * 0.128], 0.8))}
-          {SWITCHES.map(({ id, label, show }, i) => (
-            <BoardRow key={id} id={`kitelab-${id}`} label={label} value={show(rig)} at={i ? [-0.42, 1.0] : [0.42, 1.12]} width={0.8} onPress={press} />
+          <Text font={font} fontSize={0.066} color={COLORS.red} position={[0, 1.905, 0.01]} anchorY="middle">くわしい設定</Text>
+          {/* On the left what everybody shares, on the right what is the player's own. */}
+          {([[-0.42, 'みんなで同じ', PURPLE], [0.42, '自分だけ', GREEN]] as const).map(([x, label, color]) => (
+            <group key={label} position={[x, 1.815, 0.004]}>
+              <mesh><boxGeometry args={[0.8, 0.075, 0.012]} /><Surface color={color} kind="paper" glow={0.3} /></mesh>
+              <Text font={font} fontSize={0.05} color="#ffffff" position={[0, 0, 0.01]} anchorY="middle">{label}</Text>
+            </group>
           ))}
-          <BoardRow id="kitelab-graphics" label="画質" value={look.graphics === 'real' ? 'リアルβ' : 'ふつう'} at={[0.42, 1.0]} width={0.8} onPress={press} />
-          {look.graphics === 'real' && <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[0.42, 0.9]} width={0.8} onPress={press} />}
-          <BoardRow id="kitelab-guides" label="操作の説明" value={look.guides ? '出す' : '出さない'} at={[-0.42, 0.9]} width={0.8} onPress={press} />
-          {button('reset', '初期値にもどす', 'すべて初期値にもどす', COLORS.red, [-0.42, 0.75], [0.8, 0.12])}
-          {button('page', 'とじる', 'もとの看板にもどる', GREEN, [0.42, 0.75], [0.8, 0.12])}
+          {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.712 - i * 0.122], 0.8))}
+          <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[-0.6, 0.62]} width={0.44} onPress={press} />
+          {button('reset', 'もどす', 'みんなの空と風を初期値に', PURPLE, [-0.19, 0.62], [0.34, 0.088])}
+          {SLIDES.filter((s) => !s.shared).map((s, i) => slide(s, s.id, [0.42, 1.712 - i * 0.122], 0.8))}
+          {[
+            ...SWITCHES.map((s) => [s.id, s.label, s.show(rig)] as const),
+            ['graphics', '画質', look.graphics === 'real' ? 'リアルβ' : 'ふつう'] as const, ['guides', '操作の説明', look.guides ? '出す' : '出さない'] as const,
+          ].map(([id, label, value], i) => <BoardRow key={id} id={`kitelab-${id}`} label={label} value={value} at={[0.42, 1.472 - i * 0.1]} width={0.8} onPress={press} />)}
+          {button('reset-own', 'もどす', '自分の設定を初期値に', GREEN, [0.63, 1.062], [0.38, 0.088])}
+          {button('page', 'とじる', 'もとの看板にもどる', GREY, [0.42, 0.66], [0.8, 0.14])}
         </group>
       )}
     </group>
