@@ -7,7 +7,7 @@ import {
   MeshLambertMaterial, type PerspectiveCamera, Quaternion, Vector3,
 } from 'three'
 import { COLORS } from '../constants'
-import { lensOnly } from '../platform/view'
+import { lensOnly, unseen } from '../platform/view'
 import type { Rig } from '../rig'
 import { PLAIN, useDim, useLook } from '../graphics'
 import { EDGE } from '../land'
@@ -232,9 +232,9 @@ function TownGround() {
       <RigidBody type="fixed" colliders="cuboid" friction={0.8} includeInvisible>
         <mesh position={[0, -DEEP / 2 - 0.05, MIDDLE]} visible={false}><boxGeometry args={[560, DEEP, 560]} /></mesh>
       </RigidBody>
-      <RigidBody type="fixed" colliders={false}>
+      <group ref={unseen}><RigidBody type="fixed" colliders={false}>
         {walls.map(({ at, half, turn }, i) => <CuboidCollider key={i} position={[...at]} args={[...half]} rotation={[0, turn, 0]} />)}
-      </RigidBody>
+      </RigidBody></group>
     </group>
   )
 }

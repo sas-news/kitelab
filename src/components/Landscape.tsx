@@ -6,6 +6,7 @@ import { AdditiveBlending, BackSide, BufferGeometry, Color, DoubleSide, Float32B
 import { HOURS, PLAIN, sunOf, useLook } from '../graphics'
 import { createLand, createNoise, type Land, Outlook, REACH, readLand, spotsOf } from '../land'
 import { createLandmarks } from '../landmarks'
+import { Detail } from '../platform/detail'
 import { detectFlatDevice } from '../platform/device'
 import { LONG, LONG_FROM } from '../town/country'
 import { BACK, RADIUS, THICK, WALL } from '../town/plan'
@@ -272,7 +273,7 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     const other = { ...uniforms, uColour: { value: null as Texture | null }, uRelief: { value: null as Texture | null } }, plain = { land: landMaterial(other, real, true, true), near: landMaterial(other, real, false, true) }
     const town = createTown(uniforms, real, { ...plain, things, woodland, foliage })
     town.group.position.x = PLACES.town.x
-    return { other, town, uniforms, stars, back: (deep?.mesh ?? sky)!, eye: new Vector3(), show: (() => {}) as (lens: PerspectiveCamera | null) => void, ground, lawn, materials: [plain.land, plain.near, ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
+    return { other, town, uniforms, stars, back: (deep?.mesh ?? sky)!, eye: new Vector3(), detail: new Detail(), seen: { by: null as PerspectiveCamera | null, since: Infinity }, show: (() => {}) as (lens: PerspectiveCamera | null) => void, ground, lawn, materials: [plain.land, plain.near, ground, lawn, foliage, country, things, woodland], bowl, lots, divide, outlook, sky, deep, marks, noise }
   }, [land, real])
   useEffect(() => () => {
     for (const m of made.materials) m.dispose()
@@ -341,16 +342,21 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
       // With nothing far to go before it, the sky comes last, and only where nothing hides it.
       made.back.renderOrder = over ? SKY.first : SKY.last
       made.stars.renderOrder = made.back.renderOrder + 1
+      const by = lens ?? made.seen.by
+      if (by) made.detail.from(by, at)
     }
     made.show = show
     show(null)
     lensOnly.add(show)
-    return () => { lensOnly.delete(show) }
+    return () => { lensOnly.delete(show); made.detail.release() }
   }, [made, rig])
 
   const air = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
-  useFrame(({ camera }, delta) => {
-    const u = made.uniforms, pace = 6 + rig.goal.speed
+  useFrame(({ camera, scene }, delta) => {
+    const u = made.uniforms, { seen } = made
+    seen.by = camera as PerspectiveCamera
+    if ((seen.since += delta) > 2) { seen.since = 0; made.detail.gather(scene) }
+    const pace = 6 + rig.goal.speed
     // Everybody's trains and balloons are in the same place: they go by the shared clock.
     u.uTime.value = (rig.session.sim.time + rig.wind.clock) % 7200
     u.uDrift.value.x -= Math.sin(rig.wind.heading) * pace * delta

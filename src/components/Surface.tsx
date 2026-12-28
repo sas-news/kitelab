@@ -36,17 +36,19 @@ function createGrain(): DataTexture {
 }
 
 /** One material for solid things: cheap by default, physically based in the beta graphics. */
-export function Surface({ color, kind = 'paint', glow = 0, side = FrontSide }: {
+export function Surface({ color, kind = 'paint', glow = 0, side = FrontSide, painted = false }: {
   color: string
   kind?: Kind
   /** Self-light, so signs stay readable from the shaded side. */
   glow?: number
   side?: Side
+  /** Its colours come with its shape. */
+  painted?: boolean
 }) {
   const real = useLook().graphics === 'real', dim = useDim()
   const grain = useMemo(() => (real && kind === 'wood' ? createGrain() : null), [real, kind])
   useEffect(() => () => grain?.dispose(), [grain])
   return real
-    ? <meshStandardMaterial key="real" color={color} map={grain} {...FINISH[kind]} emissive={color} emissiveIntensity={glow * 0.5} side={side} />
-    : <meshLambertMaterial key="normal" color={color} emissive={color} emissiveIntensity={glow * (0.35 + 0.65 * dim)} side={side} />
+    ? <meshStandardMaterial key="real" color={color} map={grain} {...FINISH[kind]} emissive={color} emissiveIntensity={glow * 0.5} side={side} vertexColors={painted} />
+    : <meshLambertMaterial key="normal" color={color} emissive={color} emissiveIntensity={glow * (0.35 + 0.65 * dim)} side={side} vertexColors={painted} />
 }

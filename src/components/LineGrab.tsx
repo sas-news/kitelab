@@ -94,7 +94,7 @@ export function LineGrab({ rig }: { rig: Rig }) {
       <group ref={inner}>
         <mesh>
           <cylinderGeometry args={[0.09, 0.09, TARGET, 8]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+          <meshBasicMaterial visible={false} />
         </mesh>
       </group>
     </Grabbable>

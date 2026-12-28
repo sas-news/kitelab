@@ -88,7 +88,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
       <group ref={inner}>
         <mesh position={[0, (k.noseY + k.tailY) / 2, 0]}>
           <boxGeometry args={[span, tall, 0.25]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+          <meshBasicMaterial visible={false} />
         </mesh>
       </group>
     </Grabbable>

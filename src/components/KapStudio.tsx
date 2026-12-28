@@ -382,7 +382,7 @@ function Transmitter({ rig, id, senders, texture, on, name }: { rig: Rig; id: st
           </group>
         </Counter></group>
       </group>
-      <mesh position={[0, 0.06, 0]}><boxGeometry args={[0.32, 0.3, 0.2]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+      <mesh position={[0, 0.06, 0]}><boxGeometry args={[0.32, 0.3, 0.2]} /><meshBasicMaterial visible={false} /></mesh>
     </group>
   )
 }

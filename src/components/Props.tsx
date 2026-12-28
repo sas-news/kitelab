@@ -93,7 +93,7 @@ function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: numbe
       <group ref={head} position={[0, tall - HOLD, 0]}>
         <mesh geometry={wheel} position={[0, 0, 0.035]}><meshBasicMaterial vertexColors color={new Color(dim, dim, dim)} side={DoubleSide} /></mesh>
       </group>
-      <mesh position={[0, tall / 2 - HOLD + 0.05, 0]}><cylinderGeometry args={[0.11, 0.11, tall + 0.1, 8]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+      <mesh position={[0, tall / 2 - HOLD + 0.05, 0]}><cylinderGeometry args={[0.11, 0.11, tall + 0.1, 8]} /><meshBasicMaterial visible={false} /></mesh>
     </group>
   )
 }

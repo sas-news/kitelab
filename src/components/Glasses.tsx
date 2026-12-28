@@ -110,7 +110,7 @@ export function Glasses({ rig }: { rig: Rig }) {
           ))}
           <mesh position={[0, 0.004, -0.005]}><boxGeometry args={[0.04, 0.018, 0.05]} /><Surface color="#c8642a" glow={0.2} /></mesh>
           </group>
-          <mesh><boxGeometry args={[0.26, 0.2, 0.26]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+          <mesh><boxGeometry args={[0.26, 0.2, 0.26]} /><meshBasicMaterial visible={false} /></mesh>
         </group>
       )}</Supply>)}
     </>

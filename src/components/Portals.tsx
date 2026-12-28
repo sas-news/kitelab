@@ -2,7 +2,9 @@ import { Text, useFBO } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, LAYERS, useTeleport, useXRift } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { type Group, HalfFloatType, type MeshBasicMaterial, ExtrudeGeometry, PerspectiveCamera, Shape, ShapeGeometry, Vector3 } from 'three'
+import {
+  BoxGeometry, BufferGeometry, Color, ExtrudeGeometry, Float32BufferAttribute, type Group, HalfFloatType, type MeshBasicMaterial, PerspectiveCamera, Shape, ShapeGeometry, Vector3,
+} from 'three'
 import { COLORS, FONT_PATH, SPAWN } from '../constants'
 import { useLook } from '../graphics'
 import { PLACE_LIST, type Place, PLACES } from '../places'
@@ -16,13 +18,30 @@ const HALF = 1.15, TALL = 3.1
 /** Clear above its sign. */
 export const OVER_GATE = new Vector3(AT.x, TALL + 1.75, AT.z)
 /** The arch rests at this height on its piers, as broad as they are, and is made of so many stones. */
-const SPRING = TALL - HALF, RIM = 0.48, STONES = 11
-/** The stones of the arch, cut round inside and out; the one in the middle stands out a little. */
-const archStones = () => Array.from({ length: STONES }, (_, i) => {
-  const from = i / STONES * Math.PI, to = (i + 1) / STONES * Math.PI, key = i === (STONES - 1) / 2, deep = key ? 0.72 : 0.6, s = new Shape()
-  s.absarc(0, 0, HALF + RIM + (key ? 0.1 : 0), from, to, false); s.absarc(0, 0, HALF - (key ? 0.04 : 0), to, from, true); s.closePath()
-  return new ExtrudeGeometry(s, { depth: deep, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -deep / 2)
-})
+const SPRING = TALL - HALF, RIM = 0.48, STONES = 11, STONE = '#a79d8a'
+/** All that is of stone, in one piece: the arch, cut round inside and out, with the stone in the middle standing out a little; its piers; and the step. */
+function masonry(): BufferGeometry {
+  const position: number[] = [], normal: number[] = [], color: number[] = [], tint = new Color()
+  const add = (g: BufferGeometry, tone: string, x = 0, y = 0) => {
+    const flat = g.index ? g.toNonIndexed() : g, p = flat.getAttribute('position'), n = flat.getAttribute('normal')
+    tint.set(tone)
+    for (let i = 0; i < p.count; i += 1) { position.push(p.getX(i) + x, p.getY(i) + y, p.getZ(i)); normal.push(n.getX(i), n.getY(i), n.getZ(i)); color.push(tint.r, tint.g, tint.b) }
+  }
+  for (let i = 0; i < STONES; i += 1) {
+    const from = i / STONES * Math.PI, to = (i + 1) / STONES * Math.PI, key = i === (STONES - 1) / 2, deep = key ? 0.72 : 0.6, s = new Shape()
+    s.absarc(0, 0, HALF + RIM + (key ? 0.1 : 0), from, to, false); s.absarc(0, 0, HALF - (key ? 0.04 : 0), to, from, true); s.closePath()
+    add(new ExtrudeGeometry(s, { depth: deep, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -deep / 2), key ? '#c2b8a3' : i % 2 ? '#b0a693' : STONE, 0, SPRING)
+  }
+  for (const x of [-HALF - RIM / 2, HALF + RIM / 2]) {
+    add(new BoxGeometry(RIM, SPRING, 0.6), STONE, x, SPRING / 2)
+    add(new BoxGeometry(RIM + 0.14, 0.4, 0.74), '#978d7b', x, 0.2)
+    add(new BoxGeometry(RIM + 0.12, 0.16, 0.72), '#b8ae9a', x, SPRING - 0.02)
+  }
+  add(new BoxGeometry(HALF * 2 + 1.3, 0.08, 1.2), '#8d8475', 0, 0.04)
+  const whole = new BufferGeometry()
+  for (const [name, list] of [['position', position], ['normal', normal], ['color', color]] as const) whole.setAttribute(name, new Float32BufferAttribute(list, 3))
+  return whole
+}
 /** The picture in the gate is renewed this often, but only for somebody near enough to care. */
 const RENEW = 5, CARE = 32, NEAR = 12
 const NAMES = { field: 'もとの凧あげ場へ', town: '壁の街へ（上級）' } as const
@@ -44,9 +63,9 @@ function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
     arch.moveTo(-HALF, 0); arch.lineTo(HALF, 0); arch.lineTo(HALF, TALL - HALF); arch.absarc(0, TALL - HALF, HALF, 0, Math.PI); arch.lineTo(-HALF, 0)
     const door = new ShapeGeometry(arch, 20), p = door.getAttribute('position'), uv = door.getAttribute('uv')
     for (let i = 0; i < p.count; i += 1) uv.setXY(i, p.getX(i) / HALF / 2 + 0.5, p.getY(i) / TALL)
-    return { lens, door, stones: archStones(), since: RENEW - 1.5, gone: 0, at: new Vector3(), drawn: false }
+    return { lens, door, stones: masonry(), since: RENEW - 1.5, gone: 0, at: new Vector3(), drawn: false }
   }, [])
-  useEffect(() => () => { state.door.dispose(); for (const g of state.stones) g.dispose() }, [state])
+  useEffect(() => () => { state.door.dispose(); state.stones.dispose() }, [state])
   useEffect(() => forEyesOnly(pane.current), [])
   // Another light on the other side as well.
   useEffect(() => { state.since = RENEW - 0.5 }, [state, real, hour])
@@ -76,20 +95,12 @@ function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
     const m = (pane.current?.children[0] as { material?: MeshBasicMaterial } | undefined)?.material
     if (m && m.map === null) { m.map = film.texture; m.color.set('#ffffff'); m.needsUpdate = true }
   })
-  const stone = '#a79d8a', font = `${baseUrl}${FONT_PATH}`
+  const font = `${baseUrl}${FONT_PATH}`
   return (
     <group position={[from.x + AT.x, 0, AT.z]} rotation={[0, TURN, 0]}>
-      {[-1, 1].map((s) => (
-        <group key={s} position={[s * (HALF + RIM / 2), 0, 0]}>
-          <mesh position={[0, SPRING / 2, 0]}><boxGeometry args={[RIM, SPRING, 0.6]} /><Surface color={stone} kind="paper" /></mesh>
-          <mesh position={[0, 0.2, 0]}><boxGeometry args={[RIM + 0.14, 0.4, 0.74]} /><Surface color="#978d7b" kind="paper" /></mesh>
-          <mesh position={[0, SPRING - 0.02, 0]}><boxGeometry args={[RIM + 0.12, 0.16, 0.72]} /><Surface color="#b8ae9a" kind="paper" /></mesh>
-        </group>
-      ))}
-      {state.stones.map((g, i) => <mesh key={i} position={[0, SPRING, 0]} geometry={g}><Surface color={i === (STONES - 1) / 2 ? '#c2b8a3' : i % 2 ? '#b0a693' : stone} kind="paper" /></mesh>)}
-      <mesh position={[0, 0.04, 0]}><boxGeometry args={[HALF * 2 + 1.3, 0.08, 1.2]} /><Surface color="#8d8475" kind="paper" /></mesh>
+      <mesh geometry={state.stones}><Surface color="#ffffff" kind="paper" painted /></mesh>
       <Interactable id={`kitelab-portal-${to.id}`} onInteract={go} interactionText={NAMES[to.id]}>
-        <mesh position={[0, TALL / 2, 0]}><boxGeometry args={[HALF * 2 + 0.9, TALL + 0.8, 0.5]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
+        <mesh position={[0, TALL / 2, 0]}><boxGeometry args={[HALF * 2 + 0.9, TALL + 0.8, 0.5]} /><meshBasicMaterial visible={false} /></mesh>
       </Interactable>
       <group ref={pane} position={[0, 0.08, 0.02]}><mesh geometry={state.door}><meshBasicMaterial key={String(real)} color="#5f7f96" toneMapped={real} fog={false} /></mesh></group>
       <mesh position={[0, 0.08, -0.02]} rotation={[0, Math.PI, 0]} geometry={state.door}><Surface color="#6d6557" /></mesh>

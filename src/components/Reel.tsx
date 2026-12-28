@@ -182,7 +182,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
           {/* Slimmer once the kite is up, so that the line beside it can be aimed at. */}
           <mesh position={[0, -0.4, 0]} scale={[windable || peer ? 0.5 : 1, 1, windable || peer ? 0.5 : 1]}>
             <capsuleGeometry args={[0.5, 0.9, 4, 12]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+            <meshBasicMaterial visible={false} />
           </mesh>
         </Interactable>
       </group></group>

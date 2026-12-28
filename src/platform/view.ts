@@ -11,6 +11,20 @@ export const forEyesOnly = (node: Object3D | null): (() => void) | undefined => 
 /** Puts up what only a lens sees, for that lens; with null it is taken down again. */
 export const lensOnly = new Set<(lens: PerspectiveCamera | null) => void>()
 
+/**
+ * For what is only there to be bumped into. The physics engine asks each of these for its place
+ * once; after that nobody has to pass by more than a thousand of them for every picture and
+ * every look at what is being pointed at.
+ */
+export function unseen(node: Object3D | null): void {
+  if (!node) return
+  node.visible = false
+  node.updateMatrixWorld = () => {}
+  node.layers.enableAll()
+  // To three this means: look no further down here.
+  node.raycast = () => false
+}
+
 const hidden: Object3D[] = []
 
 /** Draw the world through another lens into a texture, also while a headset is presenting. */
