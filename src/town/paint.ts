@@ -24,8 +24,17 @@ export function townMaterial(uniforms: Uniforms & { uDark: { value: DataTexture 
   return new ShaderMaterial({
     uniforms, defines: { ...(real && { REAL: '' }), ...(far && { FAR: '' }) },
     vertexShader: /* glsl */`
-      attribute vec4 aTone, aSpot; varying vec4 vTone, vSpot; varying vec3 vNormal, vWorld, vHere; flat varying float vOwn; flat varying vec2 vFace; uniform float uTime;
+      attribute vec4 aTone, aSpot; attribute float aLayer; varying vec4 vTone, vSpot; varying vec3 vNormal, vWorld, vHere; flat varying float vOwn; flat varying vec2 vFace; uniform float uTime;
       ${PLACE}
+      // Eyes that see from a finger's breadth on cannot tell, 300 m away, which of two things half a metre
+      // apart is in front. What lies on something else is counted nearer, by as much as is lost there.
+      vec4 onTop(vec4 p, float layer) {
+        #ifndef FAR
+          float near = p.w - min(layer * 1.6e-5 * p.w * p.w, p.w * 0.1);
+          if (layer > 0.5 && p.w > 1.0) p.z = p.w * (projectionMatrix[3][2] / near - projectionMatrix[2][2]);
+        #endif
+        return p;
+      }
       void main() {
         vec3 at = position;
         // A flag runs in waves that grow toward its end.
@@ -45,7 +54,7 @@ export function townMaterial(uniforms: Uniforms & { uDark: { value: DataTexture 
         #endif
         vHere = here.xyz; vNormal = mat3(modelMatrix) * n;
         vWorld = (modelMatrix * here).xyz;
-        gl_Position = onScreen(vWorld);
+        gl_Position = onTop(onScreen(vWorld), aLayer);
       }`,
     fragmentShader: /* glsl */`
       varying vec4 vTone, vSpot; varying vec3 vNormal, vWorld, vHere; flat varying float vOwn; flat varying vec2 vFace; uniform sampler2D uDark;

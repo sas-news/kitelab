@@ -12,7 +12,11 @@ export class Mason {
   private readonly normal: number[] = []
   private readonly tone: number[] = []
   private readonly spot: number[] = []
+  private readonly up: number[] = []
   private readonly c = new Color()
+  private layer = 0
+  /** What comes next lies on something else by a hand or two, this many deep; see `onTop` in the shader. */
+  on(layer: number): this { this.layer = layer; return this }
   /** Four corners, against the clock as seen from outside; `at` is where the first one lies on the face, `wide` how wide the whole face is. */
   face(a: V, b: V, c: V, d: V, color: string, stuff: number, { at = [0, 0] as readonly [number, number], wide = size(less(b, a)), flag = 0 } = {}): this {
     const u = less(b, a), v = less(d, a), n = new Vector3(...u).cross(new Vector3(...v)).normalize(), ul = size(u) || 1, along = (p: V): [number, number] => {
@@ -21,14 +25,14 @@ export class Mason {
       return [at[0] + x, at[1] + Math.sqrt(Math.max(0, q[0] ** 2 + q[1] ** 2 + q[2] ** 2 - x * x))]
     }
     this.c.set(color)
-    for (const p of [a, b, c, a, c, d]) { this.position.push(...p); this.normal.push(n.x, n.y, n.z); this.tone.push(this.c.r, this.c.g, this.c.b, stuff); this.spot.push(...along(p), wide, flag) }
+    for (const p of [a, b, c, a, c, d]) { this.position.push(...p); this.normal.push(n.x, n.y, n.z); this.tone.push(this.c.r, this.c.g, this.c.b, stuff); this.spot.push(...along(p), wide, flag); this.up.push(this.layer) }
     return this
   }
   /** Three corners, the first two level. */
   peak(a: V, b: V, top: V, color: string, stuff: number, at: readonly [number, number], flag = 0): this {
     const wide = size(less(b, a)), u = less(b, a), n = new Vector3(...u).cross(new Vector3(...less(top, a))).normalize(), q = less(top, a), x = (q[0] * u[0] + q[1] * u[1] + q[2] * u[2]) / wide
     this.c.set(color)
-    for (const [p, s, t] of [[a, 0, 0], [b, wide, 0], [top, x, Math.sqrt(Math.max(0, size(q) ** 2 - x * x))]] as const) { this.position.push(...p); this.normal.push(n.x, n.y, n.z); this.tone.push(this.c.r, this.c.g, this.c.b, stuff); this.spot.push(at[0] + s, at[1] + t, wide, flag) }
+    for (const [p, s, t] of [[a, 0, 0], [b, wide, 0], [top, x, Math.sqrt(Math.max(0, size(q) ** 2 - x * x))]] as const) { this.position.push(...p); this.normal.push(n.x, n.y, n.z); this.tone.push(this.c.r, this.c.g, this.c.b, stuff); this.spot.push(at[0] + s, at[1] + t, wide, flag); this.up.push(this.layer) }
     return this
   }
   /** Upright, without its underside. `x`, `z` are the middle of its foot. */
@@ -56,7 +60,7 @@ export class Mason {
   build(): BufferGeometry {
     const g = new BufferGeometry()
     g.setAttribute('position', new Float32BufferAttribute(this.position, 3)); g.setAttribute('normal', new Float32BufferAttribute(this.normal, 3))
-    g.setAttribute('aTone', new Float32BufferAttribute(this.tone, 4)); g.setAttribute('aSpot', new Float32BufferAttribute(this.spot, 4))
+    g.setAttribute('aTone', new Float32BufferAttribute(this.tone, 4)); g.setAttribute('aSpot', new Float32BufferAttribute(this.spot, 4)); g.setAttribute('aLayer', new Float32BufferAttribute(this.up, 1))
     return g
   }
 }
@@ -123,8 +127,10 @@ interface Spot { x: number; z: number; nx: number; nz: number }
 /** A block on such a face, from l to r along it; `out` and `out2` are how far it stands out below and above. */
 function slab(m: Mason, { x, z, nx, nz }: Spot, l: number, r: number, y: number, y2: number, out: number, out2 = out, back = -0.3, color = PALE, stuff: number = STUFF.stone, flag = 0): void {
   const p = (a: number, h: number, o: number): V => [x + nz * a + nx * o, h, z - nx * a + nz * o], look = { flag, at: [l, y] as const }
+  m.on(1)
   m.face(p(l, y, out), p(r, y, out), p(r, y2, out2), p(l, y2, out2), color, stuff, look).face(p(l, y2, out2), p(r, y2, out2), p(r, y2, back), p(l, y2, back), color, stuff).face(p(l, y, back), p(r, y, back), p(r, y, out), p(l, y, out), color, stuff)
     .face(p(r, y, out), p(r, y, back), p(r, y2, back), p(r, y2, out2), color, stuff, look).face(p(l, y, back), p(l, y, out), p(l, y2, out2), p(l, y2, back), color, stuff, look)
+  m.on(0)
 }
 /** A square timber from one point of a frame to another: along the wall, height, and out from it. */
 function timber(m: Mason, { x, z, nx, nz }: Spot, from: V, to: V, thick: number, color = OAK): void {
@@ -188,19 +194,22 @@ export function townWall(): BufferGeometry {
     for (let i = 0; i < 9; i += 1) slab(m, face, i * 2.7 - 11.3, i * 2.7 - 10.3, 23.6, 24.95, 0.2, 0.62, -0.9, '#b8af9e')
     slab(m, face, -1.3, 1.3, 18.7, 22.4, 0.1, 0.45, -1, '#c9c1b0')
     const d = z + s * 1.35, l = -7 * s
-    m.face([l, high, d], [-l, high, d], [-l, 19, d], [l, 19, d], '#5a3a22', STUFF.planks)
+    m.on(1).face([l, high, d], [-l, high, d], [-l, 19, d], [l, 19, d], '#5a3a22', STUFF.planks)
+    m.on(2)
     for (const y of [2.5, 7.5, 12.5, 17]) m.box(0, y, d + s * 0.1, 14, 0.7, 0.5, IRON)
-    m.box(0, 0, d + s * 0.15, 0.7, 19, 0.6, IRON)
+    m.on(3).box(0, 0, d + s * 0.15, 0.7, 18.6, 0.6, IRON)
+    m.on(4)
     for (const y of [2.85, 7.85, 12.85, 17.35]) for (let x = -6; x <= 6; x += 1.5) m.box(x, y - 0.17, d + s * 0.38, 0.34, 0.34, 0.2, '#4a4e53')
     // A kite, cut from one stone.
-    const y = 34, front = z + s * 1.2, corner = ([x, h]: readonly [number, number], q = front): V => [x * s, y + h, q], [t, r, b, w] = [[0, 6], [4.2, 1.2], [0, -7], [-4.2, 1.2]] as const
-    m.face(corner(b), corner(r), corner(t), corner(w), '#b0573d', STUFF.plain)
+    const y = 35.5, front = z + s * 1.2, corner = ([x, h]: readonly [number, number], q = front): V => [x * s, y + h, q], [t, r, b, w] = [[0, 6], [4.2, 1.2], [0, -7], [-4.2, 1.2]] as const
+    m.on(2).face(corner(b), corner(r), corner(t), corner(w), '#b0573d', STUFF.plain)
     // Set in a plate of its own, with a rim.
     const plate = ([x, h]: readonly [number, number], k: number, q: number): V => [x * s * k, y + h * k, q], back = z + s * 0.75
-    m.face(plate(b, 1.24, back), plate(r, 1.24, back), plate(t, 1.24, back), plate(w, 1.24, back), '#d2c9b4', STUFF.plain)
+    m.on(1).face(plate(b, 1.24, back), plate(r, 1.24, back), plate(t, 1.24, back), plate(w, 1.24, back), '#d2c9b4', STUFF.plain)
     for (const [p, q] of [[b, r], [r, t], [t, w], [w, b]] as const) m.face(plate(q, 1.24, back), plate(p, 1.24, back), plate(p, 1.24, z - s * 0.2), plate(q, 1.24, z - s * 0.2), '#8d8678', STUFF.plain)
+    m.on(2)
     for (const [p, q] of [[b, r], [r, t], [t, w], [w, b]] as const) m.face(corner(q), corner(p), corner(p, z), corner(q, z), '#8d8678', STUFF.plain)
-    for (let i = 0; i < 3; i += 1) m.box((i % 2 ? 1 : -1) * 0.9 * s, y - 8.6 - i * 1.9, z + s * 0.5, 1.5, 0.9, 1, '#d2c9b4')
+    m.on(0)
   }
   return m.build()
 }
