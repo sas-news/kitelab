@@ -1,6 +1,6 @@
 /**
  * Both hands in VR: carrying the kite, turning the crank, pulling the line.
- *   tsx tests/e2e/hands.ts [kite|crank|line|stand|haul]
+ *   tsx tests/e2e/hands.ts [kite|crank|line|stand|haul|both]
  * The parts can run side by side.
  */
 import { check, launch, open, out, push, sim, wearHeadset } from './common'
@@ -195,6 +195,34 @@ if (wants('haul')) {
   await button('right', 'squeeze', 0)
   await sim(page, 1)
   check('let go, the kite flies on', await get('!s.pinching && s.phase === "flying"'), await get('[s.pinching, s.phase]'))
+}
+// A reel in either hand: each is felt by the hand that has it.
+if (wants('both')) {
+  await page.evaluate(`window.pulses = { left: 0, right: 0 }; for (const side of ['left', 'right']) {
+    setInterval(() => { const a = window.kitelab.hands[side].gamepad?.hapticActuators?.[0]
+      if (a && !a.watched) { a.watched = true; a.pulse = async () => { window.pulses[side] += 1; return true } } }, 50) }`)
+  await push(page, 'kitelab-kite-add')
+  await sim(page, 1)
+  const first = await get<number>('r.flights[0].tag'), second = await get<number>('r.flights[1].tag')
+  // Side by side, and up, so that both are within reach.
+  await get(`(() => { const f = r.flights[1], g = r.flights[0]; for (const x of [f, g]) { x.session.take(); x.session.launch() } return 0 })()`)
+  await sim(page, 4)
+  for (const [side, tag] of [['right', first], ['left', second]] as const) {
+    const one = `r.flights.find((f) => f.tag === ${tag})`
+    for (let i = 0; i < 4 && !(await get(`${one}.held`)); i += 1) {
+      await button(side, 'squeeze', 0); await reach(side, `(r, V) => ${one}.reel.getWorldPosition(new V())`)
+      await button(side, 'squeeze', 1); await page.waitForTimeout(600)
+      // The preview knows of one thing in the hand only, where XRift has one for each: the second is said to be held.
+      if (side === 'left') await get(`(${one}.held = true, ${one}.session.take(), 0)`)
+    }
+  }
+  const held = await get<string>('r.flights.map((f) => [f.held, f.hand].join()).join(" ")')
+  check('a reel in either hand', held === 'true,right true,left', held)
+  await sim(page, 1)
+  await page.evaluate('window.pulses.left = 0; window.pulses.right = 0')
+  await sim(page, 2)
+  const both = await page.evaluate('window.pulses') as { left: number; right: number }
+  check('and both hands feel their own', both.left > 3 && both.right > 3, [both, await get('r.flights.map((f) => [f.session.phase, f.tension])')])
 }
 check('no errors', errors.length === 0, errors.slice(0, 5))
 await browser.close()

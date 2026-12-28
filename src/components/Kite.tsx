@@ -4,31 +4,21 @@ import {
   BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute,
   type Group, Matrix4, type Mesh, Vector3,
 } from 'three'
-import type { KiteDesign, TailStyle } from '@kitelab/kpe'
+import type { KiteDesign } from '@kitelab/kpe'
 import { useDim, useLook } from '../graphics'
 import type { FlightView } from '../rig'
-import { tailsOf, type TailPiece } from '../tails'
+import { BOW, BOW_EVERY, bowSize, nodesOf, TAIL_NODES, tailsOf, tailWidth, type TailPiece } from '../tails'
 import { KiteModel } from './KiteModel'
 import { Train } from './Train'
 
-export const TAIL_NODES = 16
-
-/** Width of the ribbon at node `i`; with bows it is only the string they are tied to. */
-export const tailWidth = (style: TailStyle, i: number) => (style === 'bows' ? 0.14 : 1) * (1 - 0.5 * i / TAIL_NODES)
-
-/** Two triangles of cloth, knotted in the middle. */
-const BOW = new BufferGeometry()
-  .setAttribute('position', new Float32BufferAttribute([0, 0, 0, 1, 0.55, 0.15, 1, -0.55, 0.15, 0, 0, 0, -1, -0.55, 0.15, -1, 0.55, 0.15], 3))
-const BOW_EVERY = 2
-
 /** The bows of one tail; `tieBows` puts them where the string is. */
 const grey = (dim: number) => new Color(dim, dim, dim)
-export function Bows({ tail, ref }: { tail: TailPiece; ref: React.Ref<Group> }) {
+export function Bows({ tail, nodes = TAIL_NODES, ref }: { tail: TailPiece; nodes?: number; ref: React.Ref<Group> }) {
   const dim = useDim()
   return (
     <group ref={ref}>
-      {Array.from({ length: Math.floor((TAIL_NODES - 1) / BOW_EVERY) }, (_, i) => (
-        <mesh key={i} geometry={BOW} scale={tail.width * (1.5 - 0.06 * i)} frustumCulled={false}>
+      {Array.from({ length: Math.floor((nodes - 1) / BOW_EVERY) }, (_, i) => (
+        <mesh key={i} geometry={BOW} scale={bowSize(tail.width, i)} frustumCulled={false}>
           <meshBasicMaterial color={new Color(tail.colors[i % 2]).multiplyScalar(dim)} side={DoubleSide} />
         </mesh>
       ))}
@@ -50,12 +40,12 @@ export function tieBows(bows: Group, strip: BufferAttribute): void {
   })
 }
 
-export function tailGeometry([first, second]: [string, string]): { geometry: BufferGeometry; attribute: BufferAttribute } {
+export function tailGeometry([first, second]: [string, string], nodes = TAIL_NODES): { geometry: BufferGeometry; attribute: BufferAttribute } {
   const geometry = new BufferGeometry()
-  const attribute = new BufferAttribute(new Float32Array(TAIL_NODES * 6), 3).setUsage(DynamicDrawUsage)
+  const attribute = new BufferAttribute(new Float32Array(nodes * 6), 3).setUsage(DynamicDrawUsage)
   geometry.setAttribute('position', attribute)
   const colors: number[] = [], index: number[] = []
-  for (let i = 0; i < TAIL_NODES; i += 1) {
+  for (let i = 0; i < nodes; i += 1) {
     const c = new Color(i % 4 < 2 ? first : second)
     colors.push(c.r, c.g, c.b, c.r, c.g, c.b)
     if (i > 0) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1)
@@ -86,7 +76,7 @@ export function Kite({ view, design }: { view: FlightView; design: KiteDesign })
   return (
     <>
       <group ref={group}><KiteModel design={design} /></group>
-      {design.train > 0 && <Train key={`${design.shape}${design.color}`} view={view} design={design} />}
+      {design.train > 0 && <Train key={JSON.stringify(design)} view={view} design={design} />}
       {tails.map((tail, i) => <Tail key={`${JSON.stringify(tail)}${i}`} view={view} {...tail} />)}
       {/* A mere spot to tell how far out it is; the better graphics have true shadows. */}
       {!real && (
@@ -102,16 +92,16 @@ export function Kite({ view, design }: { view: FlightView; design: KiteDesign })
 function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
   const { at, length, width, colors: [first, second], style } = tail
   const bows = useRef<Group>(null)
-  const segment = length / (TAIL_NODES - 1)
+  const nodes = nodesOf(length), segment = length / (nodes - 1), passes = Math.ceil(6 * nodes / TAIL_NODES)
   const state = useMemo(() => {
-    const { geometry, attribute } = tailGeometry([first, second])
+    const { geometry, attribute } = tailGeometry([first, second], nodes)
     return {
       geometry, attribute,
-      points: Array.from({ length: TAIL_NODES }, () => new Vector3()),
-      previous: Array.from({ length: TAIL_NODES }, () => new Vector3()),
+      points: Array.from({ length: nodes }, () => new Vector3()),
+      previous: Array.from({ length: nodes }, () => new Vector3()),
       root: new Vector3(), side: new Vector3(), delta: new Vector3(), air: { x: 0, y: 0, z: 0 }, started: false,
     }
-  }, [first, second])
+  }, [first, second, nodes])
   useEffect(() => () => state.geometry.dispose(), [state])
 
   useFrame((_, frameDelta) => {
@@ -127,7 +117,7 @@ function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
     }
     const time = view.time
     const drag = 1 - Math.exp(-5 * dt)
-    for (let i = 1; i < TAIL_NODES; i += 1) {
+    for (let i = 1; i < nodes; i += 1) {
       const point = points[i]!, old = previous[i]!
       view.wind.sample(point.x, point.y, point.z, time, air)
       const flutter = Math.sin(time * 9 - i * 0.9) * 1.6
@@ -138,8 +128,8 @@ function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
       point.z += delta.z + ((air.z * dt) - delta.z) * drag
     }
     points[0]!.copy(root)
-    for (let pass = 0; pass < 6; pass += 1) {
-      for (let i = 1; i < TAIL_NODES; i += 1) {
+    for (let pass = 0; pass < passes; pass += 1) {
+      for (let i = 1; i < nodes; i += 1) {
         const a = points[i - 1]!, b = points[i]!
         delta.subVectors(b, a)
         const error = 1 - segment / Math.max(1e-6, delta.length())
@@ -149,9 +139,9 @@ function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
         if (b.y < 0.04) b.y = 0.04
       }
     }
-    for (let i = 0; i < TAIL_NODES; i += 1) {
+    for (let i = 0; i < nodes; i += 1) {
       const point = points[i]!
-      const taper = tailWidth(style, i)
+      const taper = tailWidth(style, i / (nodes - 1))
       attribute.setXYZ(i * 2, point.x - side.x * taper, point.y - side.y * taper, point.z - side.z * taper)
       attribute.setXYZ(i * 2 + 1, point.x + side.x * taper, point.y + side.y * taper, point.z + side.z * taper)
     }
@@ -164,7 +154,7 @@ function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
       <mesh geometry={state.geometry} frustumCulled={false}>
         <meshBasicMaterial vertexColors color={grey(useDim())} side={DoubleSide} />
       </mesh>
-      {style === 'bows' && <Bows ref={bows} tail={tail} />}
+      {style === 'bows' && <Bows ref={bows} tail={tail} nodes={nodes} />}
     </>
   )
 }

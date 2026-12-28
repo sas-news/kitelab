@@ -107,6 +107,8 @@ describe('the kite workshop', () => {
     }
     expect(warning({ ...usualDesign('rokkaku'), size: 1.4 })).not.toBeNull()
     expect(warning({ ...usualDesign('rokkaku'), size: 1.4, tail: 5 })).toBeNull()
+    expect(warning({ ...usualDesign('diamond'), size: 1.8 })).toContain('5m以上')
+    expect(warning({ ...usualDesign('diamond'), size: 1.8, tail: 14 })).toContain('強い風')
     expect(warning({ ...usualDesign('diamond'), train: 2 })).toContain('太い糸')
     expect(warning({ ...usualDesign('diamond'), train: 2, line: 2 })).toBeNull()
   })
@@ -405,6 +407,25 @@ describe('a reel that several reach for', () => {
     peer.update(1.8); expect(Math.abs(peer.tip.x)).toBeLessThan(5)
     peer.update(2.3); expect(peer.tip.x).toBeGreaterThan(690)
     expect(isPullWord({ tag: 1, hand: 'flat', along: 3, at: [900, 5, -20] })).toBe(true)
+  })
+
+  it('can be taken by one who has three of their own out already', () => {
+    const { one, two, run, put, lift } = pair(), { tag } = one.active
+    lift(one.active); run(8); put(one.active)
+    addFlight(two, usualDesign('delta')); addFlight(two, usualDesign('box'))
+    const mine = [...two.flights]
+    for (const f of mine) { lift(f); put(f) }
+    run(1)
+    for (const f of mine) f.session.phase = 'flying'
+    expect(two.flights).toHaveLength(MOST_FLIGHTS)
+    expect(addFlight(two, usualDesign('box'))).toBeNull()
+    lift(takeOver(two, tag)!)
+    expect(two.flights).toHaveLength(MOST_FLIGHTS + 1)
+    for (const f of mine) expect(two.flights).toContain(f)
+    run(1)
+    // All four are heard of, and there is still one of each.
+    expect([...one.peers.keys()].sort()).toEqual(two.flights.map((f) => f.tag).sort())
+    expect(one.flights.some((f) => f.tag === tag)).toBe(false)
   })
 
   it('stays with the one who has picked it up again meanwhile', () => {

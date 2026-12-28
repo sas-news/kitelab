@@ -65,10 +65,14 @@ export interface Pull { tag: number; along: number; readonly at: Vector3 }
 /** The part of the weather all players share. */
 export interface SharedSky { sky: SkyId; custom: boolean; goal: Rig['goal'] }
 
-/** How many sets of reel, line and kite one player can have out. */
+/** How many sets of reel, line and kite one player can put out. */
 export const MOST_FLIGHTS = 3
+/** And how many they can have in all, with those taken over from others: they are there already, whoever has them. */
+export const MOST_OWNED = 6
 /** Where each of them waits: the first in front of the player, the others beside the boards. */
-const HOMES = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-3.6, REEL_HEIGHT, -0.4), new Vector3(5.2, REEL_HEIGHT, -0.4)] as const
+const HOMES = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-3.6, REEL_HEIGHT, -0.4), new Vector3(5.2, REEL_HEIGHT, -0.4),
+  // Those taken over, when they are put back.
+  new Vector3(-3.6, REEL_HEIGHT, 1.2), new Vector3(3.6, REEL_HEIGHT, 1.2), new Vector3(-3.6, REEL_HEIGHT, 2.8)] as const
 
 /** Where a reel is put: the middle of its grip, and its turn about each axis. */
 export interface ReelPlace { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number } }
@@ -266,7 +270,7 @@ export function activate(rig: Rig, flight: Flight, chosen = true): void {
 /** Another reel with a kite, at its own place or where somebody has left it. Null when there are enough. */
 export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }): Flight | null {
   const slot = HOMES.findIndex((_, i) => !rig.flights.some((f) => f.slot === i))
-  if (slot < 0) return null
+  if (slot < 0 || (!from && rig.flights.length >= MOST_FLIGHTS)) return null
   const first = rig.flights[0], flight = new Flight(rig.wind, rig, slot, design, place, from)
   if (first) {
     // One weather for all: they have to agree on the time.
@@ -305,13 +309,13 @@ export function removeFlight(rig: Rig, flight: Flight): boolean {
 }
 
 const idleOne = (rig: Rig) => [...rig.flights].reverse().find((f) => f.session.phase === 'ready' && !inUse(rig, f))
-export const hasRoom = (rig: Rig): boolean => rig.flights.length < MOST_FLIGHTS || idleOne(rig) !== undefined
+export const hasRoom = (rig: Rig): boolean => rig.flights.length < MOST_OWNED || idleOne(rig) !== undefined
 
-/** Room for one more, if need be in place of a kite that nobody has flown yet. */
+/** Room for one more from somebody else, rather in place of a kite that nobody has flown yet. */
 export function makeRoom(rig: Rig): boolean {
   if (rig.flights.length < MOST_FLIGHTS) return true
   const idle = idleOne(rig)
-  return idle !== undefined && removeFlight(rig, idle)
+  return idle ? removeFlight(rig, idle) : rig.flights.length < MOST_OWNED
 }
 
 export function setSky(rig: Rig, sky: SkyId): void {

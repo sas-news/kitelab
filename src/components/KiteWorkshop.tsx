@@ -8,8 +8,8 @@ import { type Look, LookContext, useLook } from '../graphics'
 import { COLORS, FONT_PATH } from '../constants'
 import { MOST_FLIGHTS, type Rig } from '../rig'
 import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, KITE_LOOKS, sameDesign, warning } from '../kites'
-import { tailsOf, type TailPiece } from '../tails'
-import { Bows, TAIL_NODES, tieBows, tailGeometry, tailWidth } from './Kite'
+import { TAIL_NODES, tailsOf, tailWidth, type TailPiece } from '../tails'
+import { Bows, tieBows, tailGeometry } from './Kite'
 import { KiteModel } from './KiteModel'
 import { BoardSlider } from './BoardSlider'
 import { BoardButton, BoardRow } from './SignBoard'
@@ -117,7 +117,7 @@ function Preview({ design }: { design: KiteDesign }) {
       </group>
       {/* The rest of a train, off to the side. */}
         {Array.from({ length: design.train }, (_, i) => (
-          <group key={i} position={[-1.08, 0.85 - i * 0.56, -0.35]} scale={0.24 / design.size}><KiteModel design={{ ...design, hummer: false, lights: false }} strings={false} /></group>
+          <group key={i} position={[-1.08, 0.85 - i * 0.56, -0.35]} scale={0.24 / design.size}><KiteModel design={design} strings={false} />{tails.map((tail, k) => <PreviewTail key={k} tail={tail} />)}</group>
         ))}
     </group>
   )
@@ -135,7 +135,7 @@ function PreviewTail({ tail }: { tail: TailPiece }) {
     for (let i = 0; i < TAIL_NODES; i += 1) {
       const s = i / (TAIL_NODES - 1), wave = s * 11 - clock.elapsedTime * 2.4, wide = Math.min(0.55, 0.09 + loops * 0.09) * Math.min(1, s * 3)
       const cx = x + Math.sin(wave) * wide, cy = y - drop * s, cz = z + Math.cos(wave) * wide * 0.4
-      const half = tail.width / 2 * tailWidth(tail.style, i)
+      const half = tail.width / 2 * tailWidth(tail.style, s)
       attribute.setXYZ(i * 2, cx - half, cy, cz)
       attribute.setXYZ(i * 2 + 1, cx + half, cy, cz)
     }

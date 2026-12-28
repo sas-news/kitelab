@@ -25,7 +25,7 @@ export interface KiteDesign {
   /** A humming bow at the nose. */
   hummer: boolean;
   lights: boolean;
-  /** Further kites of the same kind on the same line (連凧). */
+  /** Further kites on the same line (連凧), the same in everything. */
   train: number;
   camera: CameraMount;
   /** Which of LINE_WEIGHTS it is flown on. */
@@ -33,7 +33,8 @@ export interface KiteDesign {
 }
 
 export const SIZE_RANGE = [0.6, 1.8] as const;
-export const TAIL_RANGE = [0, 8] as const;
+/** As steady as a kite of the usual size with 8 m, one of 1.8 needs some 14: it is heavier to turn. */
+export const TAIL_RANGE = [0, 15] as const;
 export const TRAIN_RANGE = [0, 5] as const;
 /** Metres of line between two kites of a train, and from the last of them to the camera. */
 export const trainSpacing = (size: number): number => 1.6 + 1.6 * size;
@@ -49,9 +50,6 @@ export const usualDesign = (shape: KiteId): KiteDesign =>
 
 export const cameraAt = ({ size, train }: Pick<KiteDesign, 'size' | 'train'>): number => train * trainSpacing(size) + CAMERA_BELOW;
 
-/** The lower kites of a train wear a shorter tail: full ones would hold the whole line down. */
-export const TRAIN_TAIL = 0.4;
-
 function tailOf({ shape, size, tail, tailStyle }: KiteDesign): { drag: number; mass: number } {
   const base = KITES[shape], usual = USUAL_TAIL[shape];
   const drag = usual > 0 ? base.tailDragArea / usual : 0.022, mass = usual > 0 ? base.tailMass / usual : 0.008;
@@ -64,7 +62,7 @@ function loadsOf(design: KiteDesign): LineLoad[] {
   const area = (shape === 'box' ? 0.6 : 1) * k * k * base.wings.reduce((sum, w) =>
     sum + (w.top[0] - w.bottom[0] + w.top[1] - w.bottom[1]) * Math.hypot(w.x[1] - w.x[0], w.z[1] - w.z[0]), 0);
   const loads: LineLoad[] = Array.from({ length: train }, (_, i) => ({
-    at: (i + 1) * trainSpacing(k), mass: base.mass * k ** 2.2 + tail.mass * TRAIN_TAIL, addedMass: base.addedMass * k ** 3, area, drag: 0.02 * k * k + tail.drag * TRAIN_TAIL,
+    at: (i + 1) * trainSpacing(k), mass: base.mass * k ** 2.2 + tail.mass, addedMass: base.addedMass * k ** 3, area, drag: 0.02 * k * k + tail.drag,
   }));
   if (camera !== 'none') loads.push({ at: cameraAt(design), mass: CAMERA_MASS, addedMass: 0, area: 0, drag: 0.012 });
   return loads;

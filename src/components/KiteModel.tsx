@@ -8,7 +8,7 @@ import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
 /** Paper with a light behind it. */
-const LANTERN = new Color(0.85, 0.62, 0.38)
+export const LANTERN = new Color(0.85, 0.62, 0.38)
 
 /** A kite in its own body axes, without its tail; used in flight and in the workshop. */
 export function KiteModel({ design, strings = true }: { design: KiteDesign; strings?: boolean }) {
@@ -73,18 +73,21 @@ function Hummer({ y }: { y: number }) {
   )
 }
 
-const GLOW = ['#ffd257', '#7fe3ff', '#ff8a7a', '#b6ff8a']
+export const GLOW = ['#ffd257', '#7fe3ff', '#ff8a7a', '#b6ff8a']
+
+/** Where the lights sit: nose, tail and the tips of the wings, for a kite of the usual size. */
+export function lightSpots(shape: KiteDesign['shape']): [number, number, number][] {
+  const { wings, noseY, tailY } = KITES[shape], z = shape === 'box' ? 0 : 0.02
+  return [[0, noseY, z], [0, tailY, z], ...wings.flatMap((w) => [1, -1].flatMap((side) =>
+    [...new Set([w.top[1], w.bottom[1]])].map((y) => [side * w.x[1], y, w.z[1] + z] as [number, number, number])))]
+}
+export const twinkle = (time: number, i: number) => 0.75 + 0.35 * Math.sin(time * 3 + i * 1.9)
 
 function Lights({ design }: { design: KiteDesign }) {
   const group = useRef<Group>(null), night = useNight()
-  const spots = useMemo(() => {
-    const { wings, noseY, tailY } = KITES[design.shape]
-    const z = design.shape === 'box' ? 0 : 0.02
-    return [[0, noseY, z], [0, tailY, z], ...wings.flatMap((w) => [1, -1].flatMap((side) =>
-      [...new Set([w.top[1], w.bottom[1]])].map((y) => [side * w.x[1], y, w.z[1] + z])))] as [number, number, number][]
-  }, [design.shape])
+  const spots = useMemo(() => lightSpots(design.shape), [design.shape])
   useFrame(({ clock }) => {
-    group.current?.children.forEach((child, i) => child.scale.setScalar(0.75 + 0.35 * Math.sin(clock.elapsedTime * 3 + i * 1.9)))
+    group.current?.children.forEach((child, i) => child.scale.setScalar(twinkle(clock.elapsedTime, i)))
   })
   return (
     <group ref={group}>

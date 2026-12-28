@@ -72,11 +72,9 @@ await push(two.page, 'kitelab-kap-whose')
 for (let i = 0; i < 40 && (await nth(one) === first[0] || await nth(two) === first[1]); i += 1) await two.page.waitForTimeout(250)
 const then = await agree()
 check('whoever turns the board to another camera turns it for all', first[0] === first[1] && then[0] === then[1] && first[0] !== then[0], [first, then])
-for (const p of [one, two]) { await push(p.page, 'kitelab-page'); await p.page.waitForTimeout(300) }
 await push(two.page, 'kitelab-hour')
 for (let i = 0; i < 40 && !((await row(one, 'kitelab-hour')).includes('夕方') && (await row(two, 'kitelab-hour')).includes('夕方')); i += 1) await one.page.waitForTimeout(250)
 check('and the hour', (await row(one, 'kitelab-hour')).includes('夕方') && (await row(two, 'kitelab-hour')).includes('夕方'), [await row(one, 'kitelab-hour'), await row(two, 'kitelab-hour')])
-for (const p of [one, two]) await push(p.page, 'kitelab-page')
 // Back to the kite that is up, for what follows.
 await get(one, `(() => { const f = r.flights.find((v) => v.tag === ${second}); for (let i = 0; i < 3 && r.active !== f; i += 1) { Object.assign(r, { active: f, chosen: f }); r.refresh() } })()`)
 

@@ -49,7 +49,7 @@ export function Simulate({ rig }: { rig: Rig }) {
   const { getMovement } = useUsers()
   const audio = useRef<KiteAudio | null>(null)
   const temp = useMemo(() => ({
-    reelHand: new LineHaptics(), lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
+    reelHand: { left: new LineHaptics(), right: new LineHaptics() }, lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
   }), [])
 
   useEffect(() => () => { audio.current?.dispose(); audio.current = null }, [])
@@ -83,7 +83,7 @@ export function Simulate({ rig }: { rig: Rig }) {
       if (placeAt(flight.tip.x) !== there) { flight.session.moveHand(flight.tip); flight.session.reset() }
       if (flight.held || flight.carrying || flight.session.phase !== 'ready') flight.used = true
     }
-    const { session } = rig, holding = hands[rig.hand]
+    const { session } = rig
     for (const side of SIDES) {
       const full = flights.some((f) => f.held && f.hand === side) || (rig.held && temp.heldFor <= 3)
       const free = rig.inVR && !rig.carrying && !full && !rig.inHand.some((t) => t.hand === side)
@@ -148,8 +148,10 @@ export function Simulate({ rig }: { rig: Rig }) {
       rig.design.hummer && session.phase === 'flying' ? sim.airSpeed / (1 + rig.tip.distanceTo(rig.render.position as Vector3) * 0.05) : 0)
     if (!rig.inVR) return
     const ms = performance.now()
-    // Whoever has the line feels the kite; the reel hand then only feels a little.
-    if (rig.held) temp.reelHand.update(holding.gamepad, session.pinching ? pull * 0.25 : pull, session.lineOut, ms)
+    // Every reel in the hand is felt there, also one in either. Whoever has the line feels the kite; the reel hand then only feels a little.
+    for (const { held, hand, session: s } of flights) {
+      if (held) temp.reelHand[hand].update(hands[hand].gamepad, (s.phase === 'flying' ? s.sim.tension : 0) * (s.pinching ? 0.25 : 1), s.lineOut, ms)
+    }
     for (const side of SIDES) {
       const work = rig.offHands[side], { gamepad } = hands[side]
       if (work.mode === 'line' && session.puller === side) temp.lineHand.update(gamepad, pull * 1.3, 0, ms)

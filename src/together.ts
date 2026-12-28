@@ -1,5 +1,5 @@
 import { beats, claimOf, isPacket, KEEP, MAX_AWAY, type Packet, Peer, tagOf, tagsIn } from './net'
-import { addFlight, eyeOf, type Flight, inUse, makeRoom, MOST_FLIGHTS, removeFlight, type Rig } from './rig'
+import { addFlight, eyeOf, type Flight, inUse, makeRoom, MOST_OWNED, removeFlight, type Rig } from './rig'
 import { Euler, Vector3 } from 'three'
 
 /**
@@ -23,10 +23,10 @@ export function receive(rig: Rig, list: readonly unknown[], sender: string, stam
   const { peers } = rig, named = tagsIn(list), all = list[list.length - 1]
   let changed = false
   // Those merely waiting are told of less often, but they are on the roll.
-  if (Array.isArray(all) && all.length <= MOST_FLIGHTS) for (const tag of all) named.add(tag)
+  if (Array.isArray(all) && all.length <= MOST_OWNED) for (const tag of all) named.add(tag)
   for (const peer of peers.values()) if (peer.owner === sender && !named.has(peer.tag)) peer.missing ??= now
-  for (const packet of list.slice(0, MOST_FLIGHTS + 1).filter(isPacket)) changed = hear(rig, packet, sender, stamp, now) || changed
-  if (Array.isArray(all) && all.length <= MOST_FLIGHTS) for (const peer of peers.values()) {
+  for (const packet of list.slice(0, MOST_OWNED + 1).filter(isPacket)) changed = hear(rig, packet, sender, stamp, now) || changed
+  if (Array.isArray(all) && all.length <= MOST_OWNED) for (const peer of peers.values()) {
     const at = peer.owner === sender ? all.indexOf(peer.tag) : -1
     if (at >= 0) { peer.nth = at + 1; peer.of = all.length }
   }

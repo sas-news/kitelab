@@ -137,15 +137,16 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           <Text font={font} fontSize={0.05} color={PURPLE} position={[0, 1.29, 0.01]} anchorY="middle">
             {rig.custom ? '自分で調整した空' : sky.note}
           </Text>
-          {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? '空をリセット' : 'むずかしさを変える', PURPLE, [-0.42, 1.18], [0.8, 0.13])}
-          {slide(WIND_SLIDE, 'wind', [0.42, 1.185], 0.8)}
+          {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? '空をリセット' : 'むずかしさを変える', PURPLE, [-0.56, 1.18], [0.52, 0.13])}
+          {button('hour', `時刻：${HOURS[look.hour].label}`, '時刻を変える', COLORS.navy, [-0.07, 1.18], [0.42, 0.13])}
+          {slide(WIND_SLIDE, 'wind', [0.49, 1.185], 0.66)}
           {button('launch', '凧を揚げなおす', '揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
           {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
           {company && button('where', 'みんなの場所', 'ほかの人の場所を10秒だけ出す', COLORS.navy, [0, 0.872], [0.8, 0.1])}
           {look.guides && !company && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、元の場所へもどれます</Text>}
           {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, company ? 0.732 : 0.755, 0.01]} anchorY="middle">
-            {`${company ? '足もとを見ると、元の場所へもどれます\n' : ''}糸も凧も手で持てます。空と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
+            {`${company ? '足もとを見ると、元の場所へもどれます\n' : ''}糸も凧も手で持てます。空と時刻と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
           </Text>}
         </group>
       ) : (
@@ -159,8 +160,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
             </group>
           ))}
           {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.712 - i * 0.122], 0.8))}
-          <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[-0.6, 0.62]} width={0.44} onPress={press} />
-          {button('reset', 'リセット', 'みんなの空と風を初期値に', PURPLE, [-0.19, 0.62], [0.34, 0.088])}
+          {button('reset', 'リセット', 'みんなの空、風、時刻を初期値に', PURPLE, [-0.42, 0.62], [0.8, 0.088])}
           {SLIDES.filter((s) => !s.shared).map((s, i) => slide(s, s.id, [0.42, 1.712 - i * 0.122], 0.8))}
           {[
             ...SWITCHES.map((s) => [s.id, s.label, s.show(rig)] as const),

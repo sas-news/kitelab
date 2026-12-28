@@ -287,12 +287,11 @@ export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (
 export function warning({ shape, size, tail, train, line }: KiteDesign): string | null {
   if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
-  if (shape === 'rokkaku' || shape === 'yakko') {
-    if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
-    if (size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'
-  }
-  if (shape === 'yakko' && tail > 6) return 'しっぽが重くて揚がりにくい'
-  if (train >= 4) return '5連から先は強い風（8m/s〜）で'
+  if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
+  if (shape !== 'delta' && size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'
+  if ((shape === 'yakko' || shape === 'delta') && tail > 6) return 'しっぽが重くて揚がりにくい'
+  if (tail > (size > 1.5 ? 7 : 10)) return 'しっぽが重い分、強い風（8m/s〜）で'
+  if (train >= 3) return '4連から先は強い風（8m/s〜）で'
   if (LINE_WEIGHTS[line]! < (train >= 3 ? 4 : train >= 1 ? 2 : 0)) return '引きが強い。もっと太い糸に'
   return null
 }

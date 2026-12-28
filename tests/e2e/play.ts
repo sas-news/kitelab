@@ -155,7 +155,7 @@ const pointedWind = (hand = false) => page.evaluate(`(() => {
   const camera = r.root.__r3f.root.getState().camera, V = r.tip.constructor
   const from = ${hand} ? r.hands.left.ray.origin.clone() : camera.getWorldPosition(new V()), way = ${hand} ? r.hands.left.ray.direction.clone() : camera.getWorldDirection(new V())
   const a = pad.worldToLocal(from.clone()), b = pad.worldToLocal(from.add(way)), k = a.z / (a.z - b.z)
-  return Math.min(15, Math.max(0.5, 0.5 + 14.5 * (0.5 + (a.x + (b.x - a.x) * k) / 0.7)))
+  return Math.min(15, Math.max(0.5, 0.5 + 14.5 * (0.5 + (a.x + (b.x - a.x) * k) / 0.56)))
 })()`) as Promise<number>
 const windChoice = () => page.evaluate('window.kitelab.goal.speed') as Promise<number>
 if (device === 'desktop') {
@@ -175,12 +175,16 @@ if (device === 'desktop') {
     }
     return target
   }
+  // The first move of the headless mouse turns the view: have it over with before aiming.
+  await page.mouse.move(400, 230)
+  await page.waitForTimeout(200)
   const target = await aim()
   check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-wind', target)
   await shot('1b-aiming')
+  const meant = await pointedWind()
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
-  check('a tap beside the knob brings it there, and does nothing to the reel', Math.abs(await windChoice() - 7.75) < 0.8 && (await state()).phase === 'ready', await windChoice())
+  check('a tap beside the knob brings it there, and does nothing to the reel', Math.abs(meant - 7.75) < 0.8 && Math.abs(await windChoice() - meant) < 0.6 && (await state()).phase === 'ready', [await windChoice(), meant])
   // A hand's breadth to the right: where one points is where it goes.
   {
     const middle = await windChoice()
