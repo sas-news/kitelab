@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PLACES, placeAt, rampart, buildings } from '../../src/places'
 import { arrive, createRig } from '../../src/rig'
 import { behind, groundAt, growth, longWallAt, safeAt } from '../../src/town/country'
-import { barriers } from '../../src/town/shapes'
+import { barriers, pennant } from '../../src/town/shapes'
 import { town } from '../../src/town/build'
 import { createPlan, inside, lamplight, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
 
@@ -50,6 +50,10 @@ describe('the walled town', () => {
     for (let a = 0; a <= Math.PI; a += 0.1) { const { x, z } = longWallAt(a, 1); expect(behind(x, z)).toBeCloseTo(0, 5) }
     expect(longWallAt(Math.PI, 1).x - longWallAt(Math.PI, -1).x).toBeLessThan(400)
     expect(groundAt(0, 1900)).toBeGreaterThan(0)
+  })
+  it('has flags with two sides', () => {
+    const n = pennant(6.5, 2).getAttribute('normal'), sides = Array.from({ length: n.count }, (_, i) => Math.sign(n.getZ(i)))
+    expect(sides.filter((v) => v > 0).length).toBe(n.count / 2); expect(sides.filter((v) => v < 0).length).toBe(n.count / 2)
   })
   it('casts shade and has lamps alight', () => {
     const shade = shadeHeights(heights, [0.4, 0.6, 0.3]), light = lamplight(plan.lamps)

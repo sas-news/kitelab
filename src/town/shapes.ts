@@ -346,6 +346,8 @@ export function pennant(long: number, high: number): BufferGeometry {
   for (let i = 0; i < n; i += 1) {
     const x = i / n * long, y = (i + 1) / n * long, h = (t: number) => high * (1 - 0.72 * t / long)
     m.face([x, -h(x) / 2, 0], [y, -h(y) / 2, 0], [y, h(y) / 2, 0], [x, h(x) / 2, 0], '#ffffff', STUFF.cloth, { at: [x, 0] })
+      // And its other side.
+      .face([y, -h(y) / 2, 0], [x, -h(x) / 2, 0], [x, h(x) / 2, 0], [y, h(y) / 2, 0], '#ffffff', STUFF.cloth)
   }
   const g = m.build(), spot = g.getAttribute('aSpot'), p = g.getAttribute('position')
   for (let i = 0; i < spot.count; i += 1) spot.setXYZW(i, p.getX(i), p.getY(i) + high, long, 0)
