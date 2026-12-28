@@ -9,6 +9,7 @@ import { KiteGrab } from './components/KiteGrab'
 import { Glasses } from './components/Glasses'
 import { KapRig } from './components/KapRig'
 import { KapStudio } from './components/KapStudio'
+import { InPlace } from './components/InPlace'
 import { KiteLine } from './components/KiteLine'
 import { LineGrab } from './components/LineGrab'
 import { OffHandGuide } from './components/OffHandGuide'
@@ -26,6 +27,7 @@ import { Whereabouts } from './components/Whereabouts'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
 import { type Graphics, HOURS, isHour, LookContext, type Look } from './graphics'
+import { placeAt } from './places'
 import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, removeFlight, setCamera, setKite, type Rig } from './rig'
 
 export interface WorldProps {
@@ -72,7 +74,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       {asked === null && able && <Pace rig={rig} onSlow={slow} />}
       <Scenery rig={rig} />
       <Props rig={rig} />
-      {rig.flights.map((flight) => <OwnFlight key={flight.tag} flight={flight} design={flight.design} />)}
+      {rig.flights.map((flight) => <InPlace key={flight.tag} rig={rig} at={() => placeAt(flight.tip.x)}><OwnFlight flight={flight} design={flight.design} /></InPlace>)}
       {/* In one list, own and others': a reel stays the same object when it changes hands. */}
       {[...rig.flights, ...rig.peers.values()].map((view) => <Reel key={view.tag} rig={rig} view={view} />)}
       <Glasses rig={rig} />

@@ -11,7 +11,7 @@ import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
 import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetOwn, resetShared, SLIDES, SWITCHES, valueAt } from '../../src/settings'
 import { BOWL, createLand, heightAt, type Land, Outlook, radiusOf, sightEnd, spotsOf } from '../../src/land'
-import { canTake, Helpers, isPullWord, nearestLine, receive, takeOver, tidy, touch } from '../../src/together'
+import { canTake, Helpers, isPullWord, nearestLine, receive, stepAside, takeOver, tidy, touch } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
 
@@ -377,6 +377,34 @@ describe('a reel that several reach for', () => {
     expect(two.flights.some((f) => f.tag === tag)).toBe(false)
     expect([...one.flights, ...one.peers.values()].filter((f) => f.tag === tag)).toHaveLength(1)
     expect([...two.flights, ...two.peers.values()].filter((f) => f.tag === tag)).toHaveLength(1)
+  })
+
+  it('waits where all can see it, each at a place of its own', () => {
+    const { one, two } = pair(), tell = (from: typeof one, to: typeof one) => {
+      receive(to, [...from.flights.map((f) => encode(f, true, null, from.me)), from.flights.map((f) => f.tag)], from === one ? 'one' : 'two', 1, 1)
+      for (const p of to.peers.values()) p.update(1.5)
+    }
+    const at = (rig: typeof one) => rig.active.home.position
+    tell(one, two); tell(two, one)
+    // Whoever has just come steps aside; of two who came together, one does.
+    one.fresh = 0
+    const to = stepAside(two, two.active, at(two))!
+    expect(Math.hypot(to.x - at(one).x, to.z - at(one).z)).toBeGreaterThan(0.6)
+    two.fresh = 0
+    expect([stepAside(one, one.active, at(one)), stepAside(two, two.active, at(two))].filter((p) => p === null)).toHaveLength(1)
+    expect(stepAside(two, two.active, to)).toBeNull()
+    // Not mentioned every time, but still on the roll.
+    receive(two, [[one.active.tag]], 'one', 2, 2)
+    expect(tidy(two, 3)).toBe(false)
+  })
+
+  it('goes through the gate at one stroke, and a hand on its line is heard there', () => {
+    const { one, two } = pair(), f = one.active, tell = (t: number) => { receive(two, [encode(f, true, null, one.me)], 'one', t, t) }
+    tell(1); f.tip.x += 700; tell(2)
+    const peer = two.peers.get(f.tag)!
+    peer.update(1.8); expect(Math.abs(peer.tip.x)).toBeLessThan(5)
+    peer.update(2.3); expect(peer.tip.x).toBeGreaterThan(690)
+    expect(isPullWord({ tag: 1, hand: 'flat', along: 3, at: [900, 5, -20] })).toBe(true)
   })
 
   it('stays with the one who has picked it up again meanwhile', () => {

@@ -8,8 +8,9 @@ import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Peer } from '../net'
 import { placeAt } from '../places'
 import { activate, Flight, hasRoom, type Rig } from '../rig'
-import { canTake, gripOf, takeOver } from '../together'
+import { canTake, gripOf, stepAside, takeOver } from '../together'
 import { useLook } from '../graphics'
+import { InPlace } from './InPlace'
 import { ReelModel } from './ReelModel'
 import { Surface } from './Surface'
 import { StatusPanel } from './StatusPanel'
@@ -21,8 +22,6 @@ const placeOf = (peer: Peer): Transform => {
   const p = gripOf(peer, new Vector3()), r = new Euler().setFromQuaternion(peer.turn)
   return { position: { x: p.x, y: p.y, z: p.z }, rotation: { x: r.x, y: r.y, z: r.z } }
 }
-/** Reels closer together than this cannot be told apart; an unused one of ours then steps aside, by as much as it takes. */
-const CROWDED = 0.45, ASIDE = [0.75, -0.75, 1.5, -1.5]
 
 /**
  * The one thing the player picks up, be it their own or one that somebody else has left
@@ -132,7 +131,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     const { session } = flight
     if (rig.recall.count !== t.seen) {
       t.seen = rig.recall.count
-      const to = rig.recall.reel ? (flight === rig.active ? { ...rig.recall.reel } : null) : flight.home.position
+      const to = rig.recall.keep?.includes(flight) ? null : rig.recall.reel ? (flight === rig.active ? { ...rig.recall.reel } : null) : flight.home.position
       if (!flight.held && to) {
         // Too far to drag the kite along: it starts afresh from there. So it does after a crash.
         const far = Math.hypot(flight.tip.x - to.x, flight.tip.z - to.z) > 5 || session.phase === 'fallen' || session.phase === 'lost'
@@ -155,14 +154,12 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     t.since += delta
     if (flight.used || t.since < 0.5) return
     t.since = 0
-    const { x, y, z } = transform.position
-    const taken = (dx: number) => [...rig.peers.values()].some((p) => p.ready && !p.held && gripOf(p, t.at).distanceTo(t.here.set(x + dx, y, z)) < CROWDED)
-    if (!taken(0)) return
-    const dx = ASIDE.find((d) => !taken(d))
-    if (dx !== undefined) setTransform({ ...transform, position: { x: x + dx, y, z } })
+    const aside = stepAside(rig, flight, transform.position)
+    if (aside) setTransform({ ...transform, position: aside })
   })
 
   return (
+    <InPlace rig={rig} at={() => placeAt((flight ?? peer!).tip.x)}>
     <Grabbable id={`kitelab-reel-${tag}`} transform={transform} onMove={onMove} sync={false} enabled={free} {...handlers}>
       <group ref={shift}><group ref={(it) => { node.current = it; if (flight) flight.reel = it }}>
         <group ref={body}>
@@ -187,13 +184,14 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
         </Interactable>
       </group></group>
     </Grabbable>
+    </InPlace>
   )
 }
 
 /** Tag below the reel naming the one button to press, upright and facing the player however the reel lies. */
 function Label({ rig, waiting, owner }: { rig: Rig; waiting: boolean; owner: string | null }) {
   const { remoteUsers } = useUsers()
-  const name = owner === null ? '' : (remoteUsers.find((u) => u.id === owner)?.displayName ?? 'ほかの人').slice(0, 10)
+  const name = owner === null ? '' : `${(remoteUsers.find((u) => u.id === owner)?.displayName ?? 'ほかの人').slice(0, 10)} のリール`, title = owner !== null ? name : remoteUsers.length > 0 ? 'あなたのリール' : ''
   const { baseUrl } = useXRift()
   const [vr, setVr] = useState(rig.inVR), { guides } = useLook()
   const tag = useRef<Group>(null)
@@ -218,7 +216,7 @@ function Label({ rig, waiting, owner }: { rig: Rig; waiting: boolean; owner: str
         font={`${baseUrl}${FONT_PATH}`} fontSize={0.044} lineHeight={1.35} color={COLORS.ink}
         textAlign="center" anchorY="middle" position={[0, 0, 0.012]}
       >{`${CONTROL_WORDS[vr ? 'vr' : detectFlatDevice()].grab}で\n${owner !== null ? '引きつぐ' : waiting ? '持つと凧が揚がる' : 'リールを持つ'}`}</Text>}
-      {name !== '' && <Text fontSize={0.036} color={COLORS.ink} outlineColor={COLORS.paper} outlineWidth="12%" anchorY="bottom" position={[0, 0.095, 0.012]}>{`${name} のリール`}</Text>}
+      {title !== '' && <Text fontSize={0.036} color={COLORS.ink} outlineColor={COLORS.paper} outlineWidth="12%" anchorY="bottom" position={[0, 0.095, 0.012]}>{title}</Text>}
     </group>
   )
 }

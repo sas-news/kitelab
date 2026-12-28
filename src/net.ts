@@ -19,7 +19,8 @@ const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
 const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256
 const NODES = 25
 /** Far enough for either place, see places.ts. */
-const MAX_AWAY = 4000, MOST = 3999
+export const MAX_AWAY = 4000
+const MOST = 3999
 const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY]
 
 export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0): number[] {
@@ -78,6 +79,8 @@ export const sendRate = (others: number): number => Math.min(10, Math.max(3, 40 
 
 /** Drawn this far behind the newest packet, so there is always one on either side. */
 const DELAY = 0.22
+/** Nobody flies that far between two packets: they have gone through the gate, or put their things back. */
+const LEAP = 40
 const FORGET = 4
 
 /** Somebody else's kite, smoothed from packets. */
@@ -173,7 +176,8 @@ export class Peer implements FlightView {
     const at = now - this.skew - DELAY
     while (packets.length > 2 && packets[1]!.at <= at) packets.shift()
     const from = packets[0]!, to = packets[1] ?? from
-    const t = to === from ? 0 : Math.min(1.5, Math.max(0, (at - from.at) / (to.at - from.at)))
+    const leaps = Math.hypot(to.data[3]! - from.data[3]!, to.data[5]! - from.data[5]!) > LEAP
+    const t = to === from ? 0 : leaps ? Number(at >= to.at) : Math.min(1.5, Math.max(0, (at - from.at) / (to.at - from.at)))
     const mix = (i: number) => from.data[i]! + (to.data[i]! - from.data[i]!) * t
     const flags = to.data[2]!
     this.time = now
@@ -203,7 +207,7 @@ export class Peer implements FlightView {
     this.kap.fov = Math.max(1, mix(32))
     this.mode = AIM_MODES[to.data[35]!]!
     const over = Math.max(0.05, to.at - from.at)
-    this.speed.set(to.data[9]! - from.data[9]!, to.data[10]! - from.data[10]!, to.data[11]! - from.data[11]!).multiplyScalar(to === from ? 0 : 1 / over)
+    this.speed.set(to.data[9]! - from.data[9]!, to.data[10]! - from.data[10]!, to.data[11]! - from.data[11]!).multiplyScalar(to === from || leaps ? 0 : 1 / over)
     if (this.pull && !this.cut) {
       this.start.copy(this.pull.at)
       this.flying = Math.min(this.flying, Math.max(1, this.out - this.pull.along))

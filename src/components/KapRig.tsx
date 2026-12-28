@@ -1,4 +1,4 @@
-import { cameraAt, Hanger, loadOut, type KiteDesign } from '@kitelab/kpe'
+import { cameraAt, Hanger, loadOut, type KiteDesign, uprightOf } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, type Group, Quaternion, Vector3 } from 'three'
@@ -16,6 +16,7 @@ const DROP = 0.2
  * Swing of the string that reaches the camera. A Picavet's one loop of string runs freely over
  * eight pulleys, so the cross stays level while the whole of it swings; a rod takes the camera along.
  */
+const HANGS = 0.7
 const PASSED = { picavet: 0.05, rod: 1 } as const
 
 /** The camera under somebody's line: hangs, turns its servos, and says where its lens is. */
@@ -26,7 +27,7 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     const geometry = new BufferGeometry(), points = new BufferAttribute(new Float32Array(16 * 3), 3).setUsage(DynamicDrawUsage)
     geometry.setAttribute('position', points)
     return {
-      geometry, points, hanger: new Hanger(0.7), at: new Vector3(), a: new Vector3(), b: new Vector3(), c: new Vector3(), along: new Vector3(),
+      geometry, points, hanger: new Hanger(HANGS), at: new Vector3(), a: new Vector3(), b: new Vector3(), c: new Vector3(), along: new Vector3(),
       swing: new Quaternion(), level: new Quaternion(), yaw: new Quaternion(), aim: new Quaternion(), euler: new Euler(0, 0, 0, 'YXZ'), air: { x: 0, y: 0, z: 0 },
     }
   }, [])
@@ -49,7 +50,7 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     hanger.friction = mount === 'picavet' ? 3 : 0.8
     hanger.update(delta, at, air)
     const { x, y, z } = hanger.position
-    swing.setFromUnitVectors(UP, c.set(at.x - x, at.y - y, at.z - z).normalize())
+    swing.setFromUnitVectors(UP, uprightOf(c.set(at.x - x, at.y - y, at.z - z), at.y, HANGS, c) as Vector3)
     level.identity().slerp(swing, PASSED[mount])
     along.subVectors(b, a)
     // The cross keeps its bearing by the line; a rod is free to twist to and fro.

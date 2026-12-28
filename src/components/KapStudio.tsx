@@ -16,6 +16,7 @@ import { forEyesOnly, renderView } from '../platform/view'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
+import { InPlace } from './InPlace'
 import { BoardButton, BoardRow } from './SignBoard'
 import { Surface } from './Surface'
 import { Supply } from './Tool'
@@ -360,7 +361,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
       {PLACE_LIST.map(({ id: place, x }) => <Supply key={place} name={place === 'field' ? 'camera' : `camera-${place}`} rig={rig} kind="camera" home={{ ...HOME, x: HOME.x + x }} rest={REST} onTap={tap} onHold={hold}>{(id) => (
         <Transmitter rig={rig} id={id} senders={senders} texture={film.texture} on={inHand.on} name={count > 1 ? title(inHand) : ''} />
       )}</Supply>)}
-      {PLACE_LIST.map(({ id, x }) => <group key={id} position={[x, 0, 0]}><Table /></group>)}
+      {PLACE_LIST.map((place) => <InPlace key={place.id} rig={rig} at={() => place}><group position={[place.x, 0, 0]}><Table /></group></InPlace>)}
     </>
   )
 }

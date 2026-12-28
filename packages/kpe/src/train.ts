@@ -38,6 +38,8 @@ export function trimPose(air: Readonly<Vec3>, heading: number, out: Quat): Quat 
 
 /** Something hanging below the line: a point on a string, with a little drag. It swings out to `WIDEST` and no further. */
 const WIDEST = Math.PI / 3;
+/** It is this high itself, and drags on the grass. */
+const LYING = 0.12, DRAGS = 9;
 export class Hanger {
   readonly position: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly velocity: Vec3 = { x: 0, y: 0, z: 0 };
@@ -69,12 +71,31 @@ export class Hanger {
       v.z = uz + (v.z - uz) * keep + (air.z - v.z) * blow;
       p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
       const dx = p.x - was.x, dy = p.y - was.y, dz = p.z - was.z, out = Math.hypot(dx, dz);
+      if (was.y - length < LYING && p.y <= LYING) {
+        // It lies on the ground with the string slack, and is only dragged along once that is used up.
+        const drop = was.y - LYING, reach = Math.sqrt(Math.max(0, length * length - drop * drop)), pull = out > reach ? reach / out : 1, rub = Math.exp(-DRAGS * h);
+        p.x = was.x + dx * pull; p.y = LYING; p.z = was.z + dz * pull;
+        v.x = (p.x - ox) / h * rub; v.y = 0; v.z = (p.z - oz) / h * rub;
+        continue;
+      }
       const angle = Math.min(WIDEST, Math.atan2(out, -dy)), k = out > 1e-6 ? length * Math.sin(angle) / out : 0;
-      p.x = was.x + dx * k; p.y = Math.max(0.12, was.y - length * Math.cos(angle)); p.z = was.z + dz * k;
+      p.x = was.x + dx * k; p.y = Math.max(LYING, was.y - length * Math.cos(angle)); p.z = was.z + dz * k;
       v.x = (p.x - ox) / h; v.y = (p.y - oy) / h; v.z = (p.z - oz) / h;
     }
     was.x = at.x; was.y = at.y; was.z = at.z;
   }
+}
+
+/**
+ * Which way is up for what hangs there: along its string to the line. But near the ground it is
+ * dragged and knocked about, and the string pulls it now this way and now that: there it keeps
+ * upright, and follows the string by and by as the line comes `height` up. `to` is from it to the line.
+ */
+export function uprightOf(to: Readonly<Vec3>, height: number, length: number, out: Vec3): Vec3 {
+  const t = Math.min(1, Math.max(0, (height / length - 1) / 3)), says = t * t * (3 - 2 * t), far = Math.hypot(to.x, to.y, to.z) || 1;
+  const x = to.x / far * says, z = to.z / far * says, y = to.y / far * says + 1 - says, n = Math.hypot(x, y, z) || 1;
+  out.x = x / n; out.y = y / n; out.z = z / n;
+  return out;
 }
 
 /** How much of a load is off the reel yet: it is clipped on as its place on the line comes out. */

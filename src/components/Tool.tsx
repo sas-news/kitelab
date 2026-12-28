@@ -60,7 +60,7 @@ export function Supply({ name, single = false, children, ...tool }: Common & { n
   useFrame(() => {
     if (rig.recall.count === seen.current) return
     seen.current = rig.recall.count
-    if (rig.recall.reel) return
+    if (rig.recall.reel || rig.recall.keep) return
     const stays = (o: Taken) => rig.toolsHeld.has(idOf(o.n)) || here.current.includes(o.owner)
     if (!stock.out.every(stays)) change((s) => ({ ...s, out: s.out.filter(stays) }))
   })

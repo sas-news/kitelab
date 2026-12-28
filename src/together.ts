@@ -1,4 +1,4 @@
-import { beats, claimOf, isPacket, KEEP, type Packet, Peer, tagOf, tagsIn } from './net'
+import { beats, claimOf, isPacket, KEEP, MAX_AWAY, type Packet, Peer, tagOf, tagsIn } from './net'
 import { addFlight, eyeOf, type Flight, inUse, makeRoom, MOST_FLIGHTS, removeFlight, type Rig } from './rig'
 import { Euler, Vector3 } from 'three'
 
@@ -15,16 +15,17 @@ const SWAP = new Euler(), eye = new Vector3()
 export const gripOf = (peer: Peer, out: Vector3): Vector3 => out.copy(peer.tip).sub(eyeOf(peer.lean, eye).applyQuaternion(peer.turn))
 export const canTake = (peer: Peer): boolean => peer.ready && !peer.held && !peer.carrying && !peer.cut
 
-/** Goes along with the flights, last in the list: all of the sender's kites in their own order, also those not told of. */
+/** Goes along with the flights, last in the list: all of the sender's kites in their own order, also those not told of this time. */
 export const roll = (rig: Rig): number[] => rig.flights.map((f) => f.tag)
 
 /** What a player has out. Returns whether anything has come, gone or changed hands. */
 export function receive(rig: Rig, list: readonly unknown[], sender: string, stamp: number, now: number): boolean {
-  const { peers } = rig, named = tagsIn(list)
+  const { peers } = rig, named = tagsIn(list), all = list[list.length - 1]
   let changed = false
+  // Those merely waiting are told of less often, but they are on the roll.
+  if (Array.isArray(all) && all.length <= MOST_FLIGHTS) for (const tag of all) named.add(tag)
   for (const peer of peers.values()) if (peer.owner === sender && !named.has(peer.tag)) peer.missing ??= now
   for (const packet of list.slice(0, MOST_FLIGHTS + 1).filter(isPacket)) changed = hear(rig, packet, sender, stamp, now) || changed
-  const all = list[list.length - 1]
   if (Array.isArray(all) && all.length <= MOST_FLIGHTS) for (const peer of peers.values()) {
     const at = peer.owner === sender ? all.indexOf(peer.tag) : -1
     if (at >= 0) { peer.nth = at + 1; peer.of = all.length }
@@ -50,6 +51,26 @@ function hear(rig: Rig, packet: Packet, sender: string, stamp: number, now: numb
   if (!peer) { peer = new Peer(rig.wind, tag, sender, rig); peers.set(tag, peer) }
   peer.push(packet, stamp, now)
   return peer.design !== design
+}
+
+/** Still waiting for whoever comes first, as far as can be told from here. */
+const waits = (peer: Peer): boolean => peer.phase === 'ready' && peer.claim.gen === 0
+/** Reels closer together than this cannot be told apart. */
+const CROWDED = 0.6
+/** Beside and behind the first, all to be seen between the boards by whoever arrives. */
+const SPOTS = [[0, 0], [-0.75, -1.9], [0.75, -2.1], [0, -3.6], [-1.6, -4], [1.6, -4.2], [-0.8, -5.6], [0.8, -5.8], [0, -7.4]] as const
+
+/**
+ * Everybody's reel waits at the same place, and all can see them all: so one steps aside for
+ * those that were there before. `at` is where ours is now; null while it may stay.
+ */
+export function stepAside(rig: Rig, flight: Flight, at: { x: number; y: number; z: number }): { x: number; y: number; z: number } | null {
+  const reels = [...rig.peers.values()].filter((p) => p.ready && !p.held).map((p) => ({ at: gripOf(p, new Vector3()), first: rig.fresh > 0 || !waits(p) || p.tag < flight.tag }))
+  for (const f of rig.flights) if (f !== flight && f.used && !f.held) reels.push({ at: f.tip, first: true })
+  const near = (x: number, z: number, all: boolean) => reels.some((r) => (all || r.first) && Math.hypot(r.at.x - x, r.at.z - z) < CROWDED)
+  if (!near(at.x, at.z, false)) return null
+  const { x, y, z } = flight.home.position, spot = SPOTS.find(([dx, dz]) => !near(x + dx, z + dz, true))
+  return spot ? { x: x + spot[0], y, z: z + spot[1] } : null
 }
 
 /** Forget what has not been heard of. A flight that changes hands is unmentioned for a moment. */
@@ -91,7 +112,7 @@ export function isPullWord(v: unknown): v is PullWord {
   const o = v as PullWord | null
   return typeof o === 'object' && o !== null && Number.isInteger(o.tag) && ['left', 'right', 'flat'].includes(o.hand)
     && Number.isFinite(o.along) && o.along > 0 && o.along < 600
-    && (o.at === null || (Array.isArray(o.at) && o.at.length === 3 && o.at.every((n) => Number.isFinite(n) && Math.abs(n) < 600)))
+    && (o.at === null || (Array.isArray(o.at) && o.at.length === 3 && o.at.every((n) => Number.isFinite(n) && Math.abs(n) < MAX_AWAY)))
 }
 
 /** Words come some ten times a second, and may stop without a farewell. */

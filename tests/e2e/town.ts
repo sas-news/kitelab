@@ -11,8 +11,8 @@ const standing = 'r.eye.y > 0.9 && r.eye.y < 2.4'
 
 check('one starts in the field, on the ground', await until(`r.place.id === 'field' && ${standing}`), await state())
 await push(page, 'kitelab-portal-town')
-check('the gate leads into the town, onto its ground', await until(`r.place.id === 'town' && r.eye.x > 2500 && ${standing}`), await state())
-check('a reel and a kite are set out there', await until('Math.abs(r.tip.x - 2600) < 5 && Math.abs(r.render.position.x - 2600) < 30 && s.phase === "ready"'), await state())
+check('the gate leads into the town, onto its ground', await until(`r.place.id === 'town' && r.eye.x > 600 && ${standing}`), await state())
+check('a reel and a kite are set out there', await until('Math.abs(r.tip.x - 700) < 5 && Math.abs(r.render.position.x - 700) < 30 && s.phase === "ready"'), await state())
 check('with line enough', await get('s.sim.line.maxLength >= 220'))
 await page.screenshot({ path: `${out}/town-1-square.png` }).catch(() => undefined)
 
@@ -28,5 +28,6 @@ await page.screenshot({ path: `${out}/town-2-flight.png` }).catch(() => undefine
 await push(page, 'kitelab-portal-field')
 check('the other gate leads back', await until(`r.place.id === 'field' && Math.abs(r.eye.x) < 50 && ${standing}`), await state())
 check('where a kite is waiting again', await until('Math.abs(r.tip.x) < 5 && Math.abs(r.render.position.x) < 60'), await state())
+check('and the one that is up stays up in the town', await get('r.flights.length === 2 && r.flights.some((f) => f !== r.active && f.tip.x > 600 && f.render.position.y > 5)'), await get('r.flights.map((f) => [f.tip.x, f.render.position.y, f.session.phase].join())'))
 check('no errors', errors.length === 0, errors.slice(0, 5))
 await browser.close()

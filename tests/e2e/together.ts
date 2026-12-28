@@ -6,7 +6,11 @@ const context = await browser.newContext({ viewport: { width: 480, height: 270 }
 const [one, two] = await Promise.all([open(context, '?peer'), open(context, '?peer')])
 const get = <T>(p: typeof one, code: string) => p.page.evaluate(`(() => { const r = window.kitelab, s = r.session; return ${code} })()`) as Promise<T>
 /** What is drawn of the others: every group carrying a kite that is not our own. */
-check('nobody else is drawn while all wait', await get<number>(two, 'r.others') === 0)
+for (const p of [one, two]) await p.page.waitForFunction('window.kitelab.others === 1', undefined, { timeout: 30_000 }).catch(() => undefined)
+const apart = '(() => { const q = [...r.peers.values()][0]; return q ? Math.hypot(q.tip.x - r.tip.x, q.tip.z - r.tip.z) : 0 })()'
+for (let i = 0; i < 40 && (await get<number>(one, apart) < 0.6 || await get<number>(two, apart) < 0.6); i += 1) await one.page.waitForTimeout(250)
+check('the reels wait side by side, for both to see', await get<number>(one, apart) > 0.6 && await get<number>(two, apart) > 0.6, [await get(one, apart), await get(two, apart)])
+await two.page.screenshot({ path: `${out}/together-wait.png` }).catch(() => undefined)
 
 for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(250) }
 await two.page.waitForFunction('window.kitelab.sky === "calm"', undefined, { timeout: 10_000 }).catch(() => undefined)
@@ -113,12 +117,14 @@ const owns = (p: Player) => get<boolean>(p, `r.flights.some((f) => f.tag === ${t
 const sees = (p: Player) => get<boolean>(p, `r.peers.has(${tag})`)
 // Its height is noted by the owner up to the last frame before the other has it: a kite climbs meanwhile.
 await get(one, `(() => { const f = r.flights.find((f) => f.tag === ${tag}); const note = () => { if (r.flights.includes(f)) { window.last = f.session.height; requestAnimationFrame(note) } }; note() })()`)
+// And by the other in the first frame that they have it.
+await get(two, `(() => { const note = () => { const f = r.flights.find((f) => f.tag === ${tag}); if (f) window.first = f.session.height; else requestAnimationFrame(note) }; note() })()`)
 await takeIt(two)
 const high = await one.page.evaluate('window.last') as number
 await one.page.waitForFunction(`window.kitelab.peers.has(${tag})`, undefined, { timeout: 5000 }).catch(() => undefined)
 check('it can be taken in the hand', await owns(two) && !await sees(two) && !await owns(one) && await sees(one), [await owns(two), await sees(two), await owns(one), await sees(one)])
 check('and there is one of it, for both', await reels(one, tag) === 1 && await reels(two, tag) === 1, [await reels(one, tag), await reels(two, tag)])
-const now = await get<number>(two, `r.flights.find((f) => f.tag === ${tag}).session.height`)
+const now = await two.page.evaluate('window.first ?? 0') as number
 check('and flies on from where it was', Math.abs(now - high) < 8 && now > 3, [high, now])
 // Let go, and taken back at once.
 await two.page.keyboard.press('g')

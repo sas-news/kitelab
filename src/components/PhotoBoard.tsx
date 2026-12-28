@@ -187,6 +187,8 @@ export function PhotoBoard({ rig }: { rig: Rig }) {
         const n = shots - 1 - i, roll = rig.film?.rolls[((n % PRINTS) + PRINTS) % PRINTS]
         return (
           <Interactable key={i} id={`kitelab-post-${i}`} onInteract={post} interactionText="この写真を掲示板に張る" enabled={n >= 0 && !guest && state !== 'busy'}>
+            {/* XRift marks what can be pressed once, when it first appears: the picture comes later, so there is always this to press. */}
+            <mesh position={[0.02 + i * 0.66, 0.9, 0.02]}><planeGeometry args={[0.63, 0.38]} /><meshBasicMaterial visible={false} /></mesh>
             {roll ? <Screen texture={roll.texture} on={n >= 0} at={[0.02 + i * 0.66, 0.9]} width={0.6} /> : <Picture texture={null} at={[0.02 + i * 0.66, 0.9]} width={0.6} />}
           </Interactable>
         )

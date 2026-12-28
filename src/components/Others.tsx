@@ -4,15 +4,19 @@ import { memo, useRef } from 'react'
 import type { Group } from 'three'
 import { encode, type Peer, sendRate } from '../net'
 import type { Rig } from '../rig'
+import { placeAt } from '../places'
 import { reportOf } from '../tangles'
 import { Helpers, isPullWord, type PullWord, receive, roll, tidy } from '../together'
 import { Kite } from './Kite'
 import { KapRig } from './KapRig'
+import { InPlace } from './InPlace'
 import { KiteLine } from './KiteLine'
 
 const seconds = () => performance.now() / 1000
 /** Times a second a hand on somebody else's line is reported. */
 const PULL_RATE = 12
+/** Seconds between words about reels that only wait. */
+const IDLE = 1
 
 /**
  * The other players' kites. Everybody simulates their own and tells the rest where
@@ -22,7 +26,7 @@ const PULL_RATE = 12
  */
 export function Others({ rig }: { rig: Rig }) {
   const { peers } = rig
-  const state = useRef({ since: 0, sending: false, checked: 0, pulled: 0, tags: '', hands: new Map<string, number>(), helpers: new Helpers() })
+  const state = useRef({ since: 0, idle: 0, checked: 0, pulled: 0, tags: '', hands: new Map<string, number>(), helpers: new Helpers() })
 
   // Always everything the sender has out: what is missing has been put away.
   const emit = useInstanceEvent<number[][]>('kitelab-flights', ({ payload, senderId, timestamp }) => {
@@ -42,14 +46,18 @@ export function Others({ rig }: { rig: Rig }) {
     rig.others = peers.size
     s.since += delta
     s.helpers.update(delta, now)
-    // A reel still at its place is nobody else's business: they have their own there.
-    const out = rig.flights.filter((f) => f.used), tags = out.map((f) => `${f.tag}/${f.gen}`).join()
+    s.idle += delta
+    rig.fresh = Math.max(0, rig.fresh - Math.min(delta, 0.1))
+    // A reel that waits is seen by all as well, or it would come out of nowhere when it is taken; it is told of now and then.
+    // Whoever has only just come first finds a free place for theirs.
+    const early = rig.fresh > 0 && s.tags === '' && !rig.flights.some((f) => f.used), out = rig.flights.filter((f) => f.used)
     // One that has just changed hands is not kept waiting.
-    if (s.since >= 1 / sendRate(peers.size) || tags !== s.tags) {
+    const tags = early ? '' : rig.flights.map((f) => `${f.tag}/${f.gen}/${f.used}`).join(), all = !early && (s.idle >= IDLE || tags !== s.tags)
+    if (all || (out.length > 0 && s.since >= 1 / sendRate(peers.size))) {
       s.since = 0
+      if (all) s.idle = 0
       s.tags = tags
-      if (out.length > 0 || s.sending) emit([...out.map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me)), roll(rig)])
-      s.sending = out.length > 0
+      emit([...(all ? rig.flights : out).map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me)), roll(rig)])
     }
 
     for (const peer of peers.values()) peer.pull = null
@@ -68,7 +76,7 @@ export function Others({ rig }: { rig: Rig }) {
     if (now - s.checked > 0.25) { s.checked = now; if (tidy(rig, now)) rig.refresh() }
   })
 
-  return [...peers.values()].map((peer) => <Other key={`${peer.tag}${peer.owner}`} peer={peer} design={peer.design} />)
+  return [...peers.values()].map((peer) => <InPlace key={`${peer.tag}${peer.owner}`} rig={rig} at={() => placeAt(peer.tip.x)}><Other peer={peer} design={peer.design} /></InPlace>)
 }
 
 const Other = memo(function Other({ peer, design }: { peer: Peer; design: Peer['design'] }) {

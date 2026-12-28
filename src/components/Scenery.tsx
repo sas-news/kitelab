@@ -15,6 +15,7 @@ import { PLACE_LIST, PLACES } from '../places'
 import { town } from '../town/build'
 import { MIDDLE } from '../town/plan'
 import { barriers } from '../town/shapes'
+import { InPlace } from './InPlace'
 import { Landscape } from './Landscape'
 import { RealScenery } from './RealScenery'
 import { Surface } from './Surface'
@@ -135,7 +136,7 @@ export function Scenery({ rig }: { rig: Rig }) {
       <TownGround />
       {/* The plain field stays until the other is ready; but to begin with, making both would take a phone twice as long. */}
       {real ? <Suspense fallback={shown.current ? <SimpleScenery rig={rig} /> : <><hemisphereLight args={[...light.dome]} /><Bare sky={light.haze} /></>}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
-      {PLACE_LIST.map(({ id, x }) => <Windsock key={id} rig={rig} x={x} />)}
+      {PLACE_LIST.map((place) => <InPlace key={place.id} rig={rig} at={() => place}><Windsock rig={rig} x={place.x} /></InPlace>)}
       <WindStreaks rig={rig} />
       <DustDevil rig={rig} />
     </>

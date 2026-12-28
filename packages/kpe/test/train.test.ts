@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildKite, cameraAt, FlightSession, GustyWind, Hanger, loadForce, rotate, trimPose, usualDesign, type KiteDesign } from '../src/index.js';
+import { buildKite, cameraAt, FlightSession, GustyWind, Hanger, loadForce, rotate, trimPose, uprightOf, usualDesign, type KiteDesign } from '../src/index.js';
 
 const fly = (change: Partial<KiteDesign>, seconds = 35) => {
   const design = { ...usualDesign('diamond'), ...change };
@@ -103,5 +103,22 @@ describe('things tied into the line', () => {
       return most;
     };
     expect(swing(0.9)).toBeLessThan(swing(0.12) * 0.5);
+  });
+
+  it('keeps calm on the ground, however the line is dragged about, and follows its string in the air', () => {
+    const h = new Hanger(0.7, 0.8), still = { x: 0, y: 0, z: 0 }, up = { x: 0, y: 1, z: 0 }, was = { ...up };
+    let most = 0;
+    for (let i = 0; i < 900; i += 1) {
+      const t = i / 60, at = { x: 1.5 * Math.sin(2 * t), y: 0.15 + 0.13 * Math.sin(5 * t), z: Math.sin(3 * t) };
+      h.update(1 / 60, at, still);
+      uprightOf({ x: at.x - h.position.x, y: at.y - h.position.y, z: at.z - h.position.z }, at.y, 0.7, up);
+      most = Math.max(most, Math.hypot(up.x - was.x, up.y - was.y, up.z - was.z));
+      Object.assign(was, up);
+      expect(h.position.y).toBeGreaterThan(0);
+      expect(Math.hypot(at.x - h.position.x, at.z - h.position.z)).toBeLessThan(0.75);
+    }
+    expect(most).toBeLessThan(0.02);
+    uprightOf({ x: 0.35, y: 0.6, z: 0 }, 30, 0.7, up);
+    expect(up.x / up.y).toBeCloseTo(0.35 / 0.6);
   });
 });

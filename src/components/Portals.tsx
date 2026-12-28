@@ -10,6 +10,7 @@ import { useLook } from '../graphics'
 import { PLACE_LIST, type Place, PLACES } from '../places'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
+import { InPlace } from './InPlace'
 import { Surface } from './Surface'
 
 /** At the same spot in either place, so that one knows where to find the way back: ahead and to the left, over the board. */
@@ -49,7 +50,7 @@ const NOTES = { field: '', town: '高さ50mの壁をこえて、外の海をと�
 
 /** A gate in each place that leads to the other. Walk in, or press it; only whoever does so goes. */
 export function Portals({ rig }: { rig: Rig }) {
-  return PLACE_LIST.map((from) => <Portal key={from.id} rig={rig} from={from} to={from.id === 'field' ? PLACES.town : PLACES.field} />)
+  return PLACE_LIST.map((from) => <InPlace key={from.id} rig={rig} at={() => from}><Portal rig={rig} from={from} to={from.id === 'field' ? PLACES.town : PLACES.field} /></InPlace>)
 }
 
 function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {

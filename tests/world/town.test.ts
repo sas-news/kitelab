@@ -6,7 +6,7 @@ import { arrive, createRig } from '../../src/rig'
 import { behind, groundAt, growth, longWallAt, safeAt } from '../../src/town/country'
 import { barriers, pennant } from '../../src/town/shapes'
 import { town } from '../../src/town/build'
-import { createPlan, inside, lamplight, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
+import { createPlan, inside, lamplight, RADIUS, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
 
 describe('the walled town', () => {
   const plan = createPlan(), heights = roofHeights(plan), out = { depth: 0, nx: 0, ny: 0, nz: 0 }
@@ -77,6 +77,34 @@ describe('going from one place to the other', () => {
     })
     arrive(rig, PLACES.field)
     rig.flights.forEach((f, i) => expect(f.home.position.x).toBeCloseTo(before[i]!))
+  })
+  it('keeps within what XRift passes on to the others, and clear of the field', () => {
+    expect(PLACES.town.x + RADIUS).toBeLessThan(1000)
+    expect(PLACES.town.x - 280).toBeGreaterThan(300)
+  })
+  it('leaves alone what is up or left standing, and has a reel waiting all the same', () => {
+    const rig = createRig('normal', 5.5), up = rig.active, tag = up.tag
+    up.used = true; up.session.take(); up.session.launch()
+    for (let i = 0; i < 600 && up.session.phase !== 'flying'; i += 1) up.session.update(1 / 60)
+    up.session.putDown()
+    expect(up.session.phase).toBe('flying')
+    arrive(rig, PLACES.town)
+    expect(rig.recall.keep).toEqual([up])
+    expect(rig.flights.map((f) => f.tag)).toContain(tag)
+    expect(rig.flights).toHaveLength(2)
+    expect(rig.active).not.toBe(up)
+    expect(rig.active.tip.x).toBeCloseTo(PLACES.town.x)
+    // Back again: the one that waited comes along, and no third is put out.
+    arrive(rig, PLACES.field)
+    expect(rig.flights).toHaveLength(2)
+    expect(rig.active.home.position.x).toBeLessThan(10)
+  })
+  it('leaves a reel in the hand there', () => {
+    const rig = createRig('normal', 5.5), mine = rig.active
+    mine.used = true; mine.held = true
+    arrive(rig, PLACES.town)
+    expect(rig.active).toBe(mine)
+    expect(rig.flights).toHaveLength(1)
   })
 })
 

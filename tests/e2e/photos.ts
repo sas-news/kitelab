@@ -24,6 +24,8 @@ await until(() => page.evaluate('window.kitelab.shots > 0') as Promise<boolean>)
 for (const on of [page, second.page]) await turnRound(on)
 check('an empty board says so', await until(async () => (await words(page)).includes('まだ写真がありません') && (await words(second.page)).includes('まだ写真がありません')))
 check('a guest is told to log in', (await words(second.page)).includes('ログインすると'))
+// XRift aims by a layer that it gives once, to what is there when the thing to press first appears.
+check('and the player sees something to press', await page.evaluate(`(() => { let t = window.kitelab.root; while (t.parent) t = t.parent; let ok = false; t.traverse((o) => { if (o.userData.id === 'kitelab-post-0' && o.userData.enabled) o.traverse((m) => { if (m.isMesh && m.layers.isEnabled(11)) ok = true }) }); return ok })()`) as boolean)
 await push(page, 'kitelab-post-0')
 await page.getByRole('button', { name: '張る', exact: true }).click({ timeout: 20_000 })
 check('the picture hangs on the board', await until(() => has(page, 'kitelab-photo-0')), await words(page))

@@ -13,12 +13,14 @@ export interface Place {
 }
 
 /**
- * Side by side in one space, so far apart that neither is within sight of the other: whoever is
- * in the one goes on flying while others are in the other, and the same wind blows over both.
+ * Side by side in one space: whoever is in the one goes on flying while others are in the other,
+ * and the same wind blows over both. Clear of each other, but no further: XRift does not pass on
+ * where a player is when that is too far from the middle, and to the others they stay standing at
+ * the gate (seen with 2600 m). So nobody may get beyond 1000 m; see `InPlace` for what is drawn.
  */
 export const PLACES: Readonly<Record<PlaceId, Place>> = {
   field: { id: 'field', x: 0, line: 0 },
-  town: { id: 'town', x: 2600, line: 220 },
+  town: { id: 'town', x: 700, line: 220 },
 }
 export const PLACE_LIST: readonly Place[] = [PLACES.field, PLACES.town]
 export const placeAt = (x: number): Place => (x > PLACES.town.x / 2 ? PLACES.town : PLACES.field)

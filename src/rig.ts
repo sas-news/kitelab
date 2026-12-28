@@ -82,7 +82,7 @@ export class Flight implements FlightView {
   readonly tag: number
   /** How often it has changed hands, so that all agree on who has it last. */
   gen: number
-  /** Taken up since it was last at its place: from then on the others see it too. */
+  /** Taken up since it was last at its place. Until then it waits there, and makes room for others. */
   used = false
   /** Of the reel, in root space. */
   readonly turn = new Quaternion()
@@ -109,7 +109,7 @@ export class Flight implements FlightView {
   /** Where its reel turns up first. */
   readonly place: ReelPlace
 
-  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null; readonly place: Place }, readonly slot: number, public design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }) {
+  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null; readonly place: Place }, public slot: number, public design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }) {
     this.tag = from?.tag ?? Math.floor(Math.random() * 1e6)
     this.gen = from?.gen ?? 0
     const { x, y, z } = HOMES[slot]!
@@ -193,8 +193,10 @@ export interface Rig extends OfFlight {
   readonly tangles: Map<string, Tangle>
   /** Whether the player's lines catch in others at all. */
   tangling: boolean
-  /** Asks for things to be put back: all of them to where they were, or just the active reel to a place. */
-  recall: { count: number; reel: Vector3 | null }
+  /** Asks for things to be put back: all of them to where they were, or just the active reel to a place. After a walk through the gate only the reels not in `keep`. */
+  recall: { count: number; reel: Vector3 | null; keep: readonly Flight[] | null }
+  /** Seconds for which the player has only just come, and does not yet know who else has a reel waiting. */
+  fresh: number
   /** Far from the boards, and the way back has never been used. */
   lost: boolean
   /** The others are pointed out for this many seconds more. */
@@ -209,7 +211,7 @@ export interface Rig extends OfFlight {
   readonly me: number
   /** The other players' flights, by tag. */
   readonly peers: Map<number, Peer>
-  /** Other players' kites up right now. */
+  /** Other players' kites, up or waiting. */
   others: number
   /** Tells the other players about a change of sky. */
   publish: ((sky: SharedSky) => void) | null
@@ -237,7 +239,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, pointing: 0, pointAlways: false, shots: 0, film: null, me: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, film: null, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
   }
@@ -402,17 +404,39 @@ export function lightUp(rig: Rig): void {
 
 /** Put the reel and the tools back where they were, or bring the reel to `to`. */
 export function recall(rig: Rig, to: Vector3 | null = null): void {
-  rig.recall = { count: rig.recall.count + 1, reel: to }
+  rig.recall = { count: rig.recall.count + 1, reel: to, keep: null }
 }
 
-/** The player is somewhere else: what they have is set out for them there, but for what they have in their hands. */
+/** Time enough to hear of every reel that waits. */
+export const ARRIVING = 2.5
+/** Out and about, so that others may be looking at it or have a hand on it. */
+const isOut = (rig: Rig, f: Flight) => inUse(rig, f) || (f.used && f.session.phase !== 'fallen' && f.session.phase !== 'lost' && f.session.phase !== 'returning')
+
+/**
+ * The player is somewhere else. What they have up or have left standing stays as it is, for
+ * whoever is there and for when they come back; the rest comes along, and there is always
+ * a reel waiting, unless they have brought one in their hands.
+ */
 export function arrive(rig: Rig, place: Place): void {
   rig.place = place
+  rig.fresh = ARRIVING
+  const keep = rig.flights.filter((f) => isOut(rig, f)), waiting = rig.flights.find((f) => !keep.includes(f))
+  // The place right before the player is for the one that waits.
+  const first = rig.flights.find((f) => f.slot === 0)
+  if (first && first !== waiting && keep.includes(first) && !inUse(rig, first)) {
+    const spare = waiting?.slot ?? HOMES.findIndex((_, i) => !rig.flights.some((f) => f.slot === i))
+    if (spare > 0) { first.slot = spare; if (waiting) waiting.slot = 0 }
+  }
   for (const f of rig.flights) {
-    f.home.position.x = HOMES[f.slot]!.x + place.x
+    Object.assign(f.home.position, { ...HOMES[f.slot]!, x: HOMES[f.slot]!.x + place.x })
     f.session.sim.line.maxLength = Math.max(f.session.sim.line.maxLength, place.line)
   }
   recall(rig)
+  rig.recall.keep = keep
+  if (!inUse(rig, rig.active)) {
+    if (waiting) activate(rig, waiting)
+    else addFlight(rig, rig.chosen.design)
+  }
   rig.refresh()
 }
 
