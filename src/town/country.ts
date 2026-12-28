@@ -1,7 +1,7 @@
 /**
  * The country round the walled town, reckoned out from its middle. Nobody lives outside the wall:
  * a wild plain with woods falls gently to an empty sea in the north. Farms, mills and villages lie
- * only behind the long wall, where the land rises to the mountains.
+ * only within the long wall, a ring so wide that there are mountains in it.
  * scripts/country.ts paints it, the world builds it, and both ask here how high it is.
  */
 import { random, REACH } from '../land'
@@ -24,11 +24,16 @@ const ISLES = [[-900, -6900, 700, 120], [1500, -8300, 1100, 190], [-3900, -8800,
 /** An old track from the gate that loses itself in the grass, and the river from the canal: x for a given z, north of the wall. */
 export const roadAt = (z: number) => 230 * Math.sin((z + 300) / 780) * smooth(-300, -1100, z) + 60 * noise(z / 400, 3) * smooth(-300, -900, z)
 export const riverAt = (z: number) => -158 - 210 * smooth(-205, -520, z) - 850 * smooth(-400, -2600, z) + 260 * Math.sin(z / 520) * smooth(-300, -1200, z) + 90 * noise(z / 260, 9)
-/** The long wall that the town juts out from: where it leaves the town, and its near face for a given x. */
-export const LONG_FROM = Math.sqrt(RADIUS ** 2 - BACK ** 2) + THICK * 0.4
-export const longWallAt = (x: number) => BACK + Math.max(0, Math.abs(x) - LONG_FROM) ** 2 / 15000
+/** The long wall that the town juts out from is one great ring round all the land where people live: where it leaves the town, and its radius. */
+export const LONG_FROM = Math.sqrt(RADIUS ** 2 - BACK ** 2) + THICK * 0.4, LONG = 7500
+/** A spot on its outer face, `a` radians round from where it leaves the town, on the east side (1) or the west (-1). */
+export const longWallAt = (a: number, side: number) => ({ x: side * (LONG_FROM + LONG * Math.sin(a)), z: BACK + LONG * (1 - Math.cos(a)) })
+/** How far inside that face, in metres; negative outside. */
+export const behind = (x: number, z: number): number => LONG - Math.hypot(Math.max(0, Math.abs(x) - LONG_FROM), z - BACK - LONG)
 /** Whether people can live there: behind the wall. */
-export const safeAt = (x: number, z: number): boolean => z > longWallAt(x) + THICK
+export const safeAt = (x: number, z: number): boolean => behind(x, z) > THICK
+/** A round tower stands where it meets the wall of the town. */
+export const TOWER = { x: 193, z: BACK + 5, r: 19 } as const
 export const VILLAGES = [{ x: 900, z: 1900, r: 260 }, { x: -1500, z: 2300, r: 240 }] as const
 /** Trees taller than any house, all in one place. */
 export const GIANTS = { x: 820, z: -760, r: 230 } as const
@@ -39,7 +44,7 @@ export function groundAt(x: number, z: number): number {
   const r = Math.hypot(x, z), shore = z + coast(x), open = smooth(330, 1300, r), rear = smooth(400, 2600, z)
   // Low swells on the plain, hills behind, and mountains a day's walk away.
   let y = open * (13 * fbm(x / 900, z / 900, 4) + 9 * fbm(x / 330 + 7, z / 330, 3) + 4)
-  y += rear * (60 * (0.5 + fbm(x / 2300 + 3, z / 2300, 4))) + smooth(4200, 12500, z) * (1500 * clamp(0.42 + fbm(x / 4600, z / 4600, 6) * 1.25) + 260)
+  y += rear * (60 * (0.5 + fbm(x / 2300 + 3, z / 2300, 4))) + smooth(3800, 9500, z) * smooth(500, 3000, Math.abs(behind(x, z))) * (1500 * clamp(0.42 + fbm(x / 4600, z / 4600, 6) * 1.25) + 260)
   y += KNOLL.h * Math.exp(-(((x - KNOLL.x) ** 2 + (z - KNOLL.z) ** 2) / KNOLL.r ** 2))
   if (z < 0) {
     y -= 20 * smooth(2600, 300, shore)
@@ -69,7 +74,7 @@ export function growth(): { trees: Stand[]; giants: Stand[]; houses: Stand[] } {
   const trees: Stand[] = [], giants: Stand[] = [], houses: Stand[] = [], next = random(104)
   for (let i = 0; trees.length < 3400 && i < 60000; i += 1) {
     const a = next() * Math.PI * 2, r = 420 + 2500 * next() ** 1.7, x = Math.sin(a) * r, z = -Math.cos(a) * r, size = 7 + 7 * next(), k = next(), wood = woodAt(x, z)
-    if (k > (wood > 0.5 ? 0.8 : 0.03) || wet(x, z) || Math.abs(z - longWallAt(x) - THICK / 2) < 22 || (z > -1100 && Math.abs(x - roadAt(z)) < 9) || villageAt(x, z) > 0.35 || Math.hypot(x - GIANTS.x, z - GIANTS.z) < GIANTS.r) continue
+    if (k > (wood > 0.5 ? 0.8 : 0.03) || wet(x, z) || Math.abs(behind(x, z) - THICK / 2) < 22 || (z > -1100 && Math.abs(x - roadAt(z)) < 9) || villageAt(x, z) > 0.35 || Math.hypot(x - GIANTS.x, z - GIANTS.z) < GIANTS.r) continue
     trees.push({ x, y: groundAt(x, z), z, size, kind: next() < 0.35 ? 1 : 0 })
   }
   for (let i = 0; i < 2000 && giants.length < 95; i += 1) {

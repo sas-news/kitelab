@@ -485,6 +485,22 @@ describe('the land beyond the hollow', () => {
     expect(middle!).toBeLessThan(low! * 0.8)
     expect(high!).toBeLessThan(middle! * 0.8)
   })
+  it('has no needles where people stand, nor holes', () => {
+    const edges = new Map<string, number>(), key = (g: { getX: (i: number) => number; getZ: (i: number) => number }, i: number) => `${Math.round(g.getX(i) * 100) + 0},${Math.round(g.getZ(i) * 100) + 0}`
+    for (const { geometry, bowl } of createLand(land)) {
+      if (!bowl) continue
+      const p = geometry.getAttribute('position'), index = geometry.index!
+      for (let i = 0; i < index.count; i += 3) {
+        const c = [0, 1, 2].map((k) => index.getX(i + k)), at = c.map((k) => new Vector3(p.getX(k), 0, p.getZ(k))), side = [0, 1, 2].map((k) => at[k]!.distanceTo(at[(k + 1) % 3]!))
+        const up = at[1]!.clone().sub(at[0]!).cross(at[2]!.clone().sub(at[0]!)).y, high = up / Math.max(...side)
+        expect(up).toBeGreaterThan(0)
+        if (Math.max(...at.map((v) => v.length())) < 100) expect(Math.max(...side) / high).toBeLessThan(18)
+        for (let k = 0; k < 3; k += 1) { const e = [key(p, c[k]!), key(p, c[(k + 1) % 3]!)].sort().join(' '); edges.set(e, (edges.get(e) ?? 0) + 1) }
+      }
+    }
+    // Every edge has a triangle on either side, but for the outermost ring.
+    expect([...edges.values()].filter((n) => n !== 2).length).toBe(512)
+  })
   it('stays light', () => {
     const triangles = createLand(land).reduce((n, { geometry }) => n + geometry.index!.count / 3, 0)
     expect(triangles).toBeLessThan(180_000)

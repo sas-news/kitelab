@@ -7,12 +7,13 @@ import { HOURS, PLAIN, sunOf, useLook } from '../graphics'
 import { createLand, createNoise, type Land, Outlook, REACH, readLand, spotsOf } from '../land'
 import { createLandmarks } from '../landmarks'
 import { detectFlatDevice } from '../platform/device'
+import { LONG, LONG_FROM } from '../town/country'
 import { BACK, RADIUS, THICK, WALL } from '../town/plan'
 import { lensOnly } from '../platform/view'
 import { AIR, createUniforms, f, PLACE, type Uniforms } from '../shading'
 import { PLACES, placeAt } from '../places'
 import type { Rig } from '../rig'
-import { createStars, MOON, Sky } from '../sky'
+import { createStars, LAST, MOON, Sky } from '../sky'
 import { createTown } from '../town/build'
 
 /** From this height on, a lens may see over the rim. */
@@ -42,9 +43,12 @@ function landMaterial(uniforms: Uniforms, real: boolean, far: boolean, walled = 
         #ifdef WALLED
           // The shade of the wall: how high the light passes over it on its way here.
           vec2 s = normalize(uSun.xz); float rise = uSun.y / length(uSun.xz), b = dot(vAt.xz, s), k = b * b - dot(vAt.xz, vAt.xz) + ${f((RADIUS + THICK) ** 2)}, t = -b - sqrt(max(k, 0.0));
-          if (k > 0.0 && t > 0.0) sun *= smoothstep(${f(WALL - 3)}, ${f(WALL + 3)}, vAt.y + t * rise);
-          t = (${f(BACK)} - vAt.z) / s.y;
-          if (t > 0.0) sun *= smoothstep(${f(WALL - 3)}, ${f(WALL + 3)}, vAt.y + t * rise);
+          // South of the straight side there is no round wall, though the circle would go on.
+          if (k > 0.0 && t > 0.0 && vAt.z + t * s.y < ${f(BACK + THICK)}) sun *= smoothstep(${f(WALL - 3)}, ${f(WALL + 3)}, vAt.y + t * rise);
+          // And of the long one, a circle of its own whose foot follows the ground.
+          vec2 q = vec2(sign(vAt.x) * max(0.0, abs(vAt.x) - ${f(LONG_FROM)}), vAt.z - ${f(BACK + LONG)}); b = dot(q, s); k = (${f(LONG)} - length(q)) * (${f(LONG)} + length(q));
+          float turn = b * b + k; t = k > 0.0 ? sqrt(max(turn, 0.0)) - b : -b - sqrt(max(turn, 0.0));
+          if (turn > 0.0 && t > 0.0) sun *= smoothstep(${f(WALL - 3)}, ${f(WALL + 3)}, t * rise);
         #endif
         // Grain where the picture has none left.
         vec4 g1 = texture2D(uNoise, vAt.xz / 210.0), g2 = texture2D(uNoise, vAt.zx / 37.0), g3 = texture2D(uNoise, vAt.xz / 9.0);
@@ -189,7 +193,7 @@ function thingMaterial(uniforms: Uniforms, real: boolean, foliage: boolean, far:
 function skyMaterial(uniforms: Uniforms): ShaderMaterial {
   return new ShaderMaterial({
     uniforms, side: BackSide, depthWrite: false, fog: false, toneMapped: false,
-    vertexShader: 'varying vec3 vDir; void main() { vDir = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    vertexShader: `varying vec3 vDir; void main() { vDir = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); ${LAST} }`,
     fragmentShader: /* glsl */`
       varying vec3 vDir; uniform vec3 uTop, uCloud, uShade, uShine;
       ${AIR}
@@ -223,7 +227,7 @@ function plainStars(uniforms: Uniforms): Points<BufferGeometry, ShaderMaterial> 
         vec2 at = cameraPosition.xz + position.xz / (position.y + 0.03) * 1150.0 - uDrift;
         float thick = smoothstep(0.52, 0.74, textureLod(uNoise, at / 7600.0, 0.0).r * 0.72 + textureLod(uNoise, at / 1900.0 + 0.3, 0.0).a * 0.28);
         vTone = color * (1.0 - thick) * smoothstep(0.02, 0.3, position.y);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position * 940.0, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position * 940.0, 1.0); ${LAST}
         gl_PointSize = 2.4 * (0.7 + 0.9 * max(color.r, color.b));
       }`,
     fragmentShader: 'varying vec3 vTone; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vTone * smoothstep(1.0, 0.1, r), 1.0); }',
@@ -251,7 +255,8 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     const outlook = new Outlook(land), marks = createLandmarks(land, foliage, things, woodland)
     const bowl: Mesh[] = [], lots: { mesh: Mesh; id: number }[] = []
     for (const piece of createLand(land)) {
-      if (piece.bowl) { bowl.push(new Mesh(piece.geometry, lawn)); continue }
+      // Always drawn whole: a few triangles more, but never a gap at the edge of an eye.
+      if (piece.bowl) { const mesh = new Mesh(piece.geometry, lawn); mesh.frustumCulled = false; bowl.push(mesh); continue }
       lots.push({ mesh: new Mesh(piece.geometry, country), id: outlook.add(spotsOf(piece.geometry)) })
     }
     for (const { mesh, spots } of marks.lots) lots.push({ mesh, id: outlook.add(spots) })

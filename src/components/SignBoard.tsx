@@ -134,10 +134,10 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           <Text font={font} fontSize={0.05} color={PURPLE} position={[0, 1.29, 0.01]} anchorY="middle">
             {rig.custom ? '自分で調整した空' : sky.note}
           </Text>
-          {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? 'もとの空にもどす' : 'むずかしさを変える', PURPLE, [-0.42, 1.18], [0.8, 0.13])}
+          {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? '空をリセット' : 'むずかしさを変える', PURPLE, [-0.42, 1.18], [0.8, 0.13])}
           {slide(WIND_SLIDE, 'wind', [0.42, 1.185], 0.8)}
           {button('launch', '凧を揚げなおす', '揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
-          {button('recall', '道具をもどす', 'リール、双眼鏡、送信機をもどす', GREEN, [0.02, 1.01], [0.52, 0.13])}
+          {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
           {look.guides && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、元の場所へもどれます</Text>}
           {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, 0.755, 0.01]} anchorY="middle">
@@ -156,13 +156,13 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           ))}
           {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.712 - i * 0.122], 0.8))}
           <BoardRow id="kitelab-hour" label="時刻" value={HOURS[look.hour].label} at={[-0.6, 0.62]} width={0.44} onPress={press} />
-          {button('reset', 'もどす', 'みんなの空と風を初期値に', PURPLE, [-0.19, 0.62], [0.34, 0.088])}
+          {button('reset', 'リセット', 'みんなの空と風を初期値に', PURPLE, [-0.19, 0.62], [0.34, 0.088])}
           {SLIDES.filter((s) => !s.shared).map((s, i) => slide(s, s.id, [0.42, 1.712 - i * 0.122], 0.8))}
           {[
             ...SWITCHES.map((s) => [s.id, s.label, s.show(rig)] as const),
             ['graphics', '画質', look.graphics === 'real' ? 'リアルβ' : 'ふつう'] as const, ['guides', '操作の説明', look.guides ? '出す' : '出さない'] as const,
           ].map(([id, label, value], i) => <BoardRow key={id} id={`kitelab-${id}`} label={label} value={value} at={[0.42, 1.472 - i * 0.1]} width={0.8} onPress={press} />)}
-          {button('reset-own', 'もどす', '自分の設定を初期値に', GREEN, [0.63, 1.062], [0.38, 0.088])}
+          {button('reset-own', 'リセット', '自分の設定を初期値に', GREEN, [0.63, 1.062], [0.38, 0.088])}
           {button('page', 'とじる', 'もとの看板にもどる', GREY, [0.42, 0.66], [0.8, 0.14])}
         </group>
       )}

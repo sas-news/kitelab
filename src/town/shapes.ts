@@ -1,6 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three'
 import { STUFF } from './paint'
-import { groundAt, LONG_FROM, longWallAt } from './country'
+import { groundAt, LONG, longWallAt, OUTER, ringAt, TOWER } from './country'
 import { type Bulks, BRIDGES, CANAL, CANAL_HALF, CHURCH, HOUSES, type HouseKind, inside, LIFT, MERLON, MIDDLE, type Plan, RADIUS, RAIL, REAR, SKIRT, THICK, WALL, WATER, warp } from './plan'
 
 type V = readonly [number, number, number]
@@ -106,9 +106,9 @@ function stretch(m: Mason, corners: { x: number; z: number; ox: number; oz: numb
   for (let i = 0; i + 1 < corners.length; i += 1) {
     const a = corners[i]!, b = corners[i + 1]!, wide = b.s - a.s
     for (let k = 0; k + 1 < profile.length; k += 1) {
-      const [o, y] = profile[k]!, [o2, y2] = profile[k + 1]!, low = k === 0 ? -6 : y, look = (s: number) => ({ at: [s, y] as const, wide, flag: 2 })
+      const [o, y] = profile[k]!, [o2, y2] = profile[k + 1]!, low = k === 0 ? (a.foot === undefined ? -6 : -40) : y, first = a.foot === undefined ? y : low, look = (s: number) => ({ at: [s, first] as const, wide, flag: 2 })
       // Seen from inside, `b` lies to the right of `a`.
-      m.face(p(a, -o, y), p(b, -o, y), p(b, -o2, y2), p(a, -o2, y2), PALE, STUFF.stone, look(a.s))
+      m.face(p(a, -o, first), p(b, -o, first), p(b, -o2, y2), p(a, -o2, y2), PALE, STUFF.stone, look(a.s))
         .face(p(b, THICK + o, low), p(a, THICK + o, low), p(a, THICK + o2, y2), p(b, THICK + o2, y2), PALE, STUFF.stone, { ...look(-b.s), at: [-b.s, low] })
     }
     // The walk along the top, with rails for the guns, between two parapets.
@@ -173,6 +173,7 @@ export function townWall(): BufferGeometry {
     if (i % 3 === 1 && Math.abs(at.x) > 14 && (outside || LIFT.at.every((a) => Math.hypot(at.x - Math.sin(a) * RADIUS, at.z - MIDDLE + Math.cos(a) * RADIUS) > 6))) pier(at)
   }
   for (const z of [REAR, REAR + THICK]) { const n = z === REAR ? -1 : 1; for (let x = -half + 6; x < half - 5; x += 3.6) { teeth({ x, z, nx: 0, nz: n }); merlon({ x, z, nx: 0, nz: n }) } for (let x = 32; x < half - 8; x += 32) for (const s of [-1, 1]) pier({ x: x * s, z, nx: 0, nz: n }) }
+  for (const s of [-1, 1]) tower(m, s * TOWER.x, MIDDLE + TOWER.z)
   for (const a of LIFT.at) hoist(m, { x: Math.sin(a) * RADIUS, z: MIDDLE - Math.cos(a) * RADIUS, nx: -Math.sin(a), nz: Math.cos(a) })
   // The gates: strong piers, a lintel, oak doors with iron, and over them what the town lives for.
   for (const [z, s, high] of [[MIDDLE - RADIUS, 1, 0], [MIDDLE - RADIUS - THICK, -1, -0.5], [REAR, -1, 0]] as const) {
@@ -203,13 +204,35 @@ export function townWall(): BufferGeometry {
   }
   return m.build()
 }
-/** The long wall that the town juts out from, bending away on both sides. For lenses only: nobody inside can see it. */
-export function longWall(): BufferGeometry {
-  const m = new Mason()
-  const line = (side: number) => Array.from({ length: 72 }, (_, i) => { const far = i < 56 ? 70 * i : 3850 + 220 * (i - 55), x = side * (LONG_FROM + far), z = longWallAt(x); return { x, z: z + MIDDLE, ox: 0, oz: 1, s: far, foot: groundAt(x, z) } })
-  // Its inner side, where the towns are, looks south; toward the sea it is as smooth as the rest.
-  for (const side of [1, -1]) { const l = line(side); stretch(m, side > 0 ? l.reverse().map((c) => ({ ...c, s: -c.s })) : l, PLAIN_PROFILE) }
+/** The long wall that the town juts out from, all the way round. For lenses only: nobody inside can see it. The part `far` off is drawn with the land there. */
+export function longWall(far: boolean): BufferGeometry {
+  const m = new Mason(), close = 56, steps = 148, edge = ringAt(OUTER.near)
+  for (const side of [1, -1]) {
+    const all = Array.from({ length: steps + 1 }, (_, i) => {
+      const a = i < close ? 70 * i / LONG : 70 * close / LONG + (Math.PI - 70 * close / LONG) * (i - close) / (steps - close), { x, z } = longWallAt(a, side)
+      return { x, z: z + MIDDLE, ox: -side * Math.sin(a), oz: Math.cos(a), s: a * LONG, foot: groundAt(x, z), out: Math.hypot(x, z) }
+    })
+    // Behind the mountains the two sides meet.
+    const last = all[steps]!; all.push({ ...last, x: 0, s: last.s + Math.abs(last.x), foot: groundAt(0, last.z - MIDDLE) })
+    const split = all.findIndex((c) => c.out > edge), l = far ? all.slice(split) : all.slice(0, split + 1)
+    // Its inner side, where the towns are, looks toward the middle; toward the sea it is as smooth as the rest.
+    stretch(m, side > 0 ? l.reverse().map((c) => ({ ...c, s: -c.s })) : l, PLAIN_PROFILE)
+  }
   return m.build()
+}
+/** The towers where the long wall meets that of the town: neither runs into the other, both end in stone. */
+function tower(m: Mason, x: number, z: number): void {
+  const n = 40, { r } = TOWER, p = (k: number, out: number, y: number): V => { const g = k / n * Math.PI * 2; return [x + Math.sin(g) * out, y, z + Math.cos(g) * out] }
+  const rows = [[r + 1.4, -6], [r + 1.4, 3], [r, 5.2], [r, 16.3], [r + 0.45, 16.8], [r + 0.45, 17.7], [r, 18.3], [r, 32.3], [r + 0.45, 32.8], [r + 0.45, 33.7], [r, 34.3], [r, 53], [r + 1.5, 55], [r + 1.5, 58.3]] as const, wide = 2 * Math.PI * r
+  for (let i = 0; i < n; i += 1) {
+    const at = i / n * wide
+    for (let k = 0; k + 1 < rows.length; k += 1) { const [a, y] = rows[k]!, [b, y2] = rows[k + 1]!; m.face(p(i, a, y), p(i + 1, a, y), p(i + 1, b, y2), p(i, b, y2), PALE, STUFF.stone, { at: [at, y], wide, flag: 2 }) }
+    m.face(p(i, r + 1.5, 58.3), p(i + 1, r + 1.5, 58.3), p(i + 1, r, 58.3), p(i, r, 58.3), PALE, STUFF.stone).face(p(i + 1, r, 57), p(i, r, 57), p(i, r, 58.3), p(i + 1, r, 58.3), DARK, STUFF.stone)
+      .face(p(i, r, 57), p(i + 1, r, 57), p(i + 1, 0.01, 57), p(i, 0.01, 57), DARK, STUFF.stone)
+    const g = (i + 0.5) / n * Math.PI * 2, face: Spot = { x: x + Math.sin(g) * r, z: z + Math.cos(g) * r, nx: Math.sin(g), nz: Math.cos(g) }
+    slab(m, face, -0.5, 0.5, 51.8, 54.4, 0.3, 1.3)
+    if (i % 2 === 0) slab(m, face, -1.05, 1.05, 58.25, 59.5, 1.42, 1.42, 0.12)
+  }
 }
 /** A gun of the watch on its carriage, pointing toward +z over the parapet. */
 export function cannon(): BufferGeometry {
@@ -338,6 +361,7 @@ export function barriers({ list }: Bulks, { trees, lamps, stalls, barrels }: Pla
   for (const b of list) if (b.eaves < WALL + 3) put(b.x, b.z, b.wide, b.deep, b.eaves, b.turn)
   const round = 96, deep = 5, r = RADIUS + deep / 2 - SKIRT - 0.2, wide = 2 * Math.PI * (RADIUS + deep) / round + 0.4
   for (let i = 0; i < round; i += 1) { const a = i / round * Math.PI * 2, z = MIDDLE - Math.cos(a) * r; if (z < REAR + 12) put(Math.sin(a) * r, z, wide, deep, WALL, -a) }
+  for (const s of [-1, 1]) for (const a of [0, 0.7854]) put(s * TOWER.x, MIDDLE + TOWER.z, TOWER.r * 1.85, TOWER.r * 1.85, WALL, a)
   put(0, REAR + deep / 2 - SKIRT - 0.2, RADIUS * 2, deep, WALL)
   const rail = (a: readonly [number, number], b: readonly [number, number]) => put((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.2, 0.6, 3, -Math.atan2(b[1] - a[1], b[0] - a[0]))
   // Along the canal, open at the bridges.

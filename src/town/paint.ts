@@ -20,9 +20,9 @@ export function shadeTexture(shade: Float32Array, crowd: Float32Array, lamps: Fl
  * of the pixel it covers; what gets finer than the picture passes into its mean. Nothing lies a
  * hair's breadth in front of anything else, so there is nothing that could flicker.
  */
-export function townMaterial(uniforms: Uniforms & { uDark: { value: DataTexture | null } }, real: boolean): ShaderMaterial {
+export function townMaterial(uniforms: Uniforms & { uDark: { value: DataTexture | null } }, real: boolean, far = false): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms, defines: real ? { REAL: '' } : {},
+    uniforms, defines: { ...(real && { REAL: '' }), ...(far && { FAR: '' }) },
     vertexShader: /* glsl */`
       attribute vec4 aTone, aSpot; varying vec4 vTone, vSpot; varying vec3 vNormal, vWorld, vHere; flat varying float vOwn; flat varying vec2 vFace; uniform float uTime;
       ${PLACE}

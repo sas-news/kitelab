@@ -49,9 +49,37 @@ export function sightEnd(land: Land, from: Vector3, way: Vector3, out: Vector3):
 const SECTORS = 16
 /** The flat middle is one piece; around it the bowl is cut in this many, the land beyond in twice as many. */
 const HEART = 5, SIDES = 8, NEARER = 70
+/** Every so many of the 512 corners of a ring are used: all of them only from where the ground begins to rise. */
+const stepAt = (ring: number) => (ring < 2 ? 32 : ring < 4 ? 16 : ring < 7 ? 8 : ring < 10 ? 4 : ring < 14 ? 2 : 1)
 export interface Piece { geometry: BufferGeometry; /** A part of the bowl, which the players see too. */ bowl: boolean }
 /** The bowl, then the land around it, cut like a cake and once across, so that only what is in the picture need be drawn. */
 export function createLand({ heights }: Land): Piece[] {
+  /**
+   * The middle, where all is flat: fewer and fewer corners toward the centre. With 512 slices running
+   * together there, those that lie across the view are needles finer than a pixel, and a headset gets
+   * the depth of such needles wrong: the bright haze behind the land glitters through.
+   */
+  const heart = (from: number, to: number, first: number, count: number): BufferGeometry => {
+    const position: number[] = [], index: number[] = [], start: number[] = []
+    for (let ring = from; ring <= to; ring += 1) {
+      const r = radiusOf(ring), step = stepAt(ring)
+      start.push(position.length / 3)
+      for (let j = first; j <= first + count; j += step) { const a = j / ROUND * Math.PI * 2; position.push(Math.sin(a) * r, heights[ring * ROUND + j % ROUND]!, -Math.cos(a) * r) }
+    }
+    for (let i = 0; i < to - from; i += 1) {
+      const wide = stepAt(from + i), many = wide / stepAt(from + i + 1), near = start[i]!, far = start[i + 1]!
+      for (let s = 0; s < count / wide; s += 1) {
+        for (let k = 0; k < many; k += 1) index.push(near + s + (k < many / 2 ? 0 : 1), far + s * many + k + 1, far + s * many + k)
+        // At the centre itself there is no inner edge.
+        if (from + i > 0) index.push(near + s, near + s + 1, far + s * many + Math.max(1, many / 2))
+      }
+    }
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(Float32Array.from(position), 3))
+    geometry.setIndex(index)
+    geometry.computeBoundingSphere()
+    return geometry
+  }
   const piece = (from: number, to: number, first: number, count: number): BufferGeometry => {
     const rows = to - from + 1, cols = count + 1, position = new Float32Array(rows * cols * 3), index = new Uint16Array((rows - 1) * count * 6)
     let n = 0
@@ -66,7 +94,7 @@ export function createLand({ heights }: Land): Piece[] {
     geometry.computeBoundingSphere()
     return geometry
   }
-  const cut = (from: number, to: number, parts: number, bowl: boolean): Piece[] => Array.from({ length: parts }, (_, i) => ({ geometry: piece(from, to, i * ROUND / parts, ROUND / parts), bowl }))
+  const cut = (from: number, to: number, parts: number, bowl: boolean): Piece[] => Array.from({ length: parts }, (_, i) => ({ geometry: (bowl ? heart : piece)(from, to, i * ROUND / parts, ROUND / parts), bowl }))
   return [...cut(0, HEART, 1, true), ...cut(HEART, BOWL, SIDES, true), ...cut(BOWL, NEARER, SECTORS, false), ...cut(NEARER, RINGS, SECTORS, false)]
 }
 

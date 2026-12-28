@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import {
-  BackSide, BufferGeometry, Color, DoubleSide, DynamicDrawUsage,
+  BackSide, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Float32BufferAttribute, type Group, IcosahedronGeometry, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
   MeshLambertMaterial, type PerspectiveCamera, Quaternion, Vector3,
 } from 'three'
@@ -135,6 +135,7 @@ export function Scenery({ rig }: { rig: Rig }) {
       {/* The simple field stays until the photographs have arrived. */}
       {real ? <Suspense fallback={<SimpleScenery rig={rig} />}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
       {PLACE_LIST.map(({ id, x }) => <Windsock key={id} rig={rig} x={x} />)}
+      <WindStreaks rig={rig} />
       <DustDevil rig={rig} />
     </>
   )
@@ -173,6 +174,52 @@ const Bare = ({ sky }: { sky: string }) => (
     <mesh rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[400, 48]} /><meshLambertMaterial color="#7fae52" /></mesh>
   </>
 )
+
+const STREAKS = 48
+
+/** Bits of fluff carried by the simulated wind: gusts and lulls can be seen arriving. */
+function WindStreaks({ rig }: { rig: Rig }) {
+  const dim = useDim()
+  const state = useMemo(() => {
+    const next = random(5), material = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false })
+    // Never finer than a pixel, but fainter with distance: see createThread.
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = `varying float vFaint;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float away = distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz), least = max(0.008, away * 0.0009 / projectionMatrix[1][1]);
+        transformed.xz *= least / 0.008; vFaint = 0.008 / least * (1.0 - smoothstep(25.0, 45.0, away));`)}`
+      shader.fragmentShader = `varying float vFaint;\n${shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFaint;')}`
+    }
+    const mesh = new InstancedMesh(new CylinderGeometry(0.008, 0.008, 1, 4, 1, true), material, STREAKS)
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    mesh.frustumCulled = false
+    return {
+      mesh, next,
+      points: Array.from({ length: STREAKS }, () => new Vector3((next() - 0.5) * 36, 0.4 + next() * 14, 10 - next() * 46)),
+      air: { x: 0, y: 0, z: 0 }, dir: new Vector3(), q: new Quaternion(), s: new Vector3(), m: new Matrix4(),
+    }
+  }, [])
+  useEffect(() => () => { state.mesh.geometry.dispose(); (state.mesh.material as Material).dispose(); state.mesh.dispose() }, [state])
+  useEffect(() => { (state.mesh.material as MeshBasicMaterial).color.setScalar(dim) }, [state, dim])
+  useFrame((_, delta) => {
+    const { mesh, next, points, air, dir, q, s, m } = state
+    const { tip } = rig
+    points.forEach((p, i) => {
+      rig.wind.sample(p.x, p.y, p.z, rig.session.sim.time, air)
+      dir.set(air.x, air.y, air.z)
+      const speed = dir.length()
+      p.addScaledVector(dir, Math.min(delta, 0.1))
+      if (Math.hypot(p.x - tip.x, p.z - tip.z + 10) > 27 || p.y < 0.1 || p.y > 22) {
+        p.set(tip.x + (next() - 0.5) * 38, 0.4 + next() * 14, tip.z - 10 + (next() - 0.5) * 38)
+      }
+      q.setFromUnitVectors(UP, dir.multiplyScalar(1 / Math.max(speed, 1e-6)))
+      // One right in front of the eyes would look like a post.
+      const near = Math.min(1, Math.max(0, (p.distanceTo(tip) - 3) / 3))
+      mesh.setMatrixAt(i, m.compose(p, q, s.set(near, near * speed * speed / 75, near)))
+    })
+    mesh.instanceMatrix.needsUpdate = true
+  })
+  return <primitive object={state.mesh} />
+}
 
 const SOCK_PARTS = 5
 

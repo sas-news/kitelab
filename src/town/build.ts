@@ -49,7 +49,7 @@ function rings(from: number, to: number, first: number, count: number): BufferGe
 /** `real` as elsewhere; `uniforms` are those of the other land, so that both have one sun and one sky. */
 export function createTown(uniforms: Uniforms, real: boolean, country: CountryMaterials): TownParts {
   const { plan, roofs } = town(), crowd = crowding(roofs), lamps = lamplight(plan.lamps), group = new Group(), next = random(77), uDark = { value: null as DataTexture | null }
-  const material = townMaterial({ ...uniforms, uDark }, real), m = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3(1, 1, 1), up = new Vector3(0, 1, 0), tint = new Color()
+  const material = townMaterial({ ...uniforms, uDark }, real), distant = townMaterial({ ...uniforms, uDark }, real, true), m = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3(1, 1, 1), up = new Vector3(0, 1, 0), tint = new Color()
   const outer: { mesh: Mesh; middle: Vector3; reach: number }[] = []
   const many = (g: BufferGeometry, count: number, put: (i: number) => void, of: Material = material) => {
     const mesh = new InstancedMesh(g, of, count)
@@ -101,9 +101,7 @@ export function createTown(uniforms: Uniforms, real: boolean, country: CountryMa
     keep(new Mesh(rings(-1, OUTER.near, k * part, part), country.near))
     keep(new Mesh(rings(OUTER.near, OUTER.rings, k * part, part), country.land)).renderOrder = -8
   }
-  const long = new Mesh(longWall(), material)
-  long.position.z = -MIDDLE
-  keep(long)
+  for (const far of [false, true]) { const long = new Mesh(longWall(far), far ? distant : material); long.position.z = -MIDDLE; keep(long).renderOrder = far ? -8 : 0 }
   const grown = growth(), stand = (g: BufferGeometry, list: Stand[], of: Material, turn: (t: Stand) => number = () => next() * 6.28, own = true, order = 0) => {
     for (let k = 0; k < SECTORS; k += 1) {
       const some = list.filter((t) => Math.floor((Math.atan2(t.x, -t.z) / (Math.PI * 2) + 1) % 1 * SECTORS) === k)
@@ -159,7 +157,7 @@ export function createTown(uniforms: Uniforms, real: boolean, country: CountryMa
   return {
     group, light, show, move, dispose: () => {
       group.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.geometry.dispose(); if (o instanceof InstancedMesh) o.dispose() })
-      uDark.value?.dispose(); material.dispose()
+      uDark.value?.dispose(); material.dispose(); distant.dispose()
     },
   }
 }

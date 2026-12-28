@@ -12,6 +12,8 @@ const WHERE = /* glsl */`
   const float PI = 3.14159265;
   vec2 onDome(vec3 d) { return vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, sqrt(asin(clamp(d.y, 0.0, 1.0)) / (0.5 * PI))); }
   vec3 fromDome(vec2 v) { float up = 0.5 * PI * v.y * v.y, a = (v.x - 0.5) * 2.0 * PI; return vec3(sin(a) * cos(up), sin(up), -cos(a) * cos(up)); }`
+/** As far off as depth goes: nothing drawn before it, however roughly its depth was reckoned, lies behind the sky. */
+export const LAST = 'gl_Position.z = gl_Position.w;'
 const QUAD = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 
 /** Sunlight scattered once on its way through the air, and a guess at all the further times. */
@@ -228,7 +230,7 @@ export class Sky {
     })
     this.mesh = new Mesh(new SphereGeometry(950, 48, 32), new ShaderMaterial({
       side: BackSide, depthWrite: false, fog: false, fragmentShader: DOME,
-      vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); ${LAST} }`,
       uniforms: { uSun: sun, uSunlight: sunlight, uNight: night, uAir: { value: this.air.texture }, uOne: { value: null }, uTwo: { value: null }, uBlend: { value: 0 }, uReady: { value: 0 } },
     }))
     this.mesh.renderOrder = -10
@@ -240,7 +242,7 @@ export class Sky {
           // Clouds go before the stars, and so does the thick air near the horizon.
           float left = mix(1.0, textureLod(uOne, onDome(position), 0.0).a, uReady);
           vTone = color * left * left * smoothstep(0.02, 0.3, position.y);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position * 940.0, 1.0);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position * 940.0, 1.0); ${LAST}
           gl_PointSize = uSize * (0.7 + 0.9 * max(color.r, color.b));
         }`,
       fragmentShader: 'varying vec3 vTone; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vTone * smoothstep(1.0, 0.1, r), 1.0); }',

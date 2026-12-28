@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { PLACES, placeAt, rampart, buildings } from '../../src/places'
 import { arrive, createRig } from '../../src/rig'
-import { groundAt, growth, longWallAt, safeAt } from '../../src/town/country'
+import { behind, groundAt, growth, longWallAt, safeAt } from '../../src/town/country'
 import { barriers } from '../../src/town/shapes'
 import { town } from '../../src/town/build'
 import { createPlan, inside, lamplight, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
@@ -45,7 +45,10 @@ describe('the walled town', () => {
   it('leaves the land outside to itself: people live only behind the long wall', () => {
     const { houses } = growth()
     expect(houses.length).toBeGreaterThan(50)
-    for (const { x, z } of houses) { expect(safeAt(x, z)).toBe(true); expect(z).toBeGreaterThan(longWallAt(x)) }
+    for (const { x, z } of houses) { expect(safeAt(x, z)).toBe(true); expect(behind(x, z)).toBeGreaterThan(12) }
+    // The ring closes behind the mountains, and is where it is said to be.
+    for (let a = 0; a <= Math.PI; a += 0.1) { const { x, z } = longWallAt(a, 1); expect(behind(x, z)).toBeCloseTo(0, 5) }
+    expect(longWallAt(Math.PI, 1).x - longWallAt(Math.PI, -1).x).toBeLessThan(400)
     expect(groundAt(0, 1900)).toBeGreaterThan(0)
   })
   it('casts shade and has lamps alight', () => {
