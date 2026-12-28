@@ -44,6 +44,8 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
   const sample = useDeferredValue(draft)
   const [now] = useState(() => ({ draft, camera: design.camera }))
   now.draft = draft
+  // Lights come and go with the night by themselves.
+  useEffect(() => { setDraft((d) => (d.lights === design.lights ? d : { ...d, lights: design.lights })) }, [design.lights])
   now.camera = design.camera
   const press = useCallback((name: string) => {
     const id = name.replace('kitelab-kite-', '')

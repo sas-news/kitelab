@@ -1,13 +1,13 @@
 import { createContext, useContext } from 'react'
 import { COLORS } from './constants'
 
-/** `real` draws the same land under a computed sky: light by the hour, clouds with depth, shadows, and grass that moves. */
+/** What one gets unless the device is too slow is `real`: it draws the same land under a computed sky: light by the hour, clouds with depth, shadows, and grass that moves. */
 export type Graphics = 'normal' | 'real'
 export type Hour = 'morning' | 'noon' | 'evening' | 'night'
 /** `hour` is the same for everybody here; the rest is each player's own. */
 export interface Look { graphics: Graphics; hour: Hour; /** Words on what to press and do next. */ guides: boolean }
 
-export const LookContext = createContext<Look>({ graphics: 'normal', hour: 'noon', guides: true })
+export const LookContext = createContext<Look>({ graphics: 'real', hour: 'noon', guides: true })
 export const useLook = () => useContext(LookContext)
 /** How bright things are that are drawn without light: thread, tails, cloth. As much as falls on them at that hour, so that only what shines by itself is bright at night. */
 export const useNight = (): boolean => { const { hour } = useLook(); return HOURS[hour].night }

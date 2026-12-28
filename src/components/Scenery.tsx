@@ -118,7 +118,8 @@ function createProps(): InstancedMesh[] {
 
 /** The field: one collider and one wind for both looks; only the drawing differs. */
 export function Scenery({ rig }: { rig: Rig }) {
-  const real = useLook().graphics === 'real'
+  const { graphics, hour } = useLook(), real = graphics === 'real', shown = useRef(false), light = PLAIN[hour]
+  if (!real) shown.current = true
   return (
     <>
       {/* Neither is seen: without `includeInvisible` there would be nothing to stand on. */}
@@ -132,8 +133,8 @@ export function Scenery({ rig }: { rig: Rig }) {
         ))}
       </RigidBody>
       <TownGround />
-      {/* The simple field stays until the photographs have arrived. */}
-      {real ? <Suspense fallback={<SimpleScenery rig={rig} />}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
+      {/* The plain field stays until the other is ready; but to begin with, making both would take a phone twice as long. */}
+      {real ? <Suspense fallback={shown.current ? <SimpleScenery rig={rig} /> : <><hemisphereLight args={[...light.dome]} /><Bare sky={light.haze} /></>}><RealScenery rig={rig} /></Suspense> : <SimpleScenery rig={rig} />}
       {PLACE_LIST.map(({ id, x }) => <Windsock key={id} rig={rig} x={x} />)}
       <WindStreaks rig={rig} />
       <DustDevil rig={rig} />

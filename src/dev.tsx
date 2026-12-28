@@ -5,9 +5,9 @@
  * 本番ビルド（npm run build）では使用されません（vite.config.ts で入口から外しています）。
  */
 
-import { UsersProvider, XRiftContext, XRiftProvider, useXRift } from '@xrift/world-components'
+import { UsersContext, UsersProvider, useWorldStorage, WorldStorageProvider, XRiftContext, XRiftProvider, useXRift } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
-import type { CameraConfig, PhysicsConfig, PlayerMovement, UsersContextValue } from '@xrift/world-components'
+import type { SharedWorldStorage, CameraConfig, PhysicsConfig, PlayerMovement, UsersContextValue } from '@xrift/world-components'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
@@ -39,16 +39,40 @@ const exposeRig = (rig: unknown) => { (window as unknown as { kitelab: unknown }
 /** Handed on past DevEnvironment, which knows of nobody else. */
 const Crowd = createContext<UsersContextValue | undefined>(undefined)
 
+/** DevEnvironment reads what is stored only once; two tabs are to see what the other writes. */
+const SHELF = 'kitelab-dev-storage'
+const shelf = () => JSON.parse(localStorage.getItem(SHELF) ?? '{}') as Record<string, unknown>
+const put = (key: string, value: unknown) => localStorage.setItem(SHELF, JSON.stringify({ ...shelf(), [key]: value }))
+const together: SharedWorldStorage = {
+  get: async (key) => shelf()[key],
+  list: async () => Object.entries(shelf()).map(([key, value]) => ({ key, value })),
+  set: async (key, value) => put(key, value),
+  increment: async (key, delta) => { const n = Number(shelf()[key] ?? 0) + delta; put(key, n); return n },
+  delete: async (key) => put(key, undefined),
+}
+
+/** For tests on a machine without a graphics chip. */
+const plain = new URLSearchParams(window.location.search).has('plain') ? 'normal' as const : undefined
+const login = new URLSearchParams(window.location.search).has('login')
+
 /** DevEnvironment supplies '/'; preserve its interaction set but honor Vite's base. */
 function DevWorld() {
-  const context = useXRift(), crowd = useContext(Crowd)
+  const context = useXRift(), users = useContext(UsersContext), others = useContext(Crowd)
+  // Everybody is a guest here; with ?login they are not, and may put up pictures.
+  const crowd = useMemo(() => {
+    const all = others ?? users
+    return login && all?.localUser ? { ...all, localUser: { ...all.localUser, isGuest: false } } : others
+  }, [others, users])
+  const own = useWorldStorage(), storage = useMemo(() => (others ? { ...own, shared: together } : own), [others, own])
   const value = useMemo(() => ({
     ...context,
     baseUrl: import.meta.env.BASE_URL,
   }), [context])
   return (
     <XRiftContext.Provider value={value}>
-      {crowd ? <UsersProvider implementation={crowd}><World onRig={exposeRig} /></UsersProvider> : <World onRig={exposeRig} />}
+      <WorldStorageProvider value={storage}>
+        {crowd ? <UsersProvider implementation={crowd}><World onRig={exposeRig} first={plain} /></UsersProvider> : <World onRig={exposeRig} first={plain} />}
+      </WorldStorageProvider>
     </XRiftContext.Provider>
   )
 }

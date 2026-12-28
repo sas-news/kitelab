@@ -6,7 +6,7 @@ import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type 
 import type { Land } from './land'
 import { type Place, PLACES, rampart, buildings } from './places'
 import type { Knot } from './tangles'
-import { Euler, type Object3D, Vector3, Quaternion } from 'three'
+import { Euler, type Object3D, Vector3, Quaternion, type WebGLRenderTarget } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
 /**
@@ -99,6 +99,8 @@ export class Flight implements FlightView {
   hand: Side = 'right'
   lean = 0
   spool = 0
+  /** Its lights have come on by themselves, and go out by themselves; or the player has taken them off, and they stay off. */
+  lights: 'auto' | 'off' | null = null
   /** The kite itself is in the player's hand. */
   carrying = false
   /** Where the reel was last drawn on a flat screen, so that it stays there when let go. */
@@ -184,6 +186,9 @@ export interface Rig extends OfFlight {
   readonly toolsHeld: Set<string>
   /** Cameras up or waiting that the player can look through. */
   cameras: number
+  /** It is night, and whether the player's kites then get lights. */
+  night: boolean
+  nightLights: boolean
   /** Which lines are round which, by the tags of both. */
   readonly tangles: Map<string, Tangle>
   /** Whether the player's lines catch in others at all. */
@@ -198,6 +203,8 @@ export interface Rig extends OfFlight {
   pointAlways: boolean
   /** Photographs taken, for the sound of it. */
   shots: number
+  /** The last few of them, on rolls that are used again in turn; `mapped` tells those in the better graphics. */
+  film: { readonly rolls: readonly WebGLRenderTarget[]; readonly mapped: readonly boolean[]; readonly taken: number } | null
   /** Names this player to the others. */
   readonly me: number
   /** The other players' flights, by tag. */
@@ -230,7 +237,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, pointing: 0, pointAlways: false, shots: 0, me: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null }, lost: false, pointing: 0, pointAlways: false, shots: 0, film: null, me: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
   }
@@ -265,6 +272,8 @@ export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?
     flight.session.sim.line.maxLength = first.session.sim.line.maxLength
     flight.session.assist = first.session.assist
   }
+  // Taken over from somebody at night: as it was with them.
+  if (from && rig.night) flight.lights = design.lights ? 'auto' : 'off'
   rig.flights.push(flight)
   activate(rig, flight)
   return flight
@@ -366,6 +375,8 @@ export const coaches = (rig: Rig) => rig.custom || rig.sky === 'calm' || rig.sky
 export const wayBack = (rig: Rig): string => (rig.lost ? '足もとを見ると、もどるボタンが出ます' : '')
 
 export function setKite(flight: Flight, design: KiteDesign): void {
+  // Whoever takes the lights off, or puts them on, has said what they want.
+  if (design.lights !== flight.design.lights) flight.lights = design.lights ? null : 'off'
   flight.design = design
   flight.session.changeKite(buildKite(design))
   flight.render = flight.session.sim.getRenderState()
@@ -375,6 +386,18 @@ export function setKite(flight: Flight, design: KiteDesign): void {
 export function setCamera(flight: Flight, camera: CameraMount): void {
   flight.design = { ...flight.design, camera }
   flight.session.refit(buildKite(flight.design))
+}
+
+/** At night a kite without lights is not to be seen: they come on by themselves, and go out in the morning. */
+export function lightUp(rig: Rig): void {
+  const on = rig.night && rig.nightLights
+  for (const f of rig.flights) {
+    if (on ? f.design.lights || f.lights === 'off' : f.lights !== 'auto') continue
+    f.lights = on ? 'auto' : null
+    f.design = { ...f.design, lights: on }
+    f.session.refit(buildKite(f.design))
+    rig.refresh()
+  }
 }
 
 /** Put the reel and the tools back where they were, or bring the reel to `to`. */

@@ -25,6 +25,8 @@ const STATION = new Vector3(2.75, 0, 0.35)
 /** From here the monitor can be made out at all. */
 const WATCHED = 9
 const PRINTS = 3
+/** Metres; no less than the nearest that the lens can see. */
+const LOWEST = 0.3
 /** On its back on the table, screen up. */
 const HOME = { x: -1.94, y: 0.777, z: 0.93 }, REST = new Euler(-Math.PI / 2, 0, Math.PI / 2 - 0.25)
 const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', free: 'そのまま' }
@@ -80,10 +82,11 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const state = useMemo(() => ({
     lens: createLens(), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), euler: new Euler(0, 0, 0, 'YXZ'), m2: new Vector3(), told: '',
     slow: 0.016, whole: false,
-    choice: null as number | null, frame: 0, turn: 0, shoot: null as 'board' | 'hand' | null, taken: 0, /** Whether each picture was taken in the better graphics. */ mapped: [false, false, false], steering: '', sent: 0, tapped: -1, idle: 9,
+    choice: null as number | null, frame: 0, turn: 0, shoot: null as 'board' | 'hand' | null, taken: 0, /** Whether each picture was taken in the better graphics. */ mapped: [false, false, false], rolls, steering: '', sent: 0, tapped: -1, idle: 9,
     /** What has last been asked of somebody else's camera. */
     wish: null as (Omit<AimOrder, 'to' | 'steer'> & { tag: number }) | null,
-  }), [])
+  }), [rolls])
+  useEffect(() => { rig.film = state; return () => { rig.film = null } }, [rig, state])
 
   const emit = useInstanceEvent<unknown>('kitelab-camera', ({ payload, senderId }) => {
     if (!isAimOrder(payload)) return
@@ -268,6 +271,8 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     const watched = s.length() < WATCHED && s.normalize().dot(eye.getWorldDirection(p)) > 0.1
     const draw = (of: Subject, target: WebGLRenderTarget) => {
       lens.position.copy(of.kap.position)
+      // Lying on the ground it would look right through it.
+      lens.position.y = Math.max(LOWEST, lens.position.y)
       lens.quaternion.copy(of.kap.quaternion)
       lens.position.applyMatrix4(rig.root!.matrixWorld)
       lens.quaternion.premultiply(rig.root!.getWorldQuaternion(q))
@@ -327,11 +332,11 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
           const n = shots - 1 - i
           return (
             <Interactable key={i} id={`kitelab-print-${i}`} onInteract={keep} interactionText="この写真を保存" enabled={n >= 0}>
-              <Screen texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.605, 1.714 - i * 0.224]} width={0.35} />
+              <Screen texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.605, 1.718 - i * 0.215]} width={0.325} />
             </Interactable>
           )
         })}
-        {(kept !== '' || (guides && shots > 0)) && text(kept === 'done' ? '保存しました' : kept === 'failed' ? '保存できませんでした' : '写真を押すと保存', 0.03, 0.605, 1.135, kept === 'failed' ? COLORS.red : GREY)}
+        {(kept !== '' || (guides && shots > 0)) && text(kept === 'done' ? '保存しました' : kept === 'failed' ? '保存できませんでした' : '写真を押すと保存\nうしろの掲示板に張れます', 0.026, 0.605, 1.142, kept === 'failed' ? COLORS.red : GREY)}
         {row('mount', rig.flights.length > 1 ? `カメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : 'カメラ', MOUNT_LABELS[mount], [-0.47, 1.075], 0.72)}
         {row('mode', '向き', MODE_LABELS[mode], [-0.47, 0.98], 0.72)}
         {/* Somebody else's camera answers late: the slider goes by the hand meanwhile. */}
@@ -405,7 +410,7 @@ function createLens(): PerspectiveCamera {
 const FLAT = { depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false }
 
 /** A picture from a lens. No lens ever sees it itself, as it may be the one being drawn. */
-function Screen({ texture, on, at, width, bare = false }: { texture: Texture; on: boolean; at: [number, number]; width: number; bare?: boolean }) {
+export function Screen({ texture, on, at, width, bare = false }: { texture: Texture; on: boolean; at: [number, number]; width: number; bare?: boolean }) {
   const mesh = useRef<Mesh>(null), real = useLook().graphics === 'real'
   useEffect(() => forEyesOnly(mesh.current), [])
   useEffect(() => { const m = mesh.current?.material as MeshBasicMaterial | undefined; if (m) m.needsUpdate = true }, [on, real])

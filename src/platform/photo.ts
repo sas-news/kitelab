@@ -35,6 +35,20 @@ export async function developPhoto(gl: WebGLRenderer, film: WebGLRenderTarget, m
   return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.93 })
 }
 
+/** The same picture so many dots wide, in no more than so many bytes. */
+export async function fitPhoto(picture: Blob, wide: number, most: number): Promise<Uint8Array<ArrayBuffer>> {
+  const image = await createImageBitmap(picture), width = Math.min(wide, image.width), canvas = new OffscreenCanvas(width, Math.round(width * image.height / image.width)), pen = canvas.getContext('2d')
+  if (!pen) throw new Error('no 2d canvas')
+  pen.imageSmoothingQuality = 'high'
+  pen.drawImage(image, 0, 0, canvas.width, canvas.height)
+  image.close()
+  for (let quality = 0.9; quality > 0.1; quality -= 0.08) {
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality })
+    if (blob.size <= most) return new Uint8Array(await blob.arrayBuffer())
+  }
+  throw new Error('picture does not get small enough')
+}
+
 /** Into the player's own device, and nowhere else: a phone asks where to, everything else downloads it. */
 export async function keepPhoto(picture: Blob, name: string, touch: boolean): Promise<void> {
   const file = new File([picture], name, { type: picture.type })

@@ -13,16 +13,19 @@ import { KiteLine } from './components/KiteLine'
 import { LineGrab } from './components/LineGrab'
 import { OffHandGuide } from './components/OffHandGuide'
 import { Others } from './components/Others'
+import { PhotoBoard } from './components/PhotoBoard'
+import { Pace } from './components/Pace'
 import { Portals } from './components/Portals'
 import { Props } from './components/Props'
 import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
 import { SharedSky } from './components/SharedSky'
 import { SignBoard } from './components/SignBoard'
+import { Spare } from './components/Spare'
 import { Whereabouts } from './components/Whereabouts'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
-import { isHour, LookContext, type Look } from './graphics'
+import { type Graphics, HOURS, isHour, LookContext, type Look } from './graphics'
 import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, removeFlight, setCamera, setKite, type Rig } from './rig'
 
 export interface WorldProps {
@@ -30,16 +33,22 @@ export interface WorldProps {
   scale?: number
   /** Development and test hook; the platform never passes it. */
   onRig?: (rig: Rig) => void
+  /** The same: what to begin with, where there is no graphics chip. */
+  first?: Graphics
 }
 
-export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig }) => {
+export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, onRig, first }) => {
   const rig = useMemo(() => createRig('normal', DEFAULT_WIND), [])
   const [, refresh] = useReducer((n: number) => n + 1, 0)
-  const [own, setOwn] = useState<Pick<Look, 'graphics' | 'guides'>>({ graphics: 'normal', guides: true })
+  /** Fine graphics, unless the device cannot keep up; and whatever the player says, once they have said it. */
+  const [asked, setAsked] = useState<Graphics | null>(first ?? null), [able, setAble] = useState(true), [guides, setGuides] = useState(true)
+  const graphics = asked ?? (able ? 'real' : 'normal')
   // Everybody flies at the same time of day, whatever graphics each has chosen.
   const [shared, setHour] = useInstanceState<unknown>('kitelab-hour', 'noon'), hour = isHour(shared) ? shared : 'noon'
-  const look = useMemo<Look>(() => ({ ...own, hour }), [own, hour])
-  const setLook = useCallback(({ hour: next, ...rest }: Look) => { setOwn(rest); if (next !== hour) setHour(next) }, [hour, setHour])
+  const look = useMemo<Look>(() => ({ graphics, guides, hour }), [graphics, guides, hour])
+  const setLook = useCallback((next: Look) => { if (next.graphics !== graphics) setAsked(next.graphics); setGuides(next.guides); if (next.hour !== hour) setHour(next.hour) }, [graphics, hour, setHour])
+  rig.night = HOURS[hour].night
+  const slow = useCallback(() => setAble(false), [])
   const { chosen, design } = rig
   const apply = useCallback((next: KiteDesign) => { setKite(rig.chosen, next); refresh() }, [rig])
   const hang = useCallback((mount: CameraMount) => { setCamera(rig.chosen, mount); refresh() }, [rig])
@@ -60,6 +69,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <LineGrab rig={rig} />
       <FlatHud rig={rig} />
       <Simulate rig={rig} />
+      {asked === null && able && <Pace rig={rig} onSlow={slow} />}
       <Scenery rig={rig} />
       <Props rig={rig} />
       {rig.flights.map((flight) => <OwnFlight key={flight.tag} flight={flight} design={flight.design} />)}
@@ -74,6 +84,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Suspense fallback={null}><Portals rig={rig} /></Suspense>
       {/* The boards are each player's own, and wherever they are. */}
       <group position={[rig.place.x, 0, 0]}>
+      <Spare><Suspense fallback={null}><PhotoBoard rig={rig} /></Suspense></Spare>
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}>
         <KiteWorkshop

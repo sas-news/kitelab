@@ -20,7 +20,8 @@ export async function open(context: BrowserContext, query = ''): Promise<{ page:
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
-  await page.goto(url + query)
+  // The fine graphics are too much for a machine that reckons them out without a chip; play.ts sees to those.
+  await page.goto(`${url}${query === '' ? '?' : `${query}&`}plain`)
   await page.waitForFunction('window.kitelab && window.kitelab.reel', undefined, { timeout: 60_000 })
   await page.waitForTimeout(2000)
   return { page, errors }

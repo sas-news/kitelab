@@ -1,7 +1,7 @@
 /**
  * Plays the world the way a person would, on one device per run:
  *   tsx tests/e2e/play.ts desktop|mobile|vr [flight|board]
- * The two parts, flying and the sign board (with the beta graphics), can run side by side.
+ * The two parts, flying and the sign board (with both graphics), can run side by side.
  * Needs `npm run dev` (KITELAB_URL) and a Chromium (CHROME_PATH, or Playwright's own).
  */
 import { mkdir, readFile } from 'node:fs/promises'
@@ -270,8 +270,8 @@ if (device === 'vr') {
   await push('kitelab-graphics')
   await page.waitForTimeout(1500)
   let s = await sim(1.5)
-  check('the beta graphics come up in flight', s.phase === 'flying', s)
-  await shot('5b-real')
+  check('the plain graphics come up in flight', s.phase === 'flying', s)
+  await shot('5b-plain')
   await push('kitelab-tangling')
   check('the settings page works', await page.evaluate('window.kitelab.tangling') === false)
   await push('kitelab-tangling')

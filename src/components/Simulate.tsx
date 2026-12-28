@@ -8,7 +8,7 @@ import { other, type Side } from '../platform/hands'
 import { tieKnots, updateTangles } from '../tangles'
 import { nearestLine, touch } from '../together'
 import { placeAt } from '../places'
-import { activate, arrive, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
+import { lightUp, activate, arrive, easeWeather, eyeOf, leanFor, type Rig } from '../rig'
 
 const SIDES = ['left', 'right'] as const
 /** A standing reel or a kite this near has the player's attention, if it is nearer by a step than the one before. */
@@ -61,6 +61,7 @@ export function Simulate({ rig }: { rig: Rig }) {
     if (rig.root) rig.root.worldToLocal(camera.getWorldPosition(rig.eye))
     if (rig.root && placeAt(rig.eye.x) !== rig.place) arrive(rig, placeAt(rig.eye.x))
     attend(rig, rig.eye)
+    lightUp(rig)
     rig.viewModel = rig.held && !rig.inVR && getViewpoint() === 'first-person'
     temp.heldFor = rig.held ? temp.heldFor + 1 : 0
     for (const flight of flights) {

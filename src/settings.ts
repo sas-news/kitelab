@@ -58,6 +58,11 @@ export const SWITCHES: readonly Switch[] = [
     },
   },
   { id: 'tangling', label: '糸のからみ', show: (rig) => (rig.tangling ? 'あり' : 'なし'), flip: (rig) => { rig.tangling = !rig.tangling } },
+  {
+    id: 'night-lights', label: '夜は凧にあかり', show: (rig) => (rig.nightLights ? 'つける' : 'つけない'),
+    // Asked for again, they are for every kite, also one that had been without.
+    flip: (rig) => { rig.nightLights = !rig.nightLights; if (rig.nightLights) for (const f of rig.flights) f.lights = null },
+  },
   { id: 'always', label: 'みんなの場所', show: (rig) => (rig.pointAlways ? 'いつも出す' : '押すと10秒'), flip: (rig) => { rig.pointAlways = !rig.pointAlways; rig.pointing = 0 } },
 ]
 
@@ -82,6 +87,7 @@ export function resetOwn(rig: Rig): void {
   rig.lineScale = Math.min(1, SKIES[rig.sky].strength)
   rig.unbreakable = null
   rig.tangling = true
+  rig.nightLights = true
   rig.pointAlways = false
   for (const f of rig.flights) f.session.sim.line.maxLength = 120
 }
