@@ -36,35 +36,44 @@ export function trimPose(air: Readonly<Vec3>, heading: number, out: Quat): Quat 
   return out;
 }
 
-/** Something hanging below the line: a point on a string, with a little drag. */
+/** Something hanging below the line: a point on a string, with a little drag. It swings out to `WIDEST` and no further. */
+const WIDEST = Math.PI / 3;
 export class Hanger {
   readonly position: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly velocity: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Where the line was last time: it moves on evenly in between, or every step would throw what hangs from it. */
+  private readonly was: Vec3 = { x: 0, y: 0, z: 0 };
   private started = false;
 
-  /** `friction` is what the suspension eats of the swing, per second. */
+  /** `friction` is what the suspension eats of the swing below the line, per second. */
   constructor(readonly length = 0.7, public friction = 0.2) {}
 
   update(delta: number, at: Readonly<Vec3>, air: Readonly<Vec3>): void {
-    const { position: p, velocity: v, length } = this;
+    const { position: p, velocity: v, was, length } = this;
     if (!this.started || Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) > 4) {
       p.x = at.x; p.y = at.y - length; p.z = at.z;
       v.x = 0; v.y = 0; v.z = 0;
+      was.x = at.x; was.y = at.y; was.z = at.z;
       this.started = true;
     }
     const steps = Math.max(1, Math.ceil(Math.min(delta, 0.1) * 120)), h = Math.min(delta, 0.1) / steps;
     if (!(h > 0)) return;
     const keep = Math.exp(-this.friction * h), blow = 0.05 * h;
+    const sx = (at.x - was.x) / steps, sy = (at.y - was.y) / steps, sz = (at.z - was.z) / steps;
+    const ux = sx / h, uy = sy / h, uz = sz / h;
     for (let i = 0; i < steps; i += 1) {
       const ox = p.x, oy = p.y, oz = p.z;
-      v.x = v.x * keep + (air.x - v.x) * blow;
-      v.y = v.y * keep - 9.81 * h;
-      v.z = v.z * keep + (air.z - v.z) * blow;
+      was.x += sx; was.y += sy; was.z += sz;
+      v.x = ux + (v.x - ux) * keep + (air.x - v.x) * blow;
+      v.y = uy + (v.y - uy) * keep - 9.81 * h;
+      v.z = uz + (v.z - uz) * keep + (air.z - v.z) * blow;
       p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
-      const dx = p.x - at.x, dy = p.y - at.y, dz = p.z - at.z, k = length / Math.max(1e-6, Math.hypot(dx, dy, dz));
-      p.x = at.x + dx * k; p.y = Math.max(0.12, at.y + dy * k); p.z = at.z + dz * k;
+      const dx = p.x - was.x, dy = p.y - was.y, dz = p.z - was.z, out = Math.hypot(dx, dz);
+      const angle = Math.min(WIDEST, Math.atan2(out, -dy)), k = out > 1e-6 ? length * Math.sin(angle) / out : 0;
+      p.x = was.x + dx * k; p.y = Math.max(0.12, was.y - length * Math.cos(angle)); p.z = was.z + dz * k;
       v.x = (p.x - ox) / h; v.y = (p.y - oy) / h; v.z = (p.z - oz) / h;
     }
+    was.x = at.x; was.y = at.y; was.z = at.z;
   }
 }
 

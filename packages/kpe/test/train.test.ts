@@ -69,6 +69,28 @@ describe('things tied into the line', () => {
     expect(face.y).toBeLessThan(-0.8);
   });
 
+  it('stays below a line that climbs fast or is thrown about', () => {
+    const still = { x: 0, y: 0, z: 0 }, tilt = (h: Hanger, at: { x: number; y: number; z: number }) =>
+      Math.atan2(Math.hypot(h.position.x - at.x, h.position.z - at.z), at.y - h.position.y);
+    // Straight up at an even pace nothing pushes it aside: whatever swing it began with dies down.
+    for (const delta of [1 / 60, 1 / 25]) {
+      const h = new Hanger(0.7, 3), at = { x: 0, y: 20, z: 0 };
+      h.update(delta, at, still);
+      at.x = 0.3;
+      for (let t = 0; t < 6; t += delta) { at.y += 9 * delta; h.update(delta, at, still); }
+      expect(tilt(h, at)).toBeLessThan(0.1);
+    }
+    const h = new Hanger(0.7, 0.8), at = { x: 0, y: 40, z: 0 };
+    let widest = 0;
+    for (let i = 0; i < 1200; i += 1) {
+      const t = i / 60;
+      at.x = 2 * Math.sin(4 * t); at.y = 40 + 1.5 * Math.sin(7 * t);
+      h.update(1 / 60, at, still);
+      widest = Math.max(widest, tilt(h, at));
+    }
+    expect(widest).toBeLessThan(Math.PI / 2 - 0.4);
+  });
+
   it('the pulleys of a Picavet calm a swing sooner than a hook does', () => {
     const swing = (friction: number) => {
       const h = new Hanger(0.7, friction), still = { x: 0, y: 0, z: 0 };

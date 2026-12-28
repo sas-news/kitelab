@@ -70,7 +70,7 @@ const then = await agree()
 check('whoever turns the board to another camera turns it for all', first[0] === first[1] && then[0] === then[1] && first[0] !== then[0], [first, then])
 for (const p of [one, two]) { await push(p.page, 'kitelab-page'); await p.page.waitForTimeout(300) }
 await push(two.page, 'kitelab-hour')
-await one.page.waitForTimeout(1000)
+for (let i = 0; i < 40 && !((await row(one, 'kitelab-hour')).includes('夕方') && (await row(two, 'kitelab-hour')).includes('夕方')); i += 1) await one.page.waitForTimeout(250)
 check('and the hour', (await row(one, 'kitelab-hour')).includes('夕方') && (await row(two, 'kitelab-hour')).includes('夕方'), [await row(one, 'kitelab-hour'), await row(two, 'kitelab-hour')])
 for (const p of [one, two]) await push(p.page, 'kitelab-page')
 // Back to the kite that is up, for what follows.
@@ -140,8 +140,8 @@ for (let i = 0; i < 6 && !await get(two, 'r.pulls.has("flat")'); i += 1) {
   await two.page.waitForTimeout(400)
 }
 check("somebody else's line can be taken hold of", await get(two, 'r.pulls.has("flat")'))
-await one.page.waitForTimeout(500)
 const pinched = () => get<number>(one, `${flying}.session.grips.length`)
+for (let i = 0; i < 40 && await pinched() !== 1; i += 1) await one.page.waitForTimeout(250)
 check('and its owner feels it', await pinched() === 1, await pinched())
 await two.page.screenshot({ path: `${out}/together-pull.png` }).catch(() => undefined)
 await two.page.keyboard.press('g')

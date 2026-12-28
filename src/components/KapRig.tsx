@@ -45,8 +45,8 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     pointBelow(view, below - SPREAD, a)
     pointBelow(view, below + SPREAD, b)
     view.wind.sample(at.x, at.y, at.z, view.time, air)
-    // Eight pulleys rub; a rod on a hook hardly does.
-    hanger.friction = mount === 'picavet' ? 0.9 : 0.12
+    // Eight pulleys rub, which is what a Picavet is for; a rod on a hook swings longer.
+    hanger.friction = mount === 'picavet' ? 3 : 0.8
     hanger.update(delta, at, air)
     const { x, y, z } = hanger.position
     swing.setFromUnitVectors(UP, c.set(at.x - x, at.y - y, at.z - z).normalize())
