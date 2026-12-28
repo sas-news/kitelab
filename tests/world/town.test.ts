@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { inView } from '../../src/components/Whereabouts'
 import { describe, expect, it } from 'vitest'
 import { PLACES, placeAt, rampart, buildings } from '../../src/places'
 import { arrive, createRig } from '../../src/rig'
@@ -85,5 +86,15 @@ describe('the shaders of the town', () => {
       const text = readFileSync(`src/town/${file}`, 'utf8')
       for (const [, code] of text.matchAll(/Shader: [^`]*`([^`]*)`/g)) expect(code!.replace(/\/\/.*/g, '').replace(/\$\{[^}]*\}/g, '0')).not.toMatch(/\b(long|short|half|fixed|input|output|sample|active|filter|common|partition|union|unsigned|cast|using)\b/)
     }
+  })
+})
+
+describe('pointing out the others', () => {
+  it('names them where they are, or at the edge of the view on their side', () => {
+    expect(inView(0, 0, -30, 0.6, 0.4)).toMatchObject({ side: 0, right: 0 })
+    expect(inView(5, 0, -30, 0.6, 0.4).side).toBe(0)
+    expect(inView(30, 0, -5, 0.6, 0.4)).toMatchObject({ right: 0.6, side: 1 })
+    expect(inView(-1, 0, 30, 0.6, 0.4)).toMatchObject({ right: -0.6, side: -1 })
+    expect(inView(0, -30, -5, 0.6, 0.4).up).toBe(-0.4)
   })
 })

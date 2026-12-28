@@ -1,10 +1,11 @@
 import { useFrame } from '@react-three/fiber'
-import { useTeleport } from '@xrift/world-components'
+import { useTeleport, useUsers } from '@xrift/world-components'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { type Group, Vector3 } from 'three'
 import { COLORS, SPAWN } from '../constants'
 import { recall, type Rig } from '../rig'
 import { BoardButton } from './SignBoard'
+import { POINT_OUT } from './Whereabouts'
 
 /** Looking down as steeply as this (the height of the gaze on a unit circle) brings the buttons up: not a glance at what one is doing. */
 const DOWN = -0.62
@@ -21,9 +22,9 @@ const NEAR = 4
 const FAR = 15
 type Offer = { home: boolean; reel: boolean }
 
-/** Wherever the player is: a look at the ground before their feet brings up the button for the way home, and calls the reel. */
+/** Wherever the player is: a look at the ground before their feet brings up the button for the way home, one that calls the reel, and one that tells where the others are. */
 export function FootMat({ rig }: { rig: Rig }) {
-  const { teleport } = useTeleport()
+  const { teleport } = useTeleport(), company = useUsers().remoteUsers.length > 0
   const mat = useRef<Group>(null)
   const [offer, setOffer] = useState<Offer | null>(null)
   const t = useMemo(() => ({ eye: new Vector3(), look: new Vector3(), to: new Vector3(), since: 0, away: 0, known: false }), [])
@@ -54,6 +55,7 @@ export function FootMat({ rig }: { rig: Rig }) {
     setOffer(next)
   })
   const press = useCallback((id: string) => {
+    if (id === 'kitelab-whereabouts') { rig.pointing = POINT_OUT; setOffer(null); t.since = -1; return }
     t.known = true
     if (id === 'kitelab-home') {
       const p = new Vector3(...SPAWN)
@@ -74,6 +76,7 @@ export function FootMat({ rig }: { rig: Rig }) {
         <group rotation={[-1.25, 0, 0]}>
           {offer.home && <BoardButton id="kitelab-home" label="はじめの場所へもどる" hint="はじめの場所へもどる" color={COLORS.red} at={[0, 0.075]} size={[0.6, 0.13]} onPress={press} />}
           {offer.reel && <BoardButton id="kitelab-call" label="リールをここへ" hint="リールを手元に呼ぶ" color={COLORS.navy} at={[0, -0.075]} size={[0.6, 0.13]} onPress={press} />}
+          {company && <BoardButton id="kitelab-whereabouts" label="みんなの場所" hint="ほかの人の場所を10秒だけ出す" color="#4d7f52" at={[0, 0.225]} size={[0.6, 0.13]} onPress={press} />}
         </group>
       )}
     </group>

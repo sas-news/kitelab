@@ -58,6 +58,7 @@ export const SWITCHES: readonly Switch[] = [
     },
   },
   { id: 'tangling', label: '糸のからみ', show: (rig) => (rig.tangling ? 'あり' : 'なし'), flip: (rig) => { rig.tangling = !rig.tangling } },
+  { id: 'always', label: 'みんなの場所', show: (rig) => (rig.pointAlways ? 'いつも出す' : '押すと10秒'), flip: (rig) => { rig.pointAlways = !rig.pointAlways; rig.pointing = 0 } },
 ]
 
 /** The nearest value a slider can stand at, `t` of the way along it. */
@@ -81,5 +82,6 @@ export function resetOwn(rig: Rig): void {
   rig.lineScale = Math.min(1, SKIES[rig.sky].strength)
   rig.unbreakable = null
   rig.tangling = true
+  rig.pointAlways = false
   for (const f of rig.flights) f.session.sim.line.maxLength = 120
 }

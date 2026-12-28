@@ -13,6 +13,8 @@ import { Surface } from './Surface'
 /** At the same spot in either place, so that one knows where to find the way back: ahead and to the left, over the board. */
 const AT = new Vector3(-8, 0, -9.5), TURN = Math.atan2(-AT.x, SPAWN[2] - AT.z)
 const HALF = 1.15, TALL = 3.1
+/** Clear above its sign. */
+export const OVER_GATE = new Vector3(AT.x, TALL + 1.75, AT.z)
 /** The arch rests at this height on its piers, as broad as they are, and is made of so many stones. */
 const SPRING = TALL - HALF, RIM = 0.48, STONES = 11
 /** The stones of the arch, cut round inside and out; the one in the middle stands out a little. */

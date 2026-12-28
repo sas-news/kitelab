@@ -1,6 +1,6 @@
 import { Text } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { Interactable, useXRift } from '@xrift/world-components'
+import { Interactable, useUsers, useXRift } from '@xrift/world-components'
 import { Suspense, useCallback, useRef, useState } from 'react'
 import { COLORS, FONT_PATH, SKY_LEVELS } from '../constants'
 import { HOUR_ORDER, HOURS, type Look } from '../graphics'
@@ -9,6 +9,7 @@ import { recall, setSky, type Rig } from '../rig'
 import { resetOwn, resetShared, SLIDES, SWITCHES, WIND_SLIDE } from '../settings'
 import { BoardSlider } from './BoardSlider'
 import { Surface } from './Surface'
+import { POINT_OUT } from './Whereabouts'
 
 const PURPLE = '#8a3b7a', GREEN = '#4d7f52', GREY = '#59656d', PALE = '#ebe3cd'
 
@@ -70,6 +71,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
   const { baseUrl } = useXRift()
   const font = `${baseUrl}${FONT_PATH}`
   const [device, setDevice] = useState<Device>(detectFlatDevice)
+  const company = useUsers().remoteUsers.length > 0
   const [page, setPage] = useState<'main' | 'settings'>('main')
   // The rig is plain mutable state; redraw the board after every press.
   const [, setPresses] = useState(0)
@@ -93,6 +95,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     else if (id === 'guides') onLook({ ...look, guides: !look.guides })
     else if (id === 'page') setPage((p) => (p === 'main' ? 'settings' : 'main'))
     else if (id === 'recall') recall(rig)
+    else if (id === 'where') rig.pointing = POINT_OUT
     else if (id === 'reset') { resetShared(rig); onLook({ ...look, hour: 'noon' }) }
     else if (id === 'reset-own') { resetOwn(rig); onLook({ ...look, guides: true }) }
     else SWITCHES.find((s) => s.id === id)?.flip(rig)
@@ -139,9 +142,10 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           {button('launch', '凧を揚げなおす', '揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
           {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
-          {look.guides && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、元の場所へもどれます</Text>}
-          {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, 0.755, 0.01]} anchorY="middle">
-            {'糸も凧も手で持てます。空と風は全員同じです\nこうした説明は「くわしい設定」で消せます'}
+          {company && button('where', 'みんなの場所', 'ほかの人の場所を10秒だけ出す', COLORS.navy, [0, 0.872], [0.8, 0.1])}
+          {look.guides && !company && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、元の場所へもどれます</Text>}
+          {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, company ? 0.732 : 0.755, 0.01]} anchorY="middle">
+            {`${company ? '足もとを見ると、元の場所へもどれます\n' : ''}糸も凧も手で持てます。空と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
           </Text>}
         </group>
       ) : (
@@ -162,7 +166,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
             ...SWITCHES.map((s) => [s.id, s.label, s.show(rig)] as const),
             ['graphics', '画質', look.graphics === 'real' ? 'リアルβ' : 'ふつう'] as const, ['guides', '操作の説明', look.guides ? '出す' : '出さない'] as const,
           ].map(([id, label, value], i) => <BoardRow key={id} id={`kitelab-${id}`} label={label} value={value} at={[0.42, 1.472 - i * 0.1]} width={0.8} onPress={press} />)}
-          {button('reset-own', 'リセット', '自分の設定を初期値に', GREEN, [0.63, 1.062], [0.38, 0.088])}
+          {button('reset-own', 'リセット', '自分の設定を初期値に', GREEN, [0.63, 0.962], [0.38, 0.088])}
           {button('page', 'とじる', 'もとの看板にもどる', GREY, [0.42, 0.66], [0.8, 0.14])}
         </group>
       )}

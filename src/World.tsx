@@ -19,6 +19,7 @@ import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
 import { SharedSky } from './components/SharedSky'
 import { SignBoard } from './components/SignBoard'
+import { Whereabouts } from './components/Whereabouts'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
 import { isHour, LookContext, type Look } from './graphics'
@@ -69,6 +70,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Suspense fallback={null}><FootMat rig={rig} /></Suspense>
       <OffHandGuide rig={rig} />
       <Others rig={rig} />
+      <Whereabouts rig={rig} />
       <Suspense fallback={null}><Portals rig={rig} /></Suspense>
       {/* The boards are each player's own, and wherever they are. */}
       <group position={[rig.place.x, 0, 0]}>
