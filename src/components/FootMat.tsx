@@ -22,8 +22,8 @@ const AHEAD = 0.55, HEIGHT = 0.16, AWAY = Math.cos(1.15), LINGER = 0.8
 const NEAR = 4
 /** From here on, players are told about it. */
 const FAR = 15
-/** One leap ahead; and somebody nearer than that can as well be walked to. */
-const STRIDE = 30, WALK = 10, MOST = 3, PURPLE = '#8a3b7a', GREEN = '#4d7f52'
+/** Somebody nearer than that can as well be walked to. */
+const WALK = 10, MOST = 3, PURPLE = '#8a3b7a'
 type Offer = { home: boolean; reel: boolean; people: { id: string; name: string }[] }
 
 /** Whether one can stand there: on the ground of a place, and not in a wall. */
@@ -33,7 +33,7 @@ export function standable(x: number, z: number): boolean {
   return inside(u, z) > 6 && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => !buildings(x + a!, 1, z + b!, { depth: 0, nx: 0, ny: 0, nz: 0 }))
 }
 
-/** Wherever the player is: a look at the ground before their feet brings up the button for the way home, one that calls the reel, one that takes them a good way ahead, and those that take them to the others: running there is slow, and a kite in the hand comes along. */
+/** Wherever the player is: a look at the ground before their feet brings up the button for the way home, one that calls the reel, and those that take them to the others: running there is slow, and a kite in the hand comes along. */
 export function FootMat({ rig }: { rig: Rig }) {
   const { teleport } = useTeleport(), { remoteUsers, getMovement } = useUsers()
   const mat = useRef<Group>(null)
@@ -89,14 +89,6 @@ export function FootMat({ rig }: { rig: Rig }) {
       }
       setOffer(null); t.since = -1; return
     }
-    if (id === 'kitelab-ahead') {
-      const { eye } = t, way = mat.current!.rotation.y + Math.PI
-      for (let far = STRIDE; far > 3; far -= 1.5) {
-        const x = eye.x + Math.sin(way) * far, z = eye.z + Math.cos(way) * far
-        if (placeAt(x) === rig.place && standable(x, z)) { go(x, z, MathUtils.radToDeg(way + Math.PI)); break }
-      }
-      setOffer(null); t.since = -0.6; return
-    }
     t.known = true
     if (id === 'kitelab-home') {
       const p = new Vector3(...SPAWN)
@@ -117,9 +109,8 @@ export function FootMat({ rig }: { rig: Rig }) {
         <group rotation={[-1.25, 0, 0]}>
           {offer.home && <BoardButton id="kitelab-home" label="はじめの場所へもどる" hint="はじめの場所へもどる" color={COLORS.red} at={[0, 0.075]} size={[0.6, 0.13]} onPress={press} />}
           {offer.reel && <BoardButton id="kitelab-call" label="リールをここへ" hint="リールを手元に呼ぶ" color={COLORS.navy} at={[0, -0.075]} size={[0.6, 0.13]} onPress={press} />}
-          <BoardButton id="kitelab-ahead" label={`前へ ${STRIDE}m 進む`} hint="向いている方へ一気に進む" color={GREEN} at={[0, 0.225]} size={[0.6, 0.13]} onPress={press} />
-          {remoteUsers.length > 0 && <BoardButton id="kitelab-whereabouts" label="みんなの場所" hint="ほかの人の場所を10秒だけ出す" color="#59656d" at={[0, 0.375]} size={[0.6, 0.13]} onPress={press} />}
-          {offer.people.map(({ id, name }, i) => <BoardButton key={id} id={`kitelab-to-${id}`} label={`${name.slice(0, 10)} のところへ`} hint="この人のそばへ行く" color={PURPLE} at={[0, 0.525 + i * 0.15]} size={[0.6, 0.13]} onPress={press} plainFont />)}
+          {remoteUsers.length > 0 && <BoardButton id="kitelab-whereabouts" label="みんなの場所" hint="ほかの人の場所を10秒だけ出す" color="#59656d" at={[0, 0.225]} size={[0.6, 0.13]} onPress={press} />}
+          {offer.people.map(({ id, name }, i) => <BoardButton key={id} id={`kitelab-to-${id}`} label={`${name.slice(0, 10)} のところへ`} hint="この人のそばへ行く" color={PURPLE} at={[0, 0.375 + i * 0.15]} size={[0.6, 0.13]} onPress={press} plainFont />)}
         </group>
       )}
     </group>

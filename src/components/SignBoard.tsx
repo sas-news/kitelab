@@ -147,9 +147,9 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
           {company && button('where', 'みんなの場所', 'ほかの人の場所を10秒だけ出す', COLORS.navy, [0, 0.872], [0.8, 0.1])}
-          {look.guides && !company && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、もどる・一気に進むボタン</Text>}
+          {look.guides && !company && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、もどるボタン</Text>}
           {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, company ? 0.732 : 0.755, 0.01]} anchorY="middle">
-            {`${company ? '足もとを見ると、もどる・一気に進む・人のところへ\n' : ''}糸も凧も手で持てます。空と時刻と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
+            {`${company ? '足もとを見ると、もどる・人のところへ\n' : ''}糸も凧も手で持てます。空と時刻と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
           </Text>}
         </group>
       ) : (
