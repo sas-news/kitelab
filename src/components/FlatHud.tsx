@@ -158,9 +158,14 @@ export function FlatHud({ rig }: { rig: Rig }) {
     // What the thing in hand is for need be said only once, when it has been taken up.
     const tool = how === null || t.since < READ ? how : doing === 'line' ? held : ''
     const next = !guides ? '' : rig.aimed ? `${words.use}：${String(rig.aimed.userData.interactionText ?? 'えらぶ')}` : tool ?? held
-    // Full-width glyphs are one em each: shrink a long hint to fit a phone held upright.
-    hintGroup.current?.position.set(0, wide ? -halfH * 0.72 : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
-    hintGroup.current?.scale.setScalar(Math.min(unit * 0.075, halfW * 1.86 / Math.max(1, next.length)))
+    // Full-width glyphs are one em each: shrink a long hint to fit. Wide screen: along the top, beside the
+    // figures and centred if there is room, as XRift's microphone button is in the middle at the bottom.
+    const from = wide ? scopeX + statusSize * 0.58 : -halfW * 0.96, ems = next.length + 1.2
+    const hintSize = Math.min(unit * 0.075, (halfW * 0.96 - from) / ems)
+    hintGroup.current?.position.set(
+      wide ? Math.max(0, from + hintSize * ems / 2) : 0,
+      wide ? statusY : MathUtils.lerp(statusY - statusSize * 0.3, scopeY - radius * 1.32 - unit * 0.06, t.open), -1)
+    hintGroup.current?.scale.setScalar(hintSize)
     if (next !== hint) setHint(next)
 
     // Every other frame is plenty for a small window.
