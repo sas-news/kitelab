@@ -1,4 +1,5 @@
-import { ASSIST, DEFAULT_WIND, neverSnaps, setGoal, setSky, type Rig } from './rig'
+import { lineFor, LONGEST_LINE } from '@kitelab/kpe'
+import { ASSIST, DEFAULT_WIND, neverSnaps, setGoal, setSky, TRIAL, type Rig } from './rig'
 
 /** A number to slide between two ends. */
 export interface Slide {
@@ -8,6 +9,8 @@ export interface Slide {
   label: string
   range: readonly [number, number]
   step: number
+  /** Above 1 the low end has more of the track. */
+  curve?: number
   get: (rig: Rig) => number
   set: (rig: Rig, value: number) => void
   show: (value: number) => string
@@ -43,7 +46,7 @@ export const SLIDES: readonly Slide[] = [
     set: (rig, v) => { rig.unbreakable = v > STRONGEST + 0.01; rig.lineScale = Math.min(STRONGEST, v) },
   },
   {
-    id: 'length', shared: false, label: '糸の長さ', range: [60, 300], step: 20, show: (v) => `${v}m`,
+    id: 'length', shared: false, label: '糸の長さ', range: [60, LONGEST_LINE], step: 20, show: (v) => `${v}m`,
     get: (rig) => rig.session.sim.line.maxLength,
     set: (rig, v) => { for (const f of rig.flights) f.session.sim.line.maxLength = v },
   },
@@ -63,13 +66,18 @@ export const SWITCHES: readonly Switch[] = [
     flip: (rig) => { rig.nightLights = !rig.nightLights; if (rig.nightLights) for (const f of rig.flights) f.lights = null },
   },
   { id: 'always', label: 'みんなの場所', show: (rig) => (rig.pointAlways ? 'いつも出す' : '押すと10秒'), flip: (rig) => { rig.pointAlways = !rig.pointAlways; rig.pointing = 0 } },
+  { id: 'heft', label: '引きの手ごたえ', show: (rig) => (rig.heft ? 'あり' : 'なし'), flip: (rig) => { rig.heft = !rig.heft } },
+  ...(TRIAL ? [{ id: 'trial', label: 'おためし（公開前だけ）', show: (rig: Rig) => (rig.trial ? '全部使う' : 'しない'), flip: (rig: Rig) => { rig.trial = !rig.trial; rig.refresh() } }] : []),
 ]
 
 /** The nearest value a slider can stand at, `t` of the way along it. */
-export function valueAt({ range: [min, max], step }: Pick<Slide, 'range' | 'step'>, t: number): number {
-  const value = Math.round((min + Math.min(1, Math.max(0, t)) * (max - min)) / step) * step
+export function valueAt({ range: [min, max], step, curve = 1 }: Pick<Slide, 'range' | 'step' | 'curve'>, t: number): number {
+  const value = Math.round((min + Math.min(1, Math.max(0, t)) ** curve * (max - min)) / step) * step
   return Math.min(max, Math.max(min, Number(value.toFixed(6))))
 }
+
+/** And how far along that is, 0 to 1. */
+export const partOf = ({ range: [min, max], curve = 1 }: Pick<Slide, 'range' | 'curve'>, value: number): number => Math.min(1, Math.max(0, (value - min) / (max - min))) ** (1 / curve)
 
 /** Back to the chosen sky as it comes, for everybody. What is the player's own stays as it is. */
 export function resetShared(rig: Rig): void {
@@ -85,5 +93,7 @@ export function resetOwn(rig: Rig): void {
   rig.tangling = true
   rig.nightLights = true
   rig.pointAlways = false
-  for (const f of rig.flights) f.session.sim.line.maxLength = 120
+  rig.heft = true
+  rig.trial = false
+  for (const f of rig.flights) f.session.sim.line.maxLength = Math.max(120, lineFor(f.design))
 }

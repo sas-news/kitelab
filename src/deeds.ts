@@ -1,19 +1,20 @@
 import type { WorldStorageContextValue } from '@xrift/world-components'
+import { trainSpacing } from '@kitelab/kpe'
 import { isArt, type Art } from './art'
 import { isFair, type Rig } from './rig'
 import { inside } from './town/plan'
 
 /**
- * 実績: what a player has done here, and what that opens up. None of it takes a changed line or a
+ * 実績: going through them shows what can be done here, all but a few hidden ones. What a player has done here, and what that opens up. None of it takes a changed line or a
  * sky made easier by hand: all can be done with everything as it comes.
  */
 export type Reward = 'word' | 'giant' | 'dragon' | 'gold'
-export interface Deed { id: string; name: string; how: string }
+export interface Deed { id: string; name: string; how: string; /** Not on the board until it has been done. */ hidden?: true }
 export const DEEDS: readonly Deed[] = [
   { id: 'up', name: '初めての空', how: '高さ20mまで揚げる' },
   { id: 'high', name: '高く高く', how: '高さ80mまで揚げる' },
-  { id: 'cloud', name: '壁の倍', how: '壁の街で高さ100mまで揚げる' },
   { id: 'long', name: 'ひと休み', how: '3分落とさずに揚げる' },
+  { id: 'endure', name: 'どっしり', how: '10分落とさずに揚げる' },
   { id: 'hard', name: '風を読む', how: 'そのままの「きびしい」空で2分揚げる' },
   { id: 'wild', name: '何でも来い', how: 'そのままの「理不尽」な空で1分揚げる' },
   { id: 'throw', name: '手投げ', how: '凧を手で持って投げ、10mまで揚げる' },
@@ -28,6 +29,13 @@ export const DEEDS: readonly Deed[] = [
   { id: 'giant', name: '力くらべ', how: '大凧を1分揚げる' },
   { id: 'dragon', name: '龍、天へ', how: '龍を50mまで揚げる' },
   { id: 'days', name: 'また来た', how: '別の日に3回来る' },
+  { id: 'cloud', name: '壁の倍', how: '壁の街で高さ100mまで揚げる', hidden: true },
+  { id: 'half', name: '日が暮れる', how: '30分落とさずに揚げる', hidden: true },
+  { id: 'top', name: '豆つぶ', how: '高さ200mまで揚げる', hidden: true },
+  { id: 'last', name: '最後の一枚', how: 'カメラをつけた凧の糸が切れる', hidden: true },
+  { id: 'river', name: '天の川', how: '夜に、あかりをつけた6連凧を1分揚げる', hidden: true },
+  { id: 'far', name: 'はなればなれ', how: '40m以上あけた連凧を3つとも揚げる', hidden: true },
+  { id: 'two', name: '二刀流', how: '凧を2つ同時に1分揚げる', hidden: true },
 ]
 export const REWARDS: readonly { id: Reward; name: string; how: string; open: (done: ReadonlySet<string>) => boolean }[] = [
   { id: 'word', name: '文字入りの凧', how: '「連なる」を達成', open: (d) => d.has('train') },
@@ -35,6 +43,8 @@ export const REWARDS: readonly { id: Reward; name: string; how: string; open: (d
   { id: 'dragon', name: '龍', how: '実績を8つ達成', open: (d) => d.size >= 8 },
   { id: 'gold', name: '金の凧', how: '「また来た」を達成', open: (d) => d.has('days') },
 ]
+export const OPEN = DEEDS.filter((d) => !d.hidden), HIDDEN = DEEDS.filter((d) => d.hidden)
+export const canUse = (rig: Rig, id: string): boolean => rig.trial || isOpen(rig.deeds, id)
 export const isOpen = (done: ReadonlySet<string>, id: string): boolean => REWARDS.find((r) => r.id === id)?.open(done) ?? true
 
 /** What is kept of a player from one visit to the next. */
@@ -93,6 +103,8 @@ export class Witness {
   private readonly clocks = new Map<number, Clock>()
   private since = 0
   private shots = 0
+  /** How long there have been two up. */
+  private both = 0
   /** What has been done now. `painted` tells the player's own pictures. */
   watch(rig: Rig, delta: number, painted: (mark: number) => boolean): string[] {
     this.since += Math.min(delta, 0.5)
@@ -106,6 +118,7 @@ export class Witness {
       let clock = this.clocks.get(f.tag)
       if (!clock) { clock = { night: 0, hard: 0, wild: 0, knot: 0, thrown: false, run: 0, sky: rig.sky }; this.clocks.set(f.tag, clock) }
       const { session, design } = f, { phase, airTime, height } = session, up = phase === 'flying' && !f.cut && height > 3
+      if (phase === 'lost' && design.camera !== 'none' && airTime > 5) done.push('last')
       if (phase === 'carried') clock.thrown = true
       else if (phase !== 'flying') clock.thrown = false
       if (f.maker !== rig.maker && f.held) done.push('gift')
@@ -123,7 +136,12 @@ export class Witness {
       if (height >= 20) done.push('up')
       if (height >= 80) done.push('high')
       if (town && height >= 100) done.push('cloud')
+      if (height >= 200) done.push('top')
       if (airTime >= 180) done.push('long')
+      if (airTime >= 600) done.push('endure')
+      if (airTime >= 1800) done.push('half')
+      if (design.train === 5 && design.lights && clock.night >= 60) done.push('river')
+      if (design.train >= 2 && design.gap >= 40 && height > 30 && f.flying > design.train * trainSpacing(design) + 2) done.push('far')
       if (clock.night >= 60) done.push('night')
       if (clock.hard >= 120) done.push('hard')
       if (clock.wild >= 60) done.push('wild')
@@ -135,6 +153,8 @@ export class Witness {
       const { x, z } = f.render.position
       if (town && height > 50 && inside(x - rig.place.x, z) < 0) done.push('wall')
     }
+    this.both = rig.flights.filter((f) => f.session.phase === 'flying' && !f.cut && f.session.height > 3).length >= 2 ? this.both + step : 0
+    if (this.both >= 60) done.push('two')
     if (rig.shots !== this.shots) { this.shots = rig.shots; if (rig.shotFrom >= 30) done.push('photo') }
     return done
   }

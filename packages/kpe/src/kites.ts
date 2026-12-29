@@ -56,12 +56,12 @@ export const KITES: Readonly<Record<KiteId, Readonly<KiteConfig>>> = Object.free
     noseY: 0.6, tailY: -0.6, wings: [...cell(0.6, 0.18), ...cell(-0.18, -0.6)],
     bridle: bridle(0.24, 0.62), tailDragArea: 0, tailMass: 0, stiff: true,
   }),
-  // 大凧: a rectangle of paper as large as a room's floor, bowed back a little, on many legs of bridle.
+  // 大凧: more than six metres of paper, bowed back a little, on many legs of bridle.
   giant: kite({
-    lineStrength: 900,
-    mass: 1.35, addedMass: 1.5, inertia: { x: 1.7, y: 1.2, z: 2.6 },
-    noseY: 1.6, tailY: -1.6, wings: [swept(1.3, 0.2, [1.6, 1.6], [-1.6, -1.6])],
-    bridle: bridle(1.05, 0.4), tailDragArea: 0.7, tailMass: 0.25,
+    lineStrength: 1300,
+    mass: 4.6, addedMass: 6, inertia: { x: 20, y: 14, z: 30 },
+    noseY: 3.2, tailY: -3.2, wings: [swept(2.6, 0.2, [3.2, 3.2], [-3.2, -3.2])],
+    bridle: bridle(2.1, 0.8), tailDragArea: 2.8, tailMass: 0.8,
   }),
   // 龍: the head carries, and a long body of discs streams behind it like a tail that has some lift of its own.
   dragon: kite({

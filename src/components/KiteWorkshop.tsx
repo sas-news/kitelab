@@ -5,8 +5,8 @@ import { TextInput, useXRift } from '@xrift/world-components'
 import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { DoubleSide, type Group } from 'three'
 import { type Look, LookContext, useLook } from '../graphics'
-import { isOpen } from '../deeds'
-import { COLORS, FONT_PATH } from '../constants'
+import { canUse } from '../deeds'
+import { BRUSH_PATH, COLORS, FONT_PATH } from '../constants'
 import { WORKSHOP } from '../lobby'
 import { canAdd, type Rig } from '../rig'
 import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, KITE_LOOKS, sameDesign, warning } from '../kites'
@@ -21,7 +21,7 @@ import { Surface } from './Surface'
 const GREEN = '#4d7f52', GREY = '#59656d'
 /** The preview is this much smaller than the kite, so that sizes can be compared. */
 const PREVIEW = 0.27
-const ORDER = ['shape', 'size', 'color', 'word', 'tail', 'style', 'extra', 'train', 'gap', 'line']
+const ORDER = ['shape', 'size', 'color', 'word', 'tail', 'style', 'extra', 'train', 'gap', 'camera', 'line']
 /** Heights of the rows, from the lowest up: sliders need a little more room. */
 const ROWS = ORDER.map((_, i) => ORDER.slice(i + 1).reduce((y, id, k) => y + (tall(id) + tall(ORDER[i + k]!)) / 2, 1.04))
 const TOP = ROWS[0]! + 0.11
@@ -47,23 +47,22 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
   const [draft, setDraft] = useState(design)
   // While a slider moves, the sample follows as fast as it can be built, and the knob does not wait for it.
   const sample = useDeferredValue(draft)
-  const [now] = useState(() => ({ draft, camera: design.camera }))
+  const [now] = useState(() => ({ draft }))
   now.draft = draft
   // Lights come and go with the night by themselves.
   useEffect(() => { setDraft((d) => (d.lights === design.lights ? d : { ...d, lights: design.lights })) }, [design.lights])
   useEffect(() => { setDraft((d) => (d.paint === design.paint ? d : { ...d, paint: design.paint })) }, [design.paint])
   const write = useCallback((value: string) => setDraft((d) => withWord(d, value)), [])
-  now.camera = design.camera
+  useEffect(() => { setDraft((d) => (d.camera === design.camera ? d : { ...d, camera: design.camera })) }, [design.camera])
   const press = useCallback((name: string) => {
     const id = name.replace('kitelab-kite-', '')
-    if (id === 'apply') onApply({ ...now.draft, camera: now.camera })
-    else if (id === 'add') onAdd({ ...now.draft, camera: 'none' })
+    if (id === 'apply') onApply(now.draft)
+    else if (id === 'add') onAdd(now.draft)
     else if (id === 'remove') onRemove()
     else if (id === 'which') onChoose()
-    else setDraft((d) => changeDesign(d, id, (what) => isOpen(rig.deeds, what)))
+    else setDraft((d) => changeDesign(d, id, (what) => canUse(rig, what)))
   }, [rig, now, onAdd, onApply, onChoose, onRemove])
-  // The camera is put on at its own board, and stays on whichever kite is chosen here.
-  const look = KITE_LOOKS[draft.shape], caution = warning(draft), current = sameDesign({ ...draft, camera: design.camera }, design)
+  const look = KITE_LOOKS[draft.shape], caution = warning(draft), current = sameDesign(draft, design), hung = current ? 'いま揚げている凧' : sameDesign({ ...draft, camera: design.camera }, design) ? (draft.camera === 'none' ? 'カメラをはずす' : 'カメラをつける') : 'この凧にする'
   const built = useMemo(() => buildKite(draft), [draft])
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number]) => (
     <BoardButton key={id} id={`kitelab-kite-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} />
@@ -97,7 +96,7 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
 
       {ORDER.map((id, i) => {
         const at: [number, number] = [0.4, ROWS[i]!]
-        if (id === 'word') return <WordRow key={id} word={draft.word} at={at} locked={!isOpen(rig.deeds, 'word')} train={!isSingle(draft)} onWrite={write} />
+        if (id === 'word') return <WordRow key={id} word={draft.word} at={at} locked={!canUse(rig, 'word')} train={!isSingle(draft)} onWrite={write} />
         // Neither goes up in a row with others.
         if (isSingle(draft) && (id === 'train' || id === 'gap')) return id === 'gap' ? null : <group key={id}>{text(`${look.label}は1つだけで揚げます`, 0.036, at[0], at[1], GREY)}</group>
         const slide = DESIGN_SLIDES.find((d) => d.id === id), row = DESIGN_ROWS.find((d) => d.id === id)
@@ -105,7 +104,7 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
         return row && <BoardRow key={id} id={`kitelab-kite-${id}`} label={row.label} value={row.show(draft)} at={at} width={0.76} onPress={press} />
       })}
       {text(`糸の強さ ${built.lineStrength.toFixed(0)}N　重さ 100mで${(DEFAULT_LINE.density * (built.lineWeight ?? 1) * 1e5).toFixed(0)}g`, 0.034, 0.4, 0.958, GREY)}
-      {button('apply', current ? 'いま揚げている凧' : 'この凧にする', 'この凧に替える', current ? GREEN : COLORS.red, [0.4, 0.82], [0.76, 0.14])}
+      {button('apply', hung, 'この凧に替える', current ? GREEN : COLORS.red, [0.4, 0.82], [0.76, 0.14])}
       {room && button('add', 'もう1つ出す', 'もう1つ出す（1人3つまで）', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}
       {count > 1 && button('remove', '片づける', '片づける', GREY, room ? [-0.63, 0.735] : [-0.43, 0.735], [0.36, 0.13])}
       {guides && text('置いたリールは、ほかの人も使えます', 0.034, 0.4, 0.69, GREY)}
@@ -125,11 +124,11 @@ function WordRow({ word, at, locked, train, onWrite }: { word: string; at: [numb
   const { baseUrl } = useXRift(), style = { font: `${baseUrl}${FONT_PATH}`, anchorY: 'middle' as const }
   return (
     <group position={[at[0], at[1], 0.004]}>
-      <TextInput id="kitelab-kite-word" value={word} placeholder="凧に書く文字" maxLength={LONGEST_WORD} onSubmit={onWrite} disabled={locked} interactionText={locked ? '3連以上の凧を1分揚げると使えます' : train ? '1つに1文字、6文字まで' : '1文字書く'}>
+      <TextInput id="kitelab-kite-word" value={word} placeholder="凧に書く文字" maxLength={LONGEST_WORD} onSubmit={onWrite} disabled={locked} interactionText={locked ? 'まだ使えません' : train ? '1つに1文字、6文字まで' : '1文字書く'}>
         <mesh><boxGeometry args={[0.76, 0.088, 0.016]} /><Surface color={locked ? '#ddd8ca' : '#ebe3cd'} kind="paper" glow={0.25} /></mesh>
       </TextInput>
-      <Text {...style} fontSize={0.038} color={GREY} position={[-0.35, 0, 0.012]} anchorX="left">文字</Text>
-      <Suspense fallback={null}><Text {...style} font={word && !locked ? undefined : style.font} fontSize={locked ? 0.032 : 0.048} color={locked ? GREY : COLORS.navy} position={[0.305, 0, 0.012]} anchorX="right">{locked ? '3連凧を1分揚げると書けます' : word || 'なし'}</Text></Suspense>
+      <Text {...style} fontSize={0.038} color={GREY} position={[-0.35, 0, 0.012]} anchorX="left">{locked ? '？？？' : '文字'}</Text>
+      <Suspense fallback={null}><Text {...style} font={word && !locked ? `${baseUrl}${BRUSH_PATH}` : style.font} fontSize={locked ? 0.032 : 0.048} color={locked ? GREY : COLORS.navy} position={[0.305, 0, 0.012]} anchorX="right">{locked ? '' : word || 'なし'}</Text></Suspense>
       {!locked && <Text {...style} fontSize={0.05} color={GREY} position={[0.345, 0, 0.012]} anchorX="center">›</Text>}
     </group>
   )
@@ -143,7 +142,7 @@ function Preview({ design }: { design: KiteDesign }) {
     sway.current?.rotation.set(-0.12 + 0.05 * Math.sin(t * 1.3), 0.45 * Math.sin(t * 0.6), 0.07 * Math.sin(t * 1.1))
   })
   return (
-    <group position={[-0.43, 1.62, 0.16]} scale={design.shape === 'giant' ? PREVIEW * 0.42 : design.shape === 'dragon' ? PREVIEW * 0.75 : PREVIEW}>
+    <group position={[-0.43, 1.62, 0.16]} scale={design.shape === 'giant' ? PREVIEW * 0.21 : design.shape === 'dragon' ? PREVIEW * 0.75 : PREVIEW}>
       <group ref={sway}>
         <KiteModel design={design} strings={false} />
         {design.shape === 'dragon' && design.tail > 0 && <DragonSample design={design} />}

@@ -51,7 +51,7 @@ export function Simulate({ rig }: { rig: Rig }) {
   const { getMovement } = useUsers()
   const audio = useRef<KiteAudio | null>(null)
   const temp = useMemo(() => ({
-    reelHand: { left: new LineHaptics(), right: new LineHaptics() }, lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
+    reelHand: { left: new LineHaptics(), right: new LineHaptics() }, lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, cheers: 0, usual: 0, tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
   }), [])
 
   useEffect(() => () => { audio.current?.dispose(); audio.current = null }, [])
@@ -135,6 +135,7 @@ export function Simulate({ rig }: { rig: Rig }) {
       }
     }
     tieKnots(rig)
+    if (rig.cheers !== temp.cheers) { temp.cheers = rig.cheers; audio.current?.cheer() }
     if (rig.shots !== temp.shots) { temp.shots = rig.shots; audio.current?.shutter() }
 
     const { sim } = session
@@ -148,9 +149,10 @@ export function Simulate({ rig }: { rig: Rig }) {
     }
     wind.sample(rig.tip.x, rig.tip.y, rig.tip.z, sim.time, temp.air)
     const pull = session.phase === 'flying' ? sim.tension : 0
+    temp.usual += (pull - temp.usual) * (1 - Math.exp(-1.1 * delta))
     audio.current?.update(Math.hypot(temp.air.x, temp.air.z), pull, session.lineOut,
       // The bow at the nose, louder the closer the kite.
-      rig.design.hummer && session.phase === 'flying' ? sim.airSpeed / (1 + rig.tip.distanceTo(rig.render.position as Vector3) * 0.05) : 0)
+      rig.design.hummer && session.phase === 'flying' ? sim.airSpeed / (1 + rig.tip.distanceTo(rig.render.position as Vector3) * 0.05) : 0, pull > 0 && rig.held ? session.strain : 0, pull > 0 && rig.held ? (pull - temp.usual) / (14 + temp.usual * 0.7) : 0)
     if (!rig.inVR) return
     const ms = performance.now()
     // Every reel in the hand is felt there, also one in either. Whoever has the line feels the kite; the reel hand then only feels a little.

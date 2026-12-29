@@ -8,7 +8,7 @@ import type { Knot } from './tangles'
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 9
+const VERSION = 10
 const FIELDS = 61
 const TAG = 33
 /** How often it has changed hands and who has it now; what it is doing; and how the reel is turned. */

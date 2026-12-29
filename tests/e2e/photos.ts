@@ -4,7 +4,7 @@
  */
 import { mkdir } from 'node:fs/promises'
 import type { Page } from 'playwright'
-import { check, launch, open, out, push } from './common'
+import { hang, check, launch, open, out, push } from './common'
 
 await mkdir(out, { recursive: true })
 const browser = await launch(), context = await browser.newContext({ viewport: { width: 640, height: 360 } })
@@ -16,7 +16,7 @@ const has = (on: Page, id: string) => on.evaluate(`(() => { let t = window.kitel
 const until = async (test: () => Promise<boolean>, seconds = 40) => { for (let i = 0; i < seconds * 2; i += 1) { if (await test()) return true; await page.waitForTimeout(500) } return false }
 const turnRound = (on: Page) => on.evaluate(`(() => { const c = window.kitelab.root.__r3f.root.getState().camera; c.lookAt(c.position.x, 1.6, 30) })()`)
 
-await push(page, 'kitelab-kap-mount')
+await hang(page)
 await page.evaluate('window.kitelab.session.launch()')
 check('the camera goes up', await until(() => page.evaluate('window.kitelab.kap.out') as Promise<boolean>))
 await push(page, 'kitelab-kap-shoot')

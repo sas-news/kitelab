@@ -2,9 +2,9 @@ import { Kap } from './kap'
 import type { Peer } from './net'
 import { OffHand } from './offhand'
 import { Hands, type Side } from './platform/hands'
-import { type Snag, type Tangle, buildKite, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
-import type { Land } from './land'
-import { type Place, PLACES, rampart, buildings } from './places'
+import { type Snag, type Tangle, buildKite, lineFor, type CameraMount, usualDesign, type KiteDesign, FlightSession, SKIES, Weather, type KiteId, type Sky, type RenderState, type SkyId, type WindField } from '@kitelab/kpe'
+import { EDGE, heightAt, type Land } from './land'
+import { type Place, placeAt, PLACES, rampart, buildings } from './places'
 import type { Knot } from './tangles'
 import { Euler, type Object3D, Vector3, Quaternion, type WebGLRenderTarget } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
@@ -253,6 +253,12 @@ export interface Rig extends OfFlight {
   readonly painted: Set<number>
   /** The longest flight of this visit under each of the hard skies, seconds. */
   readonly runs: { hard: number; wild: number }
+  /** Everything can be used without having been earned, see TRIAL. */
+  trial: boolean
+  /** On a flat screen the pull is to be seen in the picture, and felt where the phone can shake. */
+  heft: boolean
+  /** Deeds done, for the sound of it. */
+  cheers: number
   /** The player takes part in kite fighting. */
   duel: boolean
   /** The last few of them, on rolls that are used again in turn; `mapped` tells those in the better graphics. */
@@ -280,6 +286,9 @@ export interface Rig extends OfFlight {
   aimed: Object3D | null
 }
 
+/** Beyond where one can walk the hollow rises: a kite that comes down out there lies on its slope. The country round the town is flat for as far as any line goes. */
+export const groundOf = (land: Land | null, x: number, z: number): number => (land === null || Math.hypot(x, z) < EDGE || placeAt(x) !== PLACES.field ? 0 : Math.max(0, heightAt(land, x, z)))
+
 /** The same everywhere, so that a shared clock is all it takes to share the weather. */
 const SEED = 20261
 
@@ -291,7 +300,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), runs: { hard: 0, wild: 0 }, duel: false, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), runs: { hard: 0, wild: 0 }, trial: false, heft: true, cheers: 0, duel: false, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: false, lineScale: 1,
   }
@@ -303,6 +312,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     })
   }
   const rig = state as unknown as Rig
+  wind.ground = (x, z) => groundOf(rig.land, x, z)
   addFlight(rig, usualDesign('diamond'))!.session.assist = ASSIST
   setSky(rig, sky)
   return rig
@@ -338,6 +348,7 @@ export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?
     flight.session.sim.line.maxLength = first.session.sim.line.maxLength
     flight.session.assist = first.session.assist
   }
+  makeLong(flight)
   // Taken over from somebody at night: as it was with them.
   if (from && rig.night) flight.lights = design.lights ? 'auto' : 'off'
   rig.flights.push(flight)
@@ -396,6 +407,9 @@ export const neverSnaps = (rig: Rig): boolean => rig.unbreakable
 /** The line is no stronger than it comes, and neither is the sky changed. */
 export const isFair = (rig: Rig): boolean => !rig.custom && !neverSnaps(rig) && rig.lineScale <= 1
 
+/** Whether the settings offer to try out everything. To be taken out when the world goes public. */
+export const TRIAL = true
+
 export const announce = (rig: Rig, text: string, seconds = 7): void => { rig.news = { text, until: performance.now() / 1000 + seconds } }
 export const newsOf = (rig: Rig): string => (rig.news && performance.now() / 1000 < rig.news.until ? rig.news.text : '')
 
@@ -445,10 +459,14 @@ function restartEvents(rig: Rig): void {
 /** Said to a player far out who may not know the way back. */
 export const wayBack = (rig: Rig): string => (rig.lost ? '足もとを見ると、もどるボタンが出ます' : '')
 
+/** A long train needs more line than others. */
+const makeLong = ({ session: { sim: { line } }, design }: Flight): void => { line.maxLength = Math.max(line.maxLength, lineFor(design)) }
+
 export function setKite(flight: Flight, design: KiteDesign): void {
   // Whoever takes the lights off, or puts them on, has said what they want.
   if (design.lights !== flight.design.lights) flight.lights = design.lights ? null : 'off'
   flight.design = design
+  makeLong(flight)
   flight.session.changeKite(buildKite(design))
   flight.render = flight.session.sim.getRenderState()
 }
@@ -461,6 +479,7 @@ export function dress(flight: Flight, looks: Pick<KiteDesign, 'paint'>): void {
 /** Hang the camera on the line or take it off, with the kite staying up. */
 export function setCamera(flight: Flight, camera: CameraMount): void {
   flight.design = { ...flight.design, camera }
+  makeLong(flight)
   flight.session.refit(buildKite(flight.design))
 }
 

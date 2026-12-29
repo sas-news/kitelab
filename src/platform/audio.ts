@@ -8,6 +8,8 @@ export class KiteAudio {
   private readonly sources: AudioBufferSourceNode[] = []
   private clicks = 0
   private lastClick = 0
+  private creaks = 0
+  private thumps = 0
 
   constructor(private readonly context: AudioContext, private readonly output: AudioNode) {
     this.noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate)
@@ -33,8 +35,11 @@ export class KiteAudio {
     this.bow = { tone, gain }
   }
 
-  update(windSpeed: number, tension: number, lineLength: number, bow = 0): void {
+  update(windSpeed: number, tension: number, lineLength: number, bow = 0, strain = 0, jolt = 0): void {
     const now = this.context.currentTime
+    // The line creaks before it parts, and a tug thumps in the reel.
+    if (strain > 0.5 && now > this.creaks) { this.creaks = now + 0.09 + Math.random() * 0.5 * (1.15 - Math.min(1, strain)); this.click(now, 0.12 + 0.4 * Math.min(1, strain), 240 + Math.random() * 260, 0.09) }
+    if (jolt > 0.35 && now > this.thumps) { this.thumps = now + 0.35; this.click(now, 0.7 * Math.min(1, jolt), 110, 0.16) }
     this.wind.gain.setTargetAtTime(Math.min(0.22, 0.0035 * windSpeed * windSpeed), now, 0.25)
     this.hum.gain.setTargetAtTime(Math.min(0.5, tension * 0.012), now, 0.08)
     this.humTone.frequency.setTargetAtTime(260 + 90 * Math.sqrt(Math.max(0, tension)), now, 0.08)
@@ -51,6 +56,23 @@ export class KiteAudio {
   /** The line parting. */
   snap(): void {
     this.click(this.context.currentTime, 0.9, 900, 0.16)
+  }
+
+  /** Something has been done for the first time: four notes up, as on a small set of bells. */
+  cheer(): void {
+    const start = this.context.currentTime + 0.02
+    ;[523.25, 659.25, 783.99, 1046.5].forEach((pitch, i) => {
+      for (const [times, level] of [[1, 0.2], [2.76, 0.05]] as const) {
+        const tone = this.context.createOscillator(), gain = this.context.createGain(), at = start + i * 0.11, long = i === 3 ? 1.3 : 0.5
+        tone.frequency.value = pitch * times
+        gain.gain.setValueAtTime(0.0001, at)
+        gain.gain.exponentialRampToValueAtTime(level, at + 0.012)
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + long / times)
+        tone.connect(gain).connect(this.output)
+        tone.onended = () => gain.disconnect()
+        tone.start(at); tone.stop(at + long)
+      }
+    })
   }
 
   /** A camera's mirror: up and down again. */

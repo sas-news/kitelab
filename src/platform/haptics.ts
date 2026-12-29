@@ -41,6 +41,11 @@ export class LineHaptics {
   }
 }
 
+/** The phone itself, where it can shake (Android; iPhones do not let a page do that). */
+export function buzz(duration: number): void {
+  try { navigator.vibrate?.(Math.round(duration)) } catch { /* not allowed before the first touch */ }
+}
+
 export function pulse(gamepad: HapticGamepad | null | undefined, strength: number, duration: number): void {
   const actuator = gamepad?.hapticActuators?.[0]
   // Quest Browser exposes hapticActuators; call through the object to keep `this`.

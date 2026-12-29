@@ -66,8 +66,9 @@ if (part === 'paint') {
   check('no errors', one.errors.length + other.errors.length + third.errors.length === 0, [...one.errors, ...other.errors, ...third.errors].slice(0, 5))
 } else if (part === 'deeds') {
   const one = await open(context, '?login')
-  check('nothing is done at first, and what is closed says how it opens', /0 \/ 18/.test(await words(one)) && /3連凧を1分/.test(await words(one)))
+  check('nothing is done at first, and what is closed says how it opens', /0 \/ 18/.test(await words(one)) && /「連なる」を達成/.test(await words(one)))
   for (let i = 0; i < 12; i += 1) await push(one.page, 'kitelab-kite-shape')
+  check('what there is to be won is not told', (await words(one)).includes('？？？') && !/金の凧|文字入りの凧/.test(await words(one)))
   check('the great kites are not offered yet', !/大凧は1つだけ|龍は1つだけ/.test(await words(one)))
   for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(150) }
   await easy(one.page)
@@ -76,6 +77,8 @@ if (part === 'paint') {
   await until(one, "s.phase === 'flying'", 30)
   await sim(one.page, 3)
   await get(one, '(s.airTime = 200, 0)')
+  check('and it is said what has been done, and what for', await has(one, 'できた！「ひと休み」3分落とさずに揚げる　ごほうび：大凧', 20), await get(one, 'r.news'))
+  check('with a sound', await get(one, 'r.cheers') === 1)
   check('up long enough is a deed', await has(one, '1 / 18', 20), (await words(one)).slice(0, 200))
   for (let i = 0; i < 40 && !(await kept(one))?.done.includes('long'); i += 1) await one.page.waitForTimeout(500)
   check('which is kept', (await kept(one))?.done.includes('long') === true, await kept(one))

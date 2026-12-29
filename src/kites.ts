@@ -1,4 +1,4 @@
-import { GAP_RANGE, KITES, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
+import { CAMERA_MOUNTS, cameraAt, GAP_RANGE, KITES, LINE_WEIGHTS, LONGEST_LINE, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
 import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 
 type Point = [number, number, number]
@@ -112,8 +112,9 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
     ties: [[0, 0.55, S], [0, -0.3, S]],
   },
   giant: {
-    label: '大凧', note: '高さ3.2m。両足をふんばって',
-    paint: (x, y) => {
+    label: '大凧', note: '高さ6.4m。両足をふんばって',
+    paint: (px, py) => {
+      const x = px / 2, y = py / 2
       if (Math.abs(x) > 1.17 || Math.abs(y) > 1.5) return RED
       if (Math.abs(x) > 1.1 || Math.abs(y) > 1.43) return PAPER
       if (inside(x, y, 0, 0.42, 0.72)) return RED
@@ -126,14 +127,14 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
       return NAVY
     },
     tails: [
-      { at: [-0.9, -1.6, -0.16], width: 0.16, colors: ['#e0432f', '#fdf8ec'] },
-      { at: [0.9, -1.6, -0.16], width: 0.16, colors: ['#e0432f', '#fdf8ec'] },
+      { at: [-1.8, -3.2, -0.32], width: 0.3, colors: ['#e0432f', '#fdf8ec'] },
+      { at: [1.8, -3.2, -0.32], width: 0.3, colors: ['#e0432f', '#fdf8ec'] },
     ],
     sticks: [
-      ...[1.55, 0.78, 0, -0.78, -1.55].flatMap((y) => [[[0, y, 0], [1.27, y, -0.258]], [[0, y, 0], [-1.27, y, -0.258]]] as [Point, Point][]),
-      ...[0, 0.64, -0.64, 1.25, -1.25].map((x) => [[x, 1.6, -Math.abs(x) * 0.203], [x, -1.6, -Math.abs(x) * 0.203]] as [Point, Point]),
+      ...[3.1, 1.56, 0, -1.56, -3.1].flatMap((y) => [[[0, y, 0], [2.54, y, -0.516]], [[0, y, 0], [-2.54, y, -0.516]]] as [Point, Point][]),
+      ...[0, 1.28, -1.28, 2.5, -2.5].map((x) => [[x, 3.2, -Math.abs(x) * 0.203], [x, -3.2, -Math.abs(x) * 0.203]] as [Point, Point]),
     ],
-    ties: [...mirror([[0.64, 1.4, -0.13], [1.2, 0.78, -0.24], [0.64, 0, -0.13], [1.2, -0.78, -0.24]]), [0, -1.2, 0]],
+    ties: [...mirror([[1.28, 2.8, -0.26], [2.4, 1.56, -0.48], [1.28, 0, -0.26], [2.4, -1.56, -0.48]]), [0, -2.4, 0]],
   },
   dragon: {
     label: '龍', note: '長い胴がうねる。いい風で',
@@ -290,12 +291,12 @@ export const LINE_LOOKS = [
 const turn = (now: number, count: number) => (now + 1) % count
 
 /** What about a kite is a number. */
-export interface DesignSlide { id: string; key: 'size' | 'tail' | 'train' | 'gap'; label: string; range: readonly [number, number]; step: number; show: (value: number) => string }
+export interface DesignSlide { id: string; key: 'size' | 'tail' | 'train' | 'gap'; label: string; range: readonly [number, number]; step: number; /** Above 1 the low end has more of the track. */ curve?: number; show: (value: number) => string }
 export const DESIGN_SLIDES: readonly DesignSlide[] = [
   { id: 'size', key: 'size', label: '大きさ', range: SIZE_RANGE, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
   { id: 'tail', key: 'tail', label: 'しっぽ', range: TAIL_RANGE, step: 0.5, show: (v) => (v > 0 ? `${v.toFixed(1)}m` : 'なし') },
   { id: 'train', key: 'train', label: '連凧', range: TRAIN_RANGE, step: 1, show: (v) => (v > 0 ? `${v + 1}連` : '1つだけ') },
-  { id: 'gap', key: 'gap', label: '連凧の間隔', range: GAP_RANGE, step: 0.4, show: (v) => `${v.toFixed(1)}m` },
+  { id: 'gap', key: 'gap', label: '連凧の間隔', range: GAP_RANGE, step: 0.2, curve: 2.2, show: (v) => `${v.toFixed(v < 10 ? 1 : 0)}m` },
 ]
 
 export interface DesignRow { id: string; label: string; show: (d: KiteDesign) => string; next: (d: KiteDesign, open: (id: string) => boolean) => KiteDesign }
@@ -323,6 +324,7 @@ export const DESIGN_ROWS: readonly DesignRow[] = [
     id: 'extra', label: 'かざり', show: (d) => (d.hummer ? (d.lights ? 'うなりとあかり' : 'うなり') : d.lights ? 'あかり' : 'なし'),
     next: (d) => ({ ...d, hummer: !d.hummer, lights: d.hummer ? !d.lights : d.lights }),
   },
+  { id: 'camera', label: 'カメラ', show: (d) => MOUNT_LABELS[d.camera], next: (d) => ({ ...d, camera: CAMERA_MOUNTS[turn(CAMERA_MOUNTS.indexOf(d.camera), CAMERA_MOUNTS.length)]! }) },
   { id: 'line', label: '糸', show: (d) => LINE_LABELS[d.line]!, next: (d) => ({ ...d, line: turn(d.line, LINE_WEIGHTS.length) }) },
 ]
 /** One press of a row on the board. */
@@ -330,10 +332,12 @@ export const changeDesign = (d: KiteDesign, id: string, open: (id: string) => bo
 export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (keyof KiteDesign)[]).every((k) => a[k] === b[k])
 
 /** Why this kite would hardly fly, from trials of 30 s in winds of 5.5 and 8.5 m/s; null when it does. */
-export function warning({ shape, size, tail, train, line }: KiteDesign): string | null {
+export function warning(design: KiteDesign): string | null {
+  const { shape, size, tail, train, line } = design
+  if (train > 0 && cameraAt(design) + 4 > LONGEST_LINE) return '糸が足りません。連か間隔をへらす'
   if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
-  if (shape === 'giant') return tail < 3 ? 'しっぽを3m以上に' : line < 1 ? '引きが強い。もっと太い糸に' : null
+  if (shape === 'giant') return tail < 5 ? 'しっぽを5m以上に' : line < 1 ? '引きが強い。もっと太い糸に' : null
   if (shape === 'dragon') return tail < 4 ? '胴を4m以上に' : null
   if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
   if (shape !== 'delta' && size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'

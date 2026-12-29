@@ -44,22 +44,27 @@ export const SIZE_RANGE = [0.6, 1.8] as const;
 /** As steady as a kite of the usual size with 8 m, one of 1.8 needs some 14: it is heavier to turn. */
 export const TAIL_RANGE = [0, 15] as const;
 export const TRAIN_RANGE = [0, 5] as const;
-export const GAP_RANGE = [1.6, 10] as const;
+export const GAP_RANGE = [1.6, 50] as const;
 export const USUAL_GAP = 3.2;
 /** Metres of line between two kites of a train: larger ones need more room. */
 export const trainSpacing = ({ size, gap }: Pick<KiteDesign, 'size' | 'gap'>): number => gap * (1 + size) / 2;
-/** From the last of them to the camera. */
+/** From the last of them to the camera, for a kite of a common size: it has to hang clear of a great one. */
 const CAMERA_BELOW = 6;
 const CAMERA_MASS = 0.3;
 /** Tail each shape comes with, metres. */
-export const USUAL_TAIL: Readonly<Record<KiteId, number>> = { diamond: 3.9, delta: 1.8, rokkaku: 2.6, yakko: 3, box: 0, giant: 6, dragon: 9 };
+export const USUAL_TAIL: Readonly<Record<KiteId, number>> = { diamond: 3.9, delta: 1.8, rokkaku: 2.6, yakko: 3, box: 0, giant: 10, dragon: 9 };
 /** Drag against a plain ribbon of the same length. */
 const TAIL_DRAG: Readonly<Record<TailStyle, number>> = { ribbon: 1, bows: 1.35, streamers: 1.7 };
 
 export const usualDesign = (shape: KiteId): KiteDesign =>
   ({ shape, size: 1, tail: USUAL_TAIL[shape], tailStyle: 'ribbon', color: 0, paint: 0, word: '', hummer: false, lights: false, train: 0, gap: USUAL_GAP, camera: 'none', line: USUAL_LINE });
 
-export const cameraAt = (design: Pick<KiteDesign, 'size' | 'train' | 'gap'>): number => design.train * trainSpacing(design) + CAMERA_BELOW;
+export const cameraAt = (design: Pick<KiteDesign, 'shape' | 'size' | 'train' | 'gap'>): number =>
+  design.train * trainSpacing(design) + CAMERA_BELOW + 1.5 * Math.max(0, -KITES[design.shape].tailY * design.size - 1);
+/** The longest line there is, metres. */
+export const LONGEST_LINE = 300;
+/** Line enough for everything that hangs from it to be well up. */
+export const lineFor = (design: KiteDesign): number => (design.train > 0 ? Math.min(LONGEST_LINE, Math.ceil((cameraAt(design) + 24) / 20) * 20) : 0);
 
 function tailOf({ shape, size, tail, tailStyle }: KiteDesign): { drag: number; mass: number } {
   const base = KITES[shape], usual = USUAL_TAIL[shape];

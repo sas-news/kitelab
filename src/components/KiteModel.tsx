@@ -26,7 +26,7 @@ export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDes
       const a = new Vector3(...from), d = new Vector3(...to).sub(a), length = d.length()
       return {
         length,
-        position: a.addScaledVector(d, 0.5).add(new Vector3(0, 0, id === 'box' ? 0 : -0.012)),
+        position: a.addScaledVector(d, 0.5).add(new Vector3(0, 0, id === 'box' ? 0 : id === 'giant' ? -0.04 : -0.012)),
         quaternion: new Quaternion().setFromUnitVectors(UP, d.normalize()),
       }
     })
@@ -49,12 +49,12 @@ export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDes
       )}
       {parts.sticks.map((s, i) => (
         <mesh key={i} position={s.position} quaternion={s.quaternion}>
-          <cylinderGeometry args={[0.007, 0.007, s.length, 5]} />
+          <cylinderGeometry args={id === 'giant' ? [0.022, 0.022, s.length, 6] : [0.007, 0.007, s.length, 5]} />
           <Surface color="#6b4a2f" kind="wood" />
         </mesh>
       ))}
       {id === 'dragon' && <Head color={color} lit={lit} />}
-      <Letter design={design} letter={[...design.word][nth] ?? ''} />
+      <Letter design={design} letter={[...design.word][nth] ?? ''} belly={real} />
       {design.hummer && <Hummer y={KITES[id].noseY} />}
       {design.lights && <Lights design={design} />}
     </group>

@@ -4,6 +4,8 @@ export const REEL_HEIGHT = 1.2
 export const SPAWN: [number, number, number] = [0, 0, 2]
 export const FIELD_RADIUS = 110
 export const FONT_PATH = 'fonts/KiteLab-JP-Sans.ttf'
+/** For the letters on kites: broad and sharp, as painted ones are. */
+export const BRUSH_PATH = 'fonts/ReggaeOne-Regular.woff'
 
 export const WIND_LEVELS = [
   { label: 'よわい', speed: 3.8 },

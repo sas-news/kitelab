@@ -370,6 +370,8 @@ if (device === 'vr') {
 
 if (device === 'mobile') {
   // The browser's bars make the canvas taller or lower than the window: what is under the crosshair must still be what is pressed.
+  // A tug of the kite may move the picture for a moment: not while this is measured.
+  await page.evaluate('(() => { window.kitelab.heft = false })()')
   for (const tall of [700, 820]) {
     await page.evaluate(`(() => { const c = window.kitelab.root.__r3f.root.getState().gl.domElement, box = c.parentElement.parentElement; box.style.height = '${tall}px' })()`)
     await page.waitForTimeout(1500)

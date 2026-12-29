@@ -1,4 +1,4 @@
-import { CAMERA_MOUNTS, type CameraMount } from '@kitelab/kpe'
+import type { CameraMount } from '@kitelab/kpe'
 import { RoundedBox, Text, useFBO } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, LAYERS, useInstanceEvent, useInstanceState, useUsers, useXRift } from '@xrift/world-components'
@@ -9,7 +9,6 @@ import {
 import { COLORS, FONT_PATH } from '../constants'
 import { type Aim, AIM_MODES, type AimMode, type AimOrder, isAimOrder, type Kap } from '../kap'
 import { useLook } from '../graphics'
-import { MOUNT_LABELS } from '../kites'
 import { detectFlatDevice } from '../platform/device'
 import { developPhoto, keepPhoto } from '../platform/photo'
 import { forEyesOnly, renderView } from '../platform/view'
@@ -23,8 +22,8 @@ import { Surface } from './Surface'
 import { Supply } from './Tool'
 
 const GREY = '#59656d', DARK = '#22313a'
-/** What is done to the camera in the picture, and what to one's own kite: not to be mixed up. */
-const ITS = '#e4d5ea', OWN = '#d5e6d2'
+/** Ground for what is done to the camera in the picture. */
+const ITS = '#e4d5ea'
 /** From here the monitor can be made out at all. */
 const WATCHED = 9
 const PRINTS = 3
@@ -59,7 +58,7 @@ const BESIDE = 3.5
  * a transmitter in the hand can be turned to another. Whoever steers one has it to themselves
  * until they let go.
  */
-export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: CameraMount; onMount: (mount: CameraMount) => void }) {
+export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMount }) {
   const { baseUrl } = useXRift()
   const { localUser, remoteUsers } = useUsers()
   const font = `${baseUrl}${FONT_PATH}`
@@ -152,15 +151,6 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   people.current = [localUser?.id ?? '', ...remoteUsers.map((u) => u.id)]
   const press = useCallback((name: string) => {
     const id = name.replace('kitelab-kap-', '')
-    if (id === 'mount') {
-      onMount(after(CAMERA_MOUNTS, rig.chosen.design.camera))
-      // What has just been hung up is what one wants to see.
-      if (rig.chosen.design.camera === 'none') return
-      state.choice = rig.chosen.tag
-      // But not at the cost of a picture of somebody else's that all are looking at.
-      if (onBoard()?.own !== false) setScreen(rig.chosen.tag)
-      return
-    }
     if (id === 'shoot') { state.shoot = 'board'; return }
     if (id === 'cast') { const mine = subject(); if (mine) setScreen(mine.tag); return }
     const it = onBoard()
@@ -169,7 +159,17 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     if (id === 'whose') setScreen(after(subjects().map((s) => s.tag).sort((a, b) => a - b), it.tag))
     else if (id === 'mode') order(it, { mode: after(AIM_MODES, wish.mode) })
     else if (id === 'whom') order(it, { mode: 'follow', whom: after(people.current, wish.whom || it.owner || people.current[0]!) })
-  }, [onBoard, onMount, order, rig, setScreen, state, subject, subjects])
+  }, [onBoard, order, rig, setScreen, state, subject, subjects])
+  // What has just been hung up, at the workshop, is what one wants to see.
+  const had = useRef(new Map([[rig.chosen.tag, mount]]))
+  useEffect(() => {
+    const { tag, maker } = rig.chosen, was = had.current.get(tag), fresh = mount !== 'none' && (was === 'none' || (was === undefined && maker === rig.maker))
+    had.current.set(tag, mount)
+    if (!fresh) return
+    state.choice = tag
+    // But not at the cost of a picture of somebody else's that all are looking at.
+    if (onBoard()?.own !== false) setScreen(tag)
+  })
   const zoomTo = useCallback((zoom: number) => { const it = onBoard(); if (it) order(it, { fov: fovAt(zoom) }) }, [onBoard, order])
 
   /** One of the prints, `back` before the last, goes to the player's device. */
@@ -276,7 +276,8 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
     const draw = (of: Subject, target: WebGLRenderTarget) => {
       lens.position.copy(of.kap.position)
       // Lying on the ground it would look right through it.
-      lens.position.y = Math.max(LOWEST, lens.position.y)
+      const { x, z } = lens.position
+      lens.position.y = Math.max(LOWEST + Math.max(...[[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([a, b]) => rig.wind.ground?.(x + a!, z + b!) ?? 0)), lens.position.y)
       lens.quaternion.copy(of.kap.quaternion)
       lens.position.applyMatrix4(rig.root!.matrixWorld)
       lens.quaternion.premultiply(rig.root!.getWorldQuaternion(q))
@@ -329,11 +330,11 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         {[-0.9, 0.9].map((x) => (
           <mesh key={x} position={[x, 1.05, -0.08]}><cylinderGeometry args={[0.03, 0.035, 2.1, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
         ))}
-        <mesh position={[0, 1.35, -0.02]}><boxGeometry args={[1.92, 1.66, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
+        <mesh position={[0, 1.42, -0.02]}><boxGeometry args={[1.92, 1.52, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
         {text('凧から写真をとる', 0.08, 0, 2.105, COLORS.red)}
         {count > 0
           ? row('whose', count > 1 ? '映っているカメラ（押すと次へ）' : '映っているカメラ', whose, [0, 1.995], 1.8, true)
-          : text('下の「自分の凧のカメラ」で、糸につける', 0.044, 0, 1.995, GREY)}
+          : text('「凧をつくる」の「カメラ」で、糸につける', 0.044, 0, 1.995, GREY)}
         <Screen texture={live.texture} on={on} at={[-0.2, 1.585]} width={1.24} />
         {!on && text(count === 0 ? 'まだカメラがありません' : '凧が揚がると映ります', 0.048, -0.2, 1.585, '#fdf8ec')}
         {Array.from({ length: PRINTS }, (_, i) => {
@@ -355,9 +356,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.46, 1.045], [0.84, 0.16])}
         {busy && text('ほかの人が操作中', 0.044, 0.46, 0.9, COLORS.red)}
         {!busy && holding && button('cast', '送信機の映像をここに映す', '全員に見せる', '#8a3b7a', [0.46, 0.895], [0.84, 0.1])}
-        <mesh position={[0, 0.722, 0.002]}><planeGeometry args={[1.84, 0.13]} /><Surface color={OWN} kind="paper" glow={0.3} /></mesh>
-        {row('mount', rig.flights.length > 1 ? `自分の凧のカメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : '自分の凧のカメラ', MOUNT_LABELS[mount], [0, 0.722], 1.76)}
-        {guides && text(`送信機　押す：写真　長押し：向けた方を写す${count > 1 ? '　2回押す：カメラ切りかえ' : ''}`, 0.034, 0, 0.605, GREY)}
+        {guides && text(`送信機　押す：写真　長押し：向けた方を写す${count > 1 ? '　2回押す：カメラ切りかえ' : ''}`, 0.034, 0, 0.735, GREY)}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>

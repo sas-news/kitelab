@@ -197,7 +197,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   })
   return (
     <>
-      {[...design.word].slice(1, 1 + design.train).map((letter, i) => <group key={i} ref={(node) => { letters.current[i] = node }}><Letter design={design} letter={letter} /></group>)}
+      {[...design.word].slice(1, 1 + design.train).map((letter, i) => <group key={i} ref={(node) => { letters.current[i] = node }}><Letter design={design} letter={letter} belly={false} /></group>)}
       {state.meshes.map((mesh) => <primitive key={mesh.uuid} object={mesh} />)}
       {state.tails && <mesh geometry={state.tails.geometry} frustumCulled={false}><meshBasicMaterial vertexColors color={new Color(dim, dim, dim)} side={DoubleSide} /></mesh>}
     </>

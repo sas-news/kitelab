@@ -38,6 +38,8 @@ export class Weather implements WindField {
   /** A walled town somewhere in the field, and what stands in it; elsewhere it makes no difference. */
   rampart: Rampart | null = null;
   buildings: ((x: number, y: number, z: number, out: Contact) => boolean) | null = null;
+  /** How high the land is there, where it is not flat at 0. */
+  ground: ((x: number, z: number) => number) | null = null;
 
   constructor(overrides: Partial<WeatherConfig> = {}) {
     this.base = new GustyWind();
@@ -78,7 +80,13 @@ export class Weather implements WindField {
 
   solid(x: number, y: number, z: number, out: Contact): boolean {
     if (this.rampart?.solid(x, y, z, out)) return true;
-    return this.buildings?.(x, y, z, out) ?? false;
+    if (this.buildings?.(x, y, z, out)) return true;
+    const high = this.ground?.(x, z) ?? 0;
+    if (!this.ground || high <= 0 || y >= high) return false;
+    // Out of a slope square to it.
+    const sx = (high - this.ground(x + 3, z)) / 3, sz = (high - this.ground(x, z + 3)) / 3, steep = Math.hypot(sx, 1, sz);
+    out.depth = (high - y) / steep; out.nx = sx / steep; out.ny = 1 / steep; out.nz = sz / steep;
+    return true;
   }
 
   /** The wind as the wall has it: turned over, sped up or lifted, and stirred. */

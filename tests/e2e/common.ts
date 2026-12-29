@@ -53,3 +53,11 @@ export async function wearHeadset(context: BrowserContext): Promise<void> {
     device.controllers.left.position.set(-0.35, 1.0, -0.1)
   })()`)
 }
+
+/** A camera on the line, at the workshop. */
+export async function hang(page: Page): Promise<void> {
+  await push(page, 'kitelab-kite-camera')
+  await page.waitForTimeout(250)
+  await push(page, 'kitelab-kite-apply')
+  await page.waitForTimeout(150)
+}

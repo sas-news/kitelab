@@ -1,12 +1,12 @@
 import { usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
 import { artOf, BLANK, CELLS, copyOf, flood, INKS, isArt, keepArt, markOfArt, onSail, stroke } from '../../src/art'
-import { DEEDS, fresh, isOpen, Keeper, merge, readSave, REWARDS, visit, Witness } from '../../src/deeds'
+import { DEEDS, HIDDEN, OPEN, canUse, fresh, isOpen, Keeper, merge, readSave, REWARDS, visit, Witness } from '../../src/deeds'
 import { fight, readScores, wearing } from '../../src/duel'
 import { changeDesign, KITE_ORDER } from '../../src/kites'
 import { encode, isPacket, Peer } from '../../src/net'
 import { enter, readRecords } from '../../src/records'
-import { createRig, isFair, setGoal, setSky } from '../../src/rig'
+import { addFlight, createRig, isFair, setGoal, setSky } from '../../src/rig'
 
 type Up = { phase: string; airTime: number }
 const flying = () => { const rig = createRig('normal', 6), s = rig.session as unknown as Up; s.phase = 'flying'; return { rig, s } }
@@ -34,8 +34,21 @@ describe('deeds', () => {
     for (const r of REWARDS) { expect(isOpen(new Set(), r.id)).toBe(false); expect(isOpen(all, r.id)).toBe(true) }
     expect(isOpen(new Set(), 'diamond')).toBe(true)
     // Alone, too: without any that take company.
-    const alone = new Set([...all].filter((d) => !['gift', 'knot', 'duel'].includes(d)))
+    const alone = new Set([...all].filter((d) => !['gift', 'knot', 'duel', ...HIDDEN.map((h) => h.id)].includes(d)))
     for (const r of REWARDS) expect(isOpen(alone, r.id)).toBe(true)
+  })
+  it('some are not told of, and the board has room for the rest', () => {
+    expect(OPEN).toHaveLength(18); expect(HIDDEN.length + OPEN.length).toBe(DEEDS.length)
+    const rig = createRig('normal', 6); expect(canUse(rig, 'giant')).toBe(false); rig.trial = true; expect(canUse(rig, 'giant')).toBe(true); expect(rig.deeds.size).toBe(0)
+  })
+  it('the hidden ones can be done', () => {
+    const { rig, s } = flying(), w = new Witness(), seen = new Set<string>(), look = (n = 1) => { for (let i = 0; i < n; i += 1) w.watch(rig, 0.5, () => false).forEach((d) => seen.add(d)) }
+    const f = rig.active; rig.night = true
+    f.design = { ...f.design, train: 5, gap: 1.6, lights: true, camera: 'picavet' }; lift(rig, 210); s.airTime = 1801; look(125)
+    expect([...seen]).toEqual(expect.arrayContaining(['river', 'top', 'half', 'endure'])); expect(seen.has('far')).toBe(false); expect(seen.has('two')).toBe(false)
+    f.design = { ...f.design, train: 2, gap: 45 }; look(); expect(seen.has('far')).toBe(false); f.session.sim.line.maxLength = 300; f.session.sim.lineLength = 120; look(); expect(seen.has('far')).toBe(true)
+    const more = addFlight(rig, usualDesign('diamond'))!; (more.session as unknown as Up).phase = 'flying'; more.session.sim.position.y = 9; look(125); expect(seen.has('two')).toBe(true)
+    ;(f.session as unknown as Up).phase = 'lost'; look(); expect(seen.has('last')).toBe(true)
   })
   it('what is not open yet is passed over in the workshop', () => {
     let d = usualDesign('box'); const shapes = new Set<string>()

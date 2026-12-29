@@ -634,13 +634,14 @@ export class FlightSession {
   }
 
   private launchSpot(): Vec3 {
-    const yaw = this.launchYaw();
+    // A great kite is lifted clear of the ground, all of it.
+    const yaw = this.launchYaw(), high = Math.max(LAUNCH_HEIGHT, 0.6 - 1.2 * this.sim.kite.tailY);
     // On this side of a house, if one stands in the way.
     let reach = 1;
-    while (reach < LAUNCH_LENGTH - 0.8 && !this.blocked(this.hand.x - Math.sin(yaw) * (reach + 1), LAUNCH_HEIGHT, this.hand.z - Math.cos(yaw) * (reach + 1))) reach = Math.min(LAUNCH_LENGTH - 0.8, reach + 0.5);
+    while (reach < LAUNCH_LENGTH - 0.8 && !this.blocked(this.hand.x - Math.sin(yaw) * (reach + 1), high, this.hand.z - Math.cos(yaw) * (reach + 1))) reach = Math.min(LAUNCH_LENGTH - 0.8, reach + 0.5);
     return {
       x: this.hand.x - Math.sin(yaw) * reach,
-      y: LAUNCH_HEIGHT,
+      y: high,
       z: this.hand.z - Math.cos(yaw) * reach,
     };
   }

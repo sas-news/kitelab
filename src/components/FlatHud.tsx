@@ -2,17 +2,20 @@ import { Text, useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { LAYERS, useXRift } from '@xrift/world-components'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { KITES } from '@kitelab/kpe'
 import {
   type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3,
 } from 'three'
 import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
+import { Heft } from '../heft'
 import { aimRay, centreOnCrosshair } from '../platform/crosshair'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import { fightHint } from '../duel'
 import { knotHint } from '../tangles'
 import { eyeOf, newsOf, wayBack, type Rig } from '../rig'
 import { useLook } from '../graphics'
+import { buzz } from '../platform/haptics'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
@@ -61,13 +64,19 @@ export function FlatHud({ rig }: { rig: Rig }) {
   const t = useMemo(() => ({
     ray: new Raycaster(), lens: new PerspectiveCamera(10, 1, 1, 1500),
     inverse: new Matrix4(), eye: new Vector3(), kite: new Vector3(), view: new Vector3(), ndc: new Vector3(),
-    dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), open: 0, wanted: false, pulled: 0, doing: '', since: 0,
+    dir: new Vector3(), aim: new Quaternion(), frame: 0, holder: new HintHolder(), heft: new Heft(), buzzed: 0, open: 0, wanted: false, pulled: 0, doing: '', since: 0,
   }), [])
 
   useEffect(() => forEyesOnly(hud.current), [])
 
   useFrame((state, delta) => {
-    const camera = state.camera as PerspectiveCamera, raised = centreOnCrosshair(camera, state.gl.domElement, rig.inVR || state.gl.xr.isPresenting, delta)
+    const camera = state.camera as PerspectiveCamera, { heft } = t, { session } = rig
+    heft.update(delta, rig.tension, rig.strain, rig.heft && rig.viewModel && session.phase === 'flying' && !rig.cut)
+    // While a button is aimed at, the picture keeps still.
+    if (rig.aimed) heft.rest()
+    const raised = centreOnCrosshair(camera, state.gl.domElement, rig.inVR || state.gl.xr.isPresenting, delta, heft.sway)
+    t.buzzed -= delta
+    if (t.buzzed < 0 && (heft.jolt > 0.3 || heft.shake > 0.3) && detectFlatDevice() === 'mobile') { t.buzzed = heft.shake > 0.3 ? 0.16 : 0.3; buzz(15 + 45 * Math.max(heft.jolt, heft.shake)) }
     const group = hud.current
     if (!group || !rig.root) return
     // With the kite itself in hand there is no reel to show, only what to do next.
@@ -112,7 +121,10 @@ export function FlatHud({ rig }: { rig: Rig }) {
       t.pulled += ((rig.session.reel === 'in' ? 1 : 0) - t.pulled) * (1 - Math.exp(-delta * 9))
       const size = MathUtils.clamp(halfW / 0.55, 0.75, 1.25)
       reel.current.scale.setScalar(size)
-      reel.current.position.set(halfW * 0.34, -halfH * 0.42 - 0.075 * size - 0.02 * t.pulled, -0.8 + 0.1 * t.pulled)
+      reel.current.position.set(
+        halfW * (0.34 - 0.05 * heft.reach) + 0.004 * heft.shake * Math.sin(state.clock.elapsedTime * 67),
+        -halfH * 0.42 - 0.075 * size - 0.02 * t.pulled + 0.05 * heft.reach + 0.03 * heft.jolt + 0.005 * heft.shake * Math.sin(state.clock.elapsedTime * 83),
+        -0.8 + 0.1 * t.pulled - 0.2 * heft.reach - 0.07 * heft.jolt)
       eyeOf(0, t.dir).multiplyScalar(size).applyQuaternion(reel.current.quaternion).add(reel.current.position)
       rig.tip.copy(t.dir.applyMatrix4(group.matrix))
       rig.hudPose ??= { position: new Vector3(), quaternion: new Quaternion() }
@@ -173,7 +185,9 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (t.open > 0.02 && t.frame % 2 === 0) {
       const distance = t.eye.distanceTo(t.kite)
       t.lens.position.copy(t.eye)
-      t.lens.fov = MathUtils.clamp(MathUtils.radToDeg(2 * Math.atan(1.8 / Math.max(1, distance))), 4, 60)
+      // All of it, however large it is.
+      const { noseY, tailY, wings } = KITES[rig.design.shape], half = Math.max(1.8, 1.45 * rig.design.size * Math.max(noseY, -tailY, ...wings.map((w) => w.x[1])))
+      t.lens.fov = MathUtils.clamp(MathUtils.radToDeg(2 * Math.atan(half / Math.max(1, distance))), 4, 80)
       t.lens.updateProjectionMatrix()
       t.lens.lookAt(t.kite)
       const { gl, scene } = state

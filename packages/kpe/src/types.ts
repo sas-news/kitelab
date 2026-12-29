@@ -7,6 +7,8 @@ export interface WindField {
   readonly heading: number;
   sample(x: number, y: number, z: number, time: number, out: Vec3): Vec3;
   /** Whether a point sticks in something that stands there, and the way out of it. The ground at 0 needs no mention. */
+  /** How high the land is there, if it is not flat everywhere. */
+  ground?: ((x: number, z: number) => number) | null;
   solid?(x: number, y: number, z: number, out: Contact): boolean;
 }
 

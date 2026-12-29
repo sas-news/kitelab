@@ -8,7 +8,7 @@ import type { Side } from '../platform/hands'
 import { aimRay } from '../platform/crosshair'
 import { pointers } from '../platform/pointer'
 import type { Rig } from '../rig'
-import { type Slide, valueAt } from '../settings'
+import { partOf, type Slide, valueAt } from '../settings'
 import { Surface } from './Surface'
 
 const SIDES = ['left', 'right'] as const
@@ -28,7 +28,7 @@ const SETTLE = 0.6
 interface Props {
   rig: Rig
   id: string
-  slide: Pick<Slide, 'label' | 'range' | 'step' | 'show'>
+  slide: Pick<Slide, 'label' | 'range' | 'step' | 'curve' | 'show'>
   value: number
   at: [number, number]
   width: number
@@ -83,8 +83,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
     if (touched !== null) t.pressed = { hold: 'finger', where: touched }
   }, [t, rig, eye, gl, meet])
 
-  const [min, max] = slide.range, shown = own ?? value
-  const partOf = (v: number) => MathUtils.clamp((v - min) / (max - min), 0, 1)
+  const shown = own ?? value
 
   useFrame(({ camera }, delta) => {
     const take = (hold: Hold, where: number) => { t.hold = hold; t.where = where; t.sent = shown }
@@ -138,7 +137,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
     knob.current?.scale.setScalar(MathUtils.lerp(knob.current.scale.x, t.hold ? 1.45 : t.hover ? 1.2 : 1, 1 - Math.exp(-delta * 16)))
   })
 
-  const x = (partOf(shown) - 0.5) * length
+  const x = (partOf(slide, shown) - 0.5) * length
   const style = { font: `${baseUrl}${FONT_PATH}`, anchorY: 'middle' as const }
   return (
     <group position={[at[0], at[1], 0]}>

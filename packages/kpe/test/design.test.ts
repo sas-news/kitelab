@@ -22,7 +22,7 @@ describe('kite designs', () => {
       for (const tail of [0, 8]) {
         const s = fly({ ...usualDesign(shape), size, tail, hummer: true, lights: true }, 7, 8);
         expect(Number.isFinite(s.height + s.sim.tension)).toBe(true);
-        expect(s.sim.tension).toBeLessThan(2000);
+        expect(s.sim.tension).toBeLessThan(shape === 'giant' ? 9000 : 2000);
       }
     }
   });

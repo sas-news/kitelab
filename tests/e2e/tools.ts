@@ -4,7 +4,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { TABLE } from '../../src/lobby'
-import { check, easy, launch, open, out, push, sim, wearHeadset } from './common'
+import { hang, check, easy, launch, open, out, push, sim, wearHeadset } from './common'
 
 const part = process.argv[2] ?? 'glasses'
 const browser = await launch()
@@ -52,7 +52,7 @@ async function take(tool: string, kind = tool): Promise<void> {
 }
 /** Up in the calm sky with a camera on the line. */
 async function hoist(): Promise<void> {
-  await push(page, 'kitelab-kap-mount')
+  await hang(page)
   await page.waitForTimeout(200)
   await get('s.launch()')
   await page.waitForFunction('window.kitelab.kap.out && window.kitelab.kap.position.y > 8', undefined, { timeout: 60_000 })
@@ -182,7 +182,7 @@ if (part === 'cameras') {
   // A second kite with a camera: two clicks go from one to the other, and take no photograph.
   await push(page, 'kitelab-kite-add')
   await page.waitForTimeout(300)
-  await push(page, 'kitelab-kap-mount')
+  await hang(page)
   await page.waitForFunction('window.kitelab.cameras === 2', undefined, { timeout: 5000 }).catch(() => undefined)
   // Up into the sky, where no button is aimed at: one would have the click. The first click moves the
   // headless mouse, and with it the view, so that is done beforehand.
@@ -213,7 +213,7 @@ if (part === 'cameras') {
   await push(page, 'kitelab-kite-which')
   await page.keyboard.press('g')
   await page.waitForTimeout(300)
-  for (const id of ['mount', 'mount']) { await push(page, `kitelab-kap-${id}`); await page.waitForTimeout(150) }
+  for (const id of ['camera', 'camera', 'apply']) { await push(page, `kitelab-kite-${id}`); await page.waitForTimeout(150) }
   await page.waitForFunction('!window.kitelab.kap.out', undefined, { timeout: 5000 }).catch(() => undefined)
   check('it can be taken off in flight', await get('r.design.camera === "none" && s.phase === "flying" && !r.kap.out'), await get('[r.design.camera, s.phase]'))
 }

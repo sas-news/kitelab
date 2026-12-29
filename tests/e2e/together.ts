@@ -1,5 +1,5 @@
 /** Two players in one instance, stood in for by two tabs. `tsx tests/e2e/together.ts` */
-import { check, easy, launch, open, out, push, sim } from './common'
+import { hang, check, easy, launch, open, out, push, sim } from './common'
 
 const browser = await launch()
 const context = await browser.newContext({ viewport: { width: 480, height: 270 } })
@@ -22,7 +22,7 @@ check('and so is the clock of its wind', Math.abs(a! - b!) < 0.5, [a, b])
 
 for (const id of ['shape', 'shape', 'color', 'apply']) { await push(one.page, `kitelab-kite-${id}`); await one.page.waitForTimeout(150) }
 check('the workshop puts the new kite on the line', await get(one, 'r.kite === "rokkaku" && r.design.color === 1'), await get(one, 'r.design'))
-await push(one.page, 'kitelab-kap-mount')
+await hang(one.page)
 await get(one, 's.launch()')
 await two.page.waitForFunction('window.kitelab.others === 1', undefined, { timeout: 20_000 }).catch(() => undefined)
 check('a flying kite appears to the other player', await get(two, 'r.others') === 1)
@@ -59,7 +59,7 @@ const row = (p: typeof one, id: string) => get<string>(p, `(() => { let t = r.ro
 const second = await get<number>(one, 'r.active.tag')
 await push(one.page, 'kitelab-kite-add')
 await one.page.waitForTimeout(300)
-await push(one.page, 'kitelab-kap-mount')
+await hang(one.page)
 // One that has never been up is not told of.
 // A new reel is still settling at its place, which forgets the word to let go; and then it waits for its wind.
 for (let i = 0; i < 40 && await get(one, 'r.chosen.session.phase') !== 'flying'; i += 1) { await get(one, 'r.chosen.session.launch()'); await one.page.waitForTimeout(1000) }

@@ -1,5 +1,5 @@
 import { SpawnPoint, useInstanceState, useUsers, useWorldStorage } from '@xrift/world-components'
-import type { CameraMount, KiteDesign } from '@kitelab/kpe'
+import type { KiteDesign } from '@kitelab/kpe'
 import { memo, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { Arena } from './components/Arena'
 import { DeedBoard } from './components/DeedBoard'
@@ -31,6 +31,7 @@ import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
 import { Keeper } from './deeds'
 import { type Graphics, HOURS, isHour, LookContext, type Look } from './graphics'
+import { sameDesign } from './kites'
 import { placeAt } from './places'
 import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, introduce, markOf, removeFlight, setCamera, setKite, type Rig } from './rig'
 
@@ -56,8 +57,12 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
   rig.night = HOURS[hour].night
   const slow = useCallback(() => setAble(false), [])
   const { chosen, design } = rig
-  const apply = useCallback((next: KiteDesign) => { setKite(rig.chosen, next); refresh() }, [rig])
-  const hang = useCallback((mount: CameraMount) => { setCamera(rig.chosen, mount); refresh() }, [rig])
+  const apply = useCallback((next: KiteDesign) => {
+    // A camera is hung up, or taken off, with the kite staying where it is.
+    if (sameDesign({ ...next, camera: rig.chosen.design.camera }, rig.chosen.design)) setCamera(rig.chosen, next.camera)
+    else setKite(rig.chosen, next)
+    refresh()
+  }, [rig])
   const add = useCallback((next: KiteDesign) => { addFlight(rig, next) }, [rig])
   const remove = useCallback(() => { removeFlight(rig, rig.chosen) }, [rig])
   const choose = useCallback(() => {
@@ -85,7 +90,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       {/* In one list, own and others': a reel stays the same object when it changes hands. */}
       {[...rig.flights, ...rig.peers.values()].map((view) => <Reel key={view.tag} rig={rig} view={view} />)}
       <Glasses rig={rig} />
-      <Suspense fallback={null}><KapStudio rig={rig} camera={chosen.design.camera} onMount={hang} /></Suspense>
+      <Suspense fallback={null}><KapStudio rig={rig} camera={chosen.design.camera} /></Suspense>
       <Suspense fallback={null}><FootMat rig={rig} /></Suspense>
       <OffHandGuide rig={rig} />
       <Others rig={rig} />

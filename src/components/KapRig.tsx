@@ -38,7 +38,8 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     const { kap } = view, node = group.current
     if (mount === 'none') { kap.out = false; return }
     // It is there from the start: until its place on the line is off the reel, it waits just before that.
-    const out = !view.cut && view.flying > WAITS + 0.2
+    // And it goes on looking when the line has parted, all the way down.
+    const out = view.flying > WAITS + 0.2
     kap.out = out
     if (lamp.current) lamp.current.visible = kap.live
     if (!node) return
@@ -52,15 +53,19 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     view.wind.sample(at.x, at.y, at.z, view.time, air)
     // Eight pulleys rub, which is what a Picavet is for; a rod on a hook swings longer.
     hanger.friction = mount === 'picavet' ? 3 : 0.8
+    // It swings, and lies, over the ground as that is out there.
+    const ground = view.wind.ground?.(at.x, at.z) ?? 0
+    at.y -= ground
     hanger.update(delta, at, air)
     const { x, z } = hanger.position, y = Math.max(DROP + 0.08, hanger.position.y)
     swing.setFromUnitVectors(UP, uprightOf(c.set(at.x - x, at.y - y, at.z - z), at.y, HANGS, c) as Vector3)
+    at.y += ground
     level.identity().slerp(swing, PASSED[mount])
     along.subVectors(b, a)
     // The cross keeps its bearing by the line; a rod is free to twist to and fro.
     const twist = mount === 'rod' ? 0.35 * Math.sin(view.time * 0.9) * Math.min(1.5, Math.hypot(air.x, air.z) / 5) : 0
     yaw.setFromAxisAngle(UP, Math.atan2(along.x, along.z) + twist)
-    node.position.set(x, y, z)
+    node.position.set(x, y + ground, z)
     cross.current?.quaternion.copy(level).multiply(yaw)
     aim.setFromEuler(euler.set(kap.tilt, kap.pan + twist, 0))
     kap.quaternion.copy(level).multiply(aim)
@@ -74,7 +79,7 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
       const top = mount === 'rod' ? at : i < 4 ? a : b, angle = Math.PI / 4 + (i % 4) * Math.PI / 2
       if (mount === 'rod') c.set(0, 0, 0)
       else c.set(Math.cos(angle) * ARM, 0, Math.sin(angle) * ARM).applyQuaternion(cross.current!.quaternion)
-      points.setXYZ(i * 2, top.x - x, top.y - y, top.z - z)
+      points.setXYZ(i * 2, top.x - x, top.y - y - ground, top.z - z)
       points.setXYZ(i * 2 + 1, c.x, c.y, c.z)
     }
     state.geometry.setDrawRange(0, count * 2)
