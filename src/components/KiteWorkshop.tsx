@@ -6,7 +6,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { DoubleSide, type Group } from 'three'
 import { type Look, LookContext, useLook } from '../graphics'
 import { COLORS, FONT_PATH } from '../constants'
-import { MOST_FLIGHTS, type Rig } from '../rig'
+import { canAdd, type Rig } from '../rig'
 import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, KITE_LOOKS, sameDesign, warning } from '../kites'
 import { TAIL_NODES, tailsOf, tailWidth, type TailPiece } from '../tails'
 import { Bows, tieBows, tailGeometry } from './Kite'
@@ -64,7 +64,7 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
   const text = (value: string, size: number, x: number, y: number, color: string = COLORS.ink) => (
     <Text font={font} fontSize={size} color={color} position={[x, y, 0.01]} anchorY="middle">{value}</Text>
   )
-  const room = count < MOST_FLIGHTS
+  const room = canAdd(rig)
   return (
     <group position={[1.5, 0, -1.4]} rotation={[0, -0.47, 0]} scale={0.86}>
       {[-0.8, 0.8].map((x) => (
@@ -95,7 +95,7 @@ export function KiteWorkshop({ rig, design, number, count, onApply, onAdd, onRem
       })}
       {text(`糸の強さ ${built.lineStrength.toFixed(0)}N　重さ 100mで${(DEFAULT_LINE.density * (built.lineWeight ?? 1) * 1e5).toFixed(0)}g`, 0.034, 0.4, 0.958, GREY)}
       {button('apply', current ? 'いま揚げている凧' : 'この凧にする', 'この凧に替える', current ? GREEN : COLORS.red, [0.4, 0.82], [0.76, 0.14])}
-      {room && button('add', 'もう1つ出す', 'もう1つ出す（3つまで）', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}
+      {room && button('add', 'もう1つ出す', 'もう1つ出す（1人3つまで）', COLORS.navy, count > 1 ? [-0.24, 0.735] : [-0.43, 0.735], [count > 1 ? 0.38 : 0.76, 0.13])}
       {count > 1 && button('remove', '片づける', '片づける', GREY, room ? [-0.63, 0.735] : [-0.43, 0.735], [0.36, 0.13])}
       {guides && text('置いたリールは、ほかの人も使えます', 0.034, 0.4, 0.69, GREY)}
     </group>

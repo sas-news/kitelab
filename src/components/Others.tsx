@@ -3,10 +3,10 @@ import { useInstanceEvent } from '@xrift/world-components'
 import { memo, useRef } from 'react'
 import type { Group } from 'three'
 import { encode, type Peer, sendRate } from '../net'
-import type { Rig } from '../rig'
+import { MOST_FLIGHTS, type Rig } from '../rig'
 import { placeAt } from '../places'
 import { reportOf } from '../tangles'
-import { Helpers, isPullWord, type PullWord, receive, roll, tidy } from '../together'
+import { Helpers, isPullWord, leave, type PullWord, receive, roll, Tidier, tidy } from '../together'
 import { Kite } from './Kite'
 import { KapRig } from './KapRig'
 import { InPlace } from './InPlace'
@@ -26,7 +26,7 @@ const IDLE = 1
  */
 export function Others({ rig }: { rig: Rig }) {
   const { peers } = rig
-  const state = useRef({ since: 0, idle: 0, checked: 0, pulled: 0, tags: '', hands: new Map<string, number>(), helpers: new Helpers() })
+  const state = useRef({ since: 0, idle: 0, checked: 0, pulled: 0, tags: '', hands: new Map<string, number>(), helpers: new Helpers(), tidier: new Tidier() })
 
   // Always everything the sender has out: what is missing has been put away.
   const emit = useInstanceEvent<number[][]>('kitelab-flights', ({ payload, senderId, timestamp }) => {
@@ -37,7 +37,7 @@ export function Others({ rig }: { rig: Rig }) {
   })
   useInstanceEvent('user-left', ({ userId }) => {
     let changed = false
-    for (const [tag, peer] of peers) if (peer.owner === userId) { peers.delete(tag); changed = true }
+    for (const peer of [...peers.values()]) if (peer.owner === userId) { leave(rig, peer); changed = true }
     if (changed) rig.refresh()
   })
 
@@ -53,7 +53,7 @@ export function Others({ rig }: { rig: Rig }) {
     const early = rig.fresh > 0 && s.tags === '' && !rig.flights.some((f) => f.used), out = rig.flights.filter((f) => f.used)
     // One that has just changed hands is not kept waiting.
     const tags = early ? '' : rig.flights.map((f) => `${f.tag}/${f.gen}/${f.used}`).join(), all = !early && (s.idle >= IDLE || tags !== s.tags)
-    if (all || (out.length > 0 && s.since >= 1 / sendRate(peers.size))) {
+    if (all || (out.length > 0 && s.since >= 1 / sendRate(peers.size + Math.max(0, out.length - MOST_FLIGHTS)))) {
       s.since = 0
       if (all) s.idle = 0
       s.tags = tags
@@ -73,7 +73,7 @@ export function Others({ rig }: { rig: Rig }) {
     for (const [hand, tag] of s.hands) if (rig.pulls.get(hand as 'flat')?.tag !== tag) pull({ tag, hand, along: 1, at: null })
     s.hands = new Map([...rig.pulls].map(([hand, { tag }]) => [hand, tag]))
 
-    if (now - s.checked > 0.25) { s.checked = now; if (tidy(rig, now)) rig.refresh() }
+    if (now - s.checked > 0.25) { s.checked = now; s.tidier.update(rig, now); if (tidy(rig, now)) rig.refresh() }
   })
 
   return [...peers.values()].map((peer) => <InPlace key={`${peer.tag}${peer.owner}`} rig={rig} at={() => placeAt(peer.tip.x)}><Other peer={peer} design={peer.design} /></InPlace>)

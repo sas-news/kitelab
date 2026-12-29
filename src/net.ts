@@ -8,11 +8,13 @@ import type { Knot } from './tangles'
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 6
-const FIELDS = 51
+const VERSION = 7
+const FIELDS = 53
 const TAG = 33
 /** How often it has changed hands and who has it now; what it is doing; and how the reel is turned. */
 const GEN = 44, BY = 45, PHASE = 46, TURN = 47
+/** Who put it out, and when. */
+const MAKER = 51, BORN = 52
 const PHASES: readonly FlightPhase[] = ['ready', 'carried', 'flying', 'fallen', 'lost', 'returning']
 /** Three points of the line between hand and kite; whose line it is reckoned against, and the turn. */
 const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
@@ -21,7 +23,7 @@ const NODES = 25
 /** Far enough for either place, see places.ts. */
 export const MAX_AWAY = 4000
 const MOST = 3999
-const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY]
+const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY, MAKER, BORN]
 
 export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0): number[] {
   const { position: p, quaternion: q } = rig.render
@@ -39,7 +41,7 @@ export function encode(rig: Flight, tangling = true, report: { tag: number; turn
     rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
     ...at(0.5), design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag, design.line, AIM_MODES.indexOf(kap.goal.mode),
     ...at(0.25), ...at(0.75), report?.tag ?? -1, report?.turn ?? 0,
-    rig.gen, by, PHASES.indexOf(rig.session.phase), ...rig.turn.toArray(),
+    rig.gen, by, PHASES.indexOf(rig.session.phase), ...rig.turn.toArray(), rig.maker, rig.born,
     // A line about to snap pulls beyond all bounds, and must not make the whole flight unbelievable.
   ].map((v, i) => Math.round((WHOLE.includes(i) ? v : Math.max(-MOST, Math.min(MOST, v))) * 1000) / 1000)
 }
@@ -102,6 +104,8 @@ export class Peer implements FlightView {
   held = false
   phase: FlightPhase = 'ready'
   claim: Claim = { gen: 0, by: 0 }
+  maker = 0
+  born = 0
   readonly turn = new Quaternion()
   /** Since when its owner has not mentioned it. */
   missing: number | null = null
@@ -150,6 +154,8 @@ export class Peer implements FlightView {
     this.heard = now
     this.missing = null
     this.claim = claimOf(data)
+    this.maker = data[MAKER]!
+    this.born = data[BORN]!
     const skew = now - stamp
     // Forget an old best slowly, in case one of the clocks is corrected.
     this.skew = skew < this.skew || skew - this.skew > 2 ? skew : this.skew + 0.002

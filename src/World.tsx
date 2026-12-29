@@ -1,4 +1,4 @@
-import { SpawnPoint, useInstanceState } from '@xrift/world-components'
+import { SpawnPoint, useInstanceState, useUsers } from '@xrift/world-components'
 import type { CameraMount, KiteDesign } from '@kitelab/kpe'
 import { memo, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { FlatHud } from './components/FlatHud'
@@ -28,7 +28,7 @@ import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
 import { type Graphics, HOURS, isHour, LookContext, type Look } from './graphics'
 import { placeAt } from './places'
-import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, removeFlight, setCamera, setKite, type Rig } from './rig'
+import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, introduce, markOf, removeFlight, setCamera, setKite, type Rig } from './rig'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -60,6 +60,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
     const { flights } = rig
     activate(rig, flights[(flights.indexOf(rig.chosen) + 1) % flights.length]!)
   }, [rig])
+  const id = useUsers().localUser?.id
+  useEffect(() => { if (id) { introduce(rig, markOf(id)); refresh() } }, [id, rig])
   useEffect(() => { rig.refresh = refresh; onRig?.(rig) }, [onRig, rig])
   return (
     <LookContext.Provider value={look}>

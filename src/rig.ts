@@ -65,17 +65,28 @@ export interface Pull { tag: number; along: number; readonly at: Vector3 }
 /** The part of the weather all players share. */
 export interface SharedSky { sky: SkyId; custom: boolean; goal: Rig['goal'] }
 
-/** How many sets of reel, line and kite one player can put out. */
+/**
+ * How many sets of reel, line and kite one player can have out in the world, whoever has them
+ * at the moment: a kite stays that of the player who put it out, however often it is passed on.
+ */
 export const MOST_FLIGHTS = 3
-/** And how many they can have in all, with those taken over from others: they are there already, whoever has them. */
-export const MOST_OWNED = 6
+/**
+ * And how many one can look after, with those taken over from others. Nobody should ever come to this, and even then the next one can be taken.
+ */
+export const MOST_OWNED = 24
 /** Where each of them waits: the first in front of the player, the others beside the boards. */
-const HOMES = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-3.6, REEL_HEIGHT, -0.4), new Vector3(5.2, REEL_HEIGHT, -0.4),
-  // Those taken over, when they are put back.
-  new Vector3(-3.6, REEL_HEIGHT, 1.2), new Vector3(3.6, REEL_HEIGHT, 1.2), new Vector3(-3.6, REEL_HEIGHT, 2.8)] as const
+export const HOMES: readonly Vector3[] = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-3.6, REEL_HEIGHT, -0.4), new Vector3(5.2, REEL_HEIGHT, -0.4),
+  // Those taken over, when they are put back: on both sides, with the way to the photographs free.
+  ...Array.from({ length: MOST_OWNED - MOST_FLIGHTS }, (_, i) => {
+    const row = Math.floor(i / 2)
+    return new Vector3((i % 2 ? 1 : -1) * (3.6 + 1.6 * Math.floor(row / 5)), REEL_HEIGHT, 1.2 + (row % 5) * 1.6)
+  })]
 
 /** Where a reel is put: the middle of its grip, and its turn about each axis. */
 export interface ReelPlace { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number } }
+
+/** What stays with a flight when it changes hands: its name, how often it has done so, who put it out and when (seconds). */
+export interface Origin { tag: number; gen: number; maker: number; born: number }
 
 /** One reel with its line and kite, simulated here. */
 export class Flight implements FlightView {
@@ -110,12 +121,17 @@ export class Flight implements FlightView {
   /** Where the reel was last drawn on a flat screen, so that it stays there when let go. */
   hudPose: { position: Vector3; quaternion: Quaternion } | null = null
   readonly home: ReelPlace
+  /** Who put it out, and when. */
+  maker: number
+  readonly born: number
   /** Where its reel turns up first. */
   readonly place: ReelPlace
 
-  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null; readonly place: Place }, public slot: number, public design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }) {
+  constructor(readonly wind: Weather, private readonly parent: { readonly root: Object3D | null; readonly place: Place; readonly maker: number }, public slot: number, public design: KiteDesign, place?: ReelPlace, from?: Origin) {
     this.tag = from?.tag ?? Math.floor(Math.random() * 1e6)
     this.gen = from?.gen ?? 0
+    this.maker = from?.maker ?? parent.maker
+    this.born = from?.born ?? Math.round(Date.now() / 1000)
     const { x, y, z } = HOMES[slot]!
     this.home = { position: { x: x + parent.place.x, y, z }, rotation: { x: 0, y: 0, z: 0 } }
     this.place = place ?? this.home
@@ -213,6 +229,8 @@ export interface Rig extends OfFlight {
   film: { readonly rolls: readonly WebGLRenderTarget[]; readonly mapped: readonly boolean[]; readonly taken: number } | null
   /** Names this player to the others. */
   readonly me: number
+  /** Names them as the one who put a kite out: the same again after they have left and come back. */
+  maker: number
   /** The other players' flights, by tag. */
   readonly peers: Map<number, Peer>
   /** Other players' kites, up or waiting. */
@@ -243,7 +261,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, film: null, me: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
   }
@@ -267,10 +285,22 @@ export function activate(rig: Rig, flight: Flight, chosen = true): void {
   rig.refresh()
 }
 
+/** A number to know a player by, from what XRift calls them. */
+export const markOf = (id: string): number => [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261)
+/** Who the player is, once that is known. */
+export function introduce(rig: Rig, maker: number): void {
+  for (const f of rig.flights) if (f.maker === rig.maker) f.maker = maker
+  rig.maker = maker
+}
+
+/** Whether the player can put out one more: whoever has their kites now, there are never more than so many. */
+export const canAdd = (rig: Rig): boolean =>
+  rig.flights.length < MOST_OWNED && [...rig.flights, ...rig.peers.values()].filter((f) => f.maker === rig.maker).length < MOST_FLIGHTS
+
 /** Another reel with a kite, at its own place or where somebody has left it. Null when there are enough. */
-export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?: { tag: number; gen: number }): Flight | null {
+export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?: Origin): Flight | null {
   const slot = HOMES.findIndex((_, i) => !rig.flights.some((f) => f.slot === i))
-  if (slot < 0 || (!from && rig.flights.length >= MOST_FLIGHTS)) return null
+  if (slot < 0 || (!from && rig.flights.length > 0 && !canAdd(rig))) return null
   const first = rig.flights[0], flight = new Flight(rig.wind, rig, slot, design, place, from)
   if (first) {
     // One weather for all: they have to agree on the time.
@@ -308,14 +338,15 @@ export function removeFlight(rig: Rig, flight: Flight): boolean {
   return true
 }
 
-const idleOne = (rig: Rig) => [...rig.flights].reverse().find((f) => f.session.phase === 'ready' && !inUse(rig, f))
-export const hasRoom = (rig: Rig): boolean => rig.flights.length < MOST_OWNED || idleOne(rig) !== undefined
+/** The first to go when there are far too many: one never flown, then one on its reel, then one that lies about, and only then one in the air. */
+const worth = (f: Flight): number => (f.session.phase === 'ready' ? (f.used ? 1 : 0) : f.session.phase === 'flying' ? 3 : 2)
 
-/** Room for one more from somebody else, rather in place of a kite that nobody has flown yet. */
+/** Room for one more from somebody else. A hand that reaches for a reel is never refused. */
 export function makeRoom(rig: Rig): boolean {
-  if (rig.flights.length < MOST_FLIGHTS) return true
-  const idle = idleOne(rig)
-  return idle ? removeFlight(rig, idle) : rig.flights.length < MOST_OWNED
+  if (rig.flights.length < MOST_OWNED) return true
+  // Of equals the one that has been here longest.
+  const [least] = rig.flights.filter((f) => !inUse(rig, f)).sort((a, b) => worth(a) - worth(b))
+  return least !== undefined && removeFlight(rig, least)
 }
 
 export function setSky(rig: Rig, sky: SkyId): void {

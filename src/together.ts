@@ -1,5 +1,5 @@
 import { beats, claimOf, isPacket, KEEP, MAX_AWAY, type Packet, Peer, tagOf, tagsIn } from './net'
-import { addFlight, eyeOf, type Flight, inUse, makeRoom, MOST_OWNED, removeFlight, type Rig } from './rig'
+import { activate, addFlight, eyeOf, Flight, inUse, makeRoom, MOST_FLIGHTS, MOST_OWNED, removeFlight, type Rig } from './rig'
 import { Euler, Vector3 } from 'three'
 
 /**
@@ -7,6 +7,10 @@ import { Euler, Vector3 } from 'three'
  * the reel. Taking a reel somebody has left standing needs no asking: one simply goes on with
  * the flight, under the next higher claim, and its former owner gives way on hearing of it.
  * Should they have picked it up again meanwhile, they raise the claim, and it is the taker who gives way.
+ *
+ * Having a flight is one thing, having put it out another. That stays with it for good: it is
+ * what the number of kites is limited by, so that passing them on makes no more of them, and
+ * it is where a flight goes back to when whoever has it leaves.
  */
 const PATIENCE = 0.7
 const SWAP = new Euler(), eye = new Vector3()
@@ -73,11 +77,52 @@ export function stepAside(rig: Rig, flight: Flight, at: { x: number; y: number; 
   return spot ? { x: x + spot[0], y, z: z + spot[1] } : null
 }
 
+/** Seconds for which all must agree that there is one too many: word of a change takes a moment. */
+const SURE = 2
+/** Never been up, or back on its reel with the one who put it out: that is no kite too many. */
+const counts = (f: Flight | Peer): boolean => (f instanceof Flight ? f.session.phase !== 'ready' || f.gen > 0 : f.ready && !waits(f))
+const inHand = (rig: Rig, f: Flight | Peer): boolean => (f instanceof Flight ? inUse(rig, f) : f.held || f.carrying)
+
+/** Of ours to look after, those that whoever put them out has too many of by now: the oldest that nobody has in hand, and rather one on the ground. */
+export function surplus(rig: Rig): Flight[] {
+  const all = [...rig.flights, ...rig.peers.values()].filter(counts)
+  const rank = (f: Flight | Peer) => (inHand(rig, f) ? 2 : (f instanceof Flight ? f.session.phase : f.phase) === 'flying' ? 1 : 0)
+  return rig.flights.filter((f) => {
+    if (!counts(f) || inHand(rig, f)) return false
+    const before = all.filter((o) => o !== f && o.maker === f.maker && (rank(o) - rank(f) || o.born - f.born || o.tag - f.tag) > 0)
+    return before.length >= MOST_FLIGHTS
+  })
+}
+
+/** Puts them away, once it is certain. */
+export class Tidier {
+  private readonly since = new Map<Flight, number>()
+  update(rig: Rig, now: number): void {
+    const over = surplus(rig)
+    for (const f of this.since.keys()) if (!over.includes(f)) this.since.delete(f)
+    for (const f of over) {
+      const from = this.since.get(f)
+      if (from === undefined) this.since.set(f, now)
+      else if (now - from > SURE && removeFlight(rig, f)) this.since.delete(f)
+    }
+  }
+}
+
+/** Somebody has gone, or is not heard of any more: what we had put out comes back to us, and stays up. */
+export function leave(rig: Rig, peer: Peer): void {
+  const { active, chosen } = rig
+  if (peer.maker === rig.maker && peer.ready && !peer.cut && goOn(rig, peer)) {
+    if (chosen !== active) activate(rig, chosen)
+    activate(rig, active, chosen === active)
+  } else rig.peers.delete(peer.tag)
+}
+
 /** Forget what has not been heard of. A flight that changes hands is unmentioned for a moment. */
 export function tidy(rig: Rig, now: number): boolean {
   let changed = false
   for (const [tag, peer] of rig.peers) {
-    if (peer.gone(now) || (peer.missing !== null && now - peer.missing > PATIENCE)) { rig.peers.delete(tag); changed = true }
+    if (peer.missing !== null && now - peer.missing > PATIENCE) { rig.peers.delete(tag); changed = true }
+    else if (peer.gone(now)) { leave(rig, peer); changed = true }
   }
   return changed
 }
@@ -85,9 +130,14 @@ export function tidy(rig: Rig, now: number): boolean {
 /** Go on with a flight whose reel has been left standing, from exactly where it is. */
 export function takeOver(rig: Rig, tag: number): Flight | null {
   const peer = rig.peers.get(tag)
-  if (!peer || !canTake(peer) || !makeRoom(rig)) return null
+  return peer && canTake(peer) ? goOn(rig, peer) : null
+}
+
+function goOn(rig: Rig, peer: Peer): Flight | null {
+  if (!makeRoom(rig)) return null
+  const { tag, maker, born } = peer
   const { tip, render, speed, kap } = peer, at = gripOf(peer, new Vector3()), r = SWAP.setFromQuaternion(peer.turn)
-  const flight = addFlight(rig, peer.design, { position: { x: at.x, y: at.y, z: at.z }, rotation: { x: r.x, y: r.y, z: r.z } }, { tag, gen: peer.claim.gen + 1 })
+  const flight = addFlight(rig, peer.design, { position: { x: at.x, y: at.y, z: at.z }, rotation: { x: r.x, y: r.y, z: r.z } }, { tag, gen: peer.claim.gen + 1, maker, born })
   if (!flight) return null
   flight.used = true
   flight.tip.copy(tip)

@@ -7,7 +7,7 @@ import { COLORS, FIELD_RADIUS, FONT_PATH } from '../constants'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import type { Peer } from '../net'
 import { placeAt } from '../places'
-import { activate, Flight, hasRoom, type Rig } from '../rig'
+import { activate, Flight, markOf, type Rig } from '../rig'
 import { canTake, gripOf, stepAside, takeOver } from '../together'
 import { useLook } from '../graphics'
 import { InPlace } from './InPlace'
@@ -116,7 +116,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     t.since += delta
     if (t.since < 0.2) return
     t.since = 0
-    const open = canTake(peer) && hasRoom(rig) && !rig.busy
+    const open = canTake(peer) && !rig.busy
     if (open !== free) setFree(open)
     if (loose !== canTake(peer)) setLoose(!loose)
     // The platform measures from our origin: keep it at the reel.
@@ -168,7 +168,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
             <Suspense fallback={null}><StatusPanel rig={rig} withHints /></Suspense>
           </group>
         </group>
-        <Suspense fallback={null}>{loose && !windable && <Label rig={rig} waiting={waiting} owner={peer?.owner ?? null} />}</Suspense>
+        <Suspense fallback={null}>{loose && !windable && <Label rig={rig} waiting={waiting} maker={(flight ?? peer!).maker} owner={peer?.owner ?? null} />}</Suspense>
         {/* Generous invisible target, down to the ground: a VR controller held naturally
             points several degrees off to its side, and phones have no crosshair to aim. A plain
             click launches too, for anyone who has not found the grab control yet. */}
@@ -189,9 +189,11 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
 }
 
 /** Tag below the reel naming the one button to press, upright and facing the player however the reel lies. */
-function Label({ rig, waiting, owner }: { rig: Rig; waiting: boolean; owner: string | null }) {
+function Label({ rig, waiting, maker, owner }: { rig: Rig; waiting: boolean; maker: number; owner: string | null }) {
   const { remoteUsers } = useUsers()
-  const name = owner === null ? '' : `${(remoteUsers.find((u) => u.id === owner)?.displayName ?? 'ほかの人').slice(0, 10)} のリール`, title = owner !== null ? name : remoteUsers.length > 0 ? 'あなたのリール' : ''
+  // Named after whoever put it out, even while somebody else has it.
+  const theirs = remoteUsers.find((u) => markOf(u.id) === maker) ?? remoteUsers.find((u) => u.id === owner)
+  const title = maker !== rig.maker ? `${(theirs?.displayName ?? 'ほかの人').slice(0, 10)} のリール` : remoteUsers.length > 0 || owner !== null ? 'あなたのリール' : ''
   const { baseUrl } = useXRift()
   const [vr, setVr] = useState(rig.inVR), { guides } = useLook()
   const tag = useRef<Group>(null)

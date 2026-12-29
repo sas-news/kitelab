@@ -8,10 +8,11 @@ import { hintFor, reelLabel } from '../../src/hints'
 import { changeDesign, DESIGN_ROWS, DESIGN_SLIDES, LINE_LOOKS, createPainting, createSail, KITE_ORDER, PAINTS, sameDesign, warning } from '../../src/kites'
 import { CONTROL_WORDS } from '../../src/platform/device'
 import { beats, encode, isPacket, KEEP, Peer, sendRate } from '../../src/net'
-import { adoptSky, addFlight, createRig, easeWeather, isSharedSky, makeRoom, MOST_FLIGHTS, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
+import { buildings, PLACES } from '../../src/places'
+import { adoptSky, addFlight, canAdd, createRig, easeWeather, HOMES, isSharedSky, makeRoom, MOST_FLIGHTS, MOST_OWNED, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetOwn, resetShared, SLIDES, SWITCHES, valueAt } from '../../src/settings'
 import { BOWL, createLand, heightAt, type Land, Outlook, radiusOf, sightEnd, spotsOf } from '../../src/land'
-import { canTake, Helpers, isPullWord, nearestLine, receive, stepAside, takeOver, tidy, touch } from '../../src/together'
+import { canTake, Helpers, isPullWord, nearestLine, receive, stepAside, takeOver, tidy, touch, leave, Tidier } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
 
@@ -257,9 +258,10 @@ describe('playing together', () => {
     addFlight(rig, usualDesign('box'))
     expect(rig.flights.length).toBe(MOST_FLIGHTS)
     expect(addFlight(rig, usualDesign('box'))).toBeNull()
-    // Room is made at the cost of one that waits, never of one in the air.
+    // Room for others' there is besides, and nothing has to go for it.
     expect(makeRoom(rig)).toBe(true)
-    expect(rig.flights).toEqual([first, second])
+    expect(rig.flights.length).toBe(MOST_FLIGHTS)
+    expect(removeFlight(rig, rig.flights[2]!)).toBe(true)
     second.held = true
     expect(removeFlight(rig, second)).toBe(false)
     second.held = false
@@ -407,6 +409,79 @@ describe('a reel that several reach for', () => {
     peer.update(1.8); expect(Math.abs(peer.tip.x)).toBeLessThan(5)
     peer.update(2.3); expect(peer.tip.x).toBeGreaterThan(690)
     expect(isPullWord({ tag: 1, hand: 'flat', along: 3, at: [900, 5, -20] })).toBe(true)
+  })
+
+  it('is never refused, however many one has', () => {
+    const rig = createRig('calm', 5.5), first = rig.active, take = (tag: number) => makeRoom(rig) && addFlight(rig, usualDesign('delta'), undefined, { tag, gen: 1, maker: tag, born: 1 })
+    first.used = true; first.session.phase = 'flying'
+    for (let i = 1; i < MOST_OWNED; i += 1) { const f = take(1e6 + i); expect(f).toBeTruthy(); Object.assign(f!, { used: true }); f!.session.phase = 'flying' }
+    expect(rig.flights).toHaveLength(MOST_OWNED)
+    expect(new Set(rig.flights.map((f) => f.slot)).size).toBe(MOST_OWNED)
+    // Beyond that one goes that lies about, rather than one in the air or in the hand.
+    const lying = rig.flights[7]!, held = rig.flights[0]!
+    lying.session.phase = 'fallen'; held.held = true
+    expect(take(2e6)).toBeTruthy()
+    expect(rig.flights).not.toContain(lying)
+    expect(take(2e6 + 1)).toBeTruthy()
+    expect(rig.flights).toContain(held)
+    expect(rig.flights).toHaveLength(MOST_OWNED)
+    // All of that is told to the others, and believed.
+    const other = createRig('calm', 5.5)
+    for (const f of rig.flights) f.render = f.session.sim.getRenderState()
+    receive(other, JSON.parse(JSON.stringify([...rig.flights.map((f) => encode(f, true, null, rig.me)), rig.flights.map((f) => f.tag)])), 'one', 1, 1)
+    expect(other.peers.size).toBe(MOST_OWNED)
+  })
+
+  it('leaves room to put out three of one\'s own', () => {
+    const rig = createRig('calm', 5.5)
+    for (let i = 0; i < 4; i += 1) addFlight(rig, usualDesign('delta'), undefined, { tag: 1e6 + i, gen: 1, maker: 5, born: 1 })
+    expect(addFlight(rig, usualDesign('box'))).toBeTruthy()
+    expect(addFlight(rig, usualDesign('box'))).toBeTruthy()
+    expect(addFlight(rig, usualDesign('box'))).toBeNull()
+  })
+
+  it('has a place to go back to that is clear of the houses', () => {
+    for (const { x, y, z } of HOMES) expect(buildings(x + PLACES.town.x, y, z, { depth: 0, x: 0, y: 0, z: 0 } as never), `${x} ${z}`).toBe(false)
+  })
+
+  it('makes no more kites by passing them on', () => {
+    const { one, two, run, put, lift, now } = pair(), watch = [new Tidier(), new Tidier()] as const, made: number[] = []
+    const go = (seconds: number) => { for (let i = 0; i < seconds * 4; i += 1) { run(0.25); watch[0].update(one, now()); watch[1].update(two, now()) } }
+    const out = () => [...one.flights, ...one.peers.values()].filter((f) => f.maker === one.maker && (f as { used?: boolean }).used !== false)
+    for (let i = 0; i < 6; i += 1) {
+      const f = one.active
+      expect(f.maker).toBe(one.maker)
+      made.push(f.tag)
+      ;(f as { born: number }).born = 100 + i
+      lift(f); go(5); put(f); go(0.5)
+      const got = takeOver(two, f.tag)!
+      expect(got.maker).toBe(one.maker)
+      lift(got); go(0.5)
+      expect(one.flights.some((v) => v.tag === f.tag)).toBe(false)
+      put(got); go(3)
+      expect(out().length).toBeLessThanOrEqual(MOST_FLIGHTS)
+    }
+    // The last three are left, and there is still one to fly, but no more to be put out besides.
+    expect(two.flights.filter((f) => f.maker === one.maker).map((f) => f.tag).sort()).toEqual(made.slice(-3).sort())
+    expect(one.flights).toHaveLength(1)
+    expect(canAdd(one)).toBe(false)
+    expect(canAdd(two)).toBe(true)
+  })
+
+  it('goes back to whoever put it out when the one who has it leaves', () => {
+    const { one, two, run, put, lift } = pair(), f = one.active, { tag } = f
+    lift(f); run(8); put(f); run(0.5)
+    lift(takeOver(two, tag)!); run(0.5)
+    const { active } = one, high = one.peers.get(tag)!.render.position.y
+    expect(active.tag).not.toBe(tag)
+    for (const p of [...one.peers.values()]) leave(one, p)
+    const back = one.flights.find((v) => v.tag === tag)!
+    expect([back.maker, back.session.phase, back.held, one.active]).toEqual([one.maker, 'flying', false, active])
+    expect(Math.abs(back.session.height - high)).toBeLessThan(1)
+    expect(one.peers.size).toBe(0)
+    // Not so what somebody else had put out.
+    leave(two, [...two.peers.values()][0] ?? Object.assign(new Peer(two.wind, 9, 'x', two), { maker: 4 }))
+    expect(two.flights.every((v) => v.tag === tag || v.maker === two.maker)).toBe(true)
   })
 
   it('can be taken by one who has three of their own out already', () => {
