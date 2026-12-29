@@ -22,33 +22,44 @@ export interface KiteDesign {
   tailStyle: TailStyle;
   /** Number of a colour scheme. Looks only. */
   color: number;
+  /** A picture painted by a player, by its mark; 0 is the kite's own. */
+  paint: number;
+  /** A letter for each kite of a train, the uppermost first. */
+  word: string;
   /** A humming bow at the nose. */
   hummer: boolean;
   lights: boolean;
   /** Further kites on the same line (連凧), the same in everything. */
   train: number;
+  /** Metres of line between two kites of it, for kites of the usual size. */
+  gap: number;
   camera: CameraMount;
   /** Which of LINE_WEIGHTS it is flown on. */
   line: number;
 }
 
+/** Letters at most: one for each kite. */
+export const LONGEST_WORD = 6;
 export const SIZE_RANGE = [0.6, 1.8] as const;
 /** As steady as a kite of the usual size with 8 m, one of 1.8 needs some 14: it is heavier to turn. */
 export const TAIL_RANGE = [0, 15] as const;
 export const TRAIN_RANGE = [0, 5] as const;
-/** Metres of line between two kites of a train, and from the last of them to the camera. */
-export const trainSpacing = (size: number): number => 1.6 + 1.6 * size;
+export const GAP_RANGE = [1.6, 10] as const;
+export const USUAL_GAP = 3.2;
+/** Metres of line between two kites of a train: larger ones need more room. */
+export const trainSpacing = ({ size, gap }: Pick<KiteDesign, 'size' | 'gap'>): number => gap * (1 + size) / 2;
+/** From the last of them to the camera. */
 const CAMERA_BELOW = 6;
 const CAMERA_MASS = 0.3;
 /** Tail each shape comes with, metres. */
-export const USUAL_TAIL: Readonly<Record<KiteId, number>> = { diamond: 3.9, delta: 1.8, rokkaku: 2.6, yakko: 3, box: 0 };
+export const USUAL_TAIL: Readonly<Record<KiteId, number>> = { diamond: 3.9, delta: 1.8, rokkaku: 2.6, yakko: 3, box: 0, giant: 6, dragon: 9 };
 /** Drag against a plain ribbon of the same length. */
 const TAIL_DRAG: Readonly<Record<TailStyle, number>> = { ribbon: 1, bows: 1.35, streamers: 1.7 };
 
 export const usualDesign = (shape: KiteId): KiteDesign =>
-  ({ shape, size: 1, tail: USUAL_TAIL[shape], tailStyle: 'ribbon', color: 0, hummer: false, lights: false, train: 0, camera: 'none', line: USUAL_LINE });
+  ({ shape, size: 1, tail: USUAL_TAIL[shape], tailStyle: 'ribbon', color: 0, paint: 0, word: '', hummer: false, lights: false, train: 0, gap: USUAL_GAP, camera: 'none', line: USUAL_LINE });
 
-export const cameraAt = ({ size, train }: Pick<KiteDesign, 'size' | 'train'>): number => train * trainSpacing(size) + CAMERA_BELOW;
+export const cameraAt = (design: Pick<KiteDesign, 'size' | 'train' | 'gap'>): number => design.train * trainSpacing(design) + CAMERA_BELOW;
 
 function tailOf({ shape, size, tail, tailStyle }: KiteDesign): { drag: number; mass: number } {
   const base = KITES[shape], usual = USUAL_TAIL[shape];
@@ -62,7 +73,7 @@ function loadsOf(design: KiteDesign): LineLoad[] {
   const area = (shape === 'box' ? 0.6 : 1) * k * k * base.wings.reduce((sum, w) =>
     sum + (w.top[0] - w.bottom[0] + w.top[1] - w.bottom[1]) * Math.hypot(w.x[1] - w.x[0], w.z[1] - w.z[0]), 0);
   const loads: LineLoad[] = Array.from({ length: train }, (_, i) => ({
-    at: (i + 1) * trainSpacing(k), mass: base.mass * k ** 2.2 + tail.mass, addedMass: base.addedMass * k ** 3, area, drag: 0.02 * k * k + tail.drag,
+    at: (i + 1) * trainSpacing(design), mass: base.mass * k ** 2.2 + tail.mass, addedMass: base.addedMass * k ** 3, area, drag: 0.02 * k * k + tail.drag,
   }));
   if (camera !== 'none') loads.push({ at: cameraAt(design), mass: CAMERA_MASS, addedMass: 0, area: 0, drag: 0.012 });
   return loads;

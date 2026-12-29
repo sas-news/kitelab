@@ -5,6 +5,7 @@ import {
   BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, Quaternion,
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
+import { TABLE } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { useDim } from '../graphics'
@@ -26,7 +27,7 @@ const WHEELS = [
 /** Where the hand holds the stick, above its foot. */
 const HOLD = 0.38
 
-const HOMES = WHEELS.map(({ at: [x, z] }) => ({ x, y: HOLD, z }))
+const HOMES = WHEELS.map(({ at: [x, z] }) => ({ x: x + TABLE.at[0] + 1.98, y: HOLD, z: z + TABLE.at[2] - 0.64 }))
 
 /** Four folded sails, each with a corner bent to the hub. */
 function createWheel([front, back]: readonly [string, string]): BufferGeometry {

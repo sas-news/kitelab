@@ -14,7 +14,7 @@ import { InPlace } from './InPlace'
 import { Surface } from './Surface'
 
 /** At the same spot in either place, so that one knows where to find the way back: ahead and to the left, over the board. */
-const AT = new Vector3(-8, 0, -9.5), TURN = Math.atan2(-AT.x, SPAWN[2] - AT.z)
+const AT = new Vector3(-3.7, 0, -13.5), TURN = Math.atan2(-AT.x, SPAWN[2] - AT.z)
 const HALF = 1.15, TALL = 3.1
 /** Clear above its sign. */
 export const OVER_GATE = new Vector3(AT.x, TALL + 1.75, AT.z)
@@ -46,7 +46,7 @@ function masonry(): BufferGeometry {
 /** The picture in the gate is renewed this often, but only for somebody near enough to care. */
 const RENEW = 5, CARE = 32, NEAR = 12
 const NAMES = { field: 'もとの凧あげ場へ', town: '壁の街へ（上級）' } as const
-const NOTES = { field: '', town: '高さ50mの壁をこえて、外の海をとる' } as const
+const NOTES = { field: '', town: '高さ50mの壁のむこうを見にいこう' } as const
 
 /** A gate in each place that leads to the other. Walk in, or press it; only whoever does so goes. */
 export function Portals({ rig }: { rig: Rig }) {

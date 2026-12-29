@@ -18,22 +18,25 @@ import { LineHaptics } from '../../src/platform/haptics'
 
 const run = (s: FlightSession, seconds: number) => { for (let i = 0; i < seconds * 60; i += 1) s.update(1 / 60) }
 
+/** Kites go up by themselves and their lines hold, for what is about something else. */
+const easyRig = (...of: Parameters<typeof createRig>) => { const rig = createRig(...of); rig.unbreakable = true; rig.session.assist = true; return rig }
+
 describe('hints', () => {
   it('shows one thing at a time and retires each once it has been done', () => {
     const s = new FlightSession(new GustyWind(), { x: 0, y: 1.2, z: 0 })
     const words = CONTROL_WORDS.mobile
-    expect(hintFor(s, words, false)).toBe('')
+    expect(hintFor(s, words)).toBe('')
     s.take()
-    expect(hintFor(s, words, false)).toContain('風を待って')
+    expect(hintFor(s, words)).toContain('風を待って')
     run(s, 25)
-    expect(hintFor(s, words, false)).toContain('糸を出す')
+    expect(hintFor(s, words)).toContain('糸を出す')
     s.press(); s.release()
     expect(reelLabel(s)).toContain('出しています')
-    expect(hintFor(s, words, false)).toContain('長押し')
+    expect(hintFor(s, words)).toContain('長押し')
     s.press(); run(s, 1)
     expect(reelLabel(s)).toContain('巻いています')
     s.release()
-    expect(hintFor(s, words, false)).toBe('')
+    expect(hintFor(s, words)).toBe('')
   })
 
   it('tells a player without assist to launch, and warns about a hard pull', () => {
@@ -156,16 +159,14 @@ describe('the camera on the line', () => {
 })
 
 describe('settings', () => {
-  it('keeps the promise of each sky about the line until the player chooses', () => {
-    const rig = createRig('calm', 5.5)
-    expect(neverSnaps(rig)).toBe(true)
-    setSky(rig, 'hard')
-    easeWeather(rig, 1 / 60)
-    expect(rig.session.strength).toBeCloseTo(0.9)
-    rig.unbreakable = true
-    setSky(rig, 'wild')
-    easeWeather(rig, 1 / 60)
-    expect(rig.session.strength).toBe(Infinity)
+  it('the sky changes the wind and nothing else', () => {
+    const rig = createRig('calm', 5.5), other = createRig('normal', 5.5), own = () => { easeWeather(rig, 1 / 60); return [rig.session.strength, rig.session.assist] }
+    expect(own()).toEqual([1, false])
+    for (const sky of ['normal', 'hard', 'wild', 'calm'] as const) { setSky(rig, sky); expect(own()).toEqual([1, false]) }
+    rig.unbreakable = true; rig.session.assist = true
+    for (const sky of ['normal', 'hard', 'wild', 'calm'] as const) { setSky(rig, sky); expect(own()).toEqual([Infinity, true]) }
+    // Nor when somebody else changes it.
+    adoptSky(rig, { sky: 'wild', custom: false, goal: { ...other.goal } }); expect(own()).toEqual([Infinity, true])
   })
 
   it('takes every number to either end, and resets', () => {
@@ -203,7 +204,7 @@ describe('settings', () => {
 
 describe('the kite in the hand', () => {
   it('takes the attitude of the hand, given in three’s own types', () => {
-    const { session } = createRig('calm', 5.5), turn = new Quaternion().setFromEuler(new Euler(0.4, 1, -2))
+    const { session } = easyRig('calm', 5.5), turn = new Quaternion().setFromEuler(new Euler(0.4, 1, -2))
     session.carryKite(new Vector3(0, 1.6, -9), turn)
     session.update(1 / 60)
     const q = session.sim.getRenderState().quaternion
@@ -213,7 +214,7 @@ describe('the kite in the hand', () => {
 
 describe('playing together', () => {
   it('draws another player’s flight close to where it is, between packets', () => {
-    const rig = createRig('calm', 5.5), peer = new Peer(rig.wind, rig.tag, 'them', rig)
+    const rig = easyRig('calm', 5.5), peer = new Peer(rig.wind, rig.tag, 'them', rig)
     rig.session.take()
     run(rig.session, 20)
     const seen: number[] = []
@@ -234,8 +235,8 @@ describe('playing together', () => {
   })
 
   it('shows the kite the other player has made', () => {
-    const rig = createRig('calm', 5.5), peer = new Peer(rig.wind, rig.tag, 'them', rig)
-    setKite(rig.active, { shape: 'rokkaku', size: 1.4, tail: 6.5, tailStyle: 'bows', color: 3, hummer: true, lights: true, train: 2, camera: 'picavet', line: 3 })
+    const rig = easyRig('calm', 5.5), peer = new Peer(rig.wind, rig.tag, 'them', rig)
+    setKite(rig.active, { shape: 'rokkaku', size: 1.4, tail: 6.5, tailStyle: 'bows', color: 3, hummer: true, lights: true, train: 2, gap: 4.8, paint: 77, word: '凧あげ', camera: 'picavet', line: 3 })
     const data = encode(rig.active)
     expect(isPacket(data)).toBe(true)
     peer.push(data, 1, 1)
@@ -247,7 +248,7 @@ describe('playing together', () => {
   })
 
   it('keeps several flights apart, and always one to fly', () => {
-    const rig = createRig('calm', 5.5), first = rig.active
+    const rig = easyRig('calm', 5.5), first = rig.active
     first.session.take()
     run(first.session, 5)
     const second = addFlight(rig, { ...usualDesign('delta'), camera: 'rod' })!
@@ -271,7 +272,7 @@ describe('playing together', () => {
   })
 
   it('two players find their lines crossed alike, and part them alike', () => {
-    const one = createRig('calm', 5.5), two = createRig('calm', 5.5), rigs = [one, two]
+    const one = easyRig('calm', 5.5), two = easyRig('calm', 5.5), rigs = [one, two]
     const [a, b] = [new Peer(two.wind, one.tag, 'one', two), new Peer(one.wind, two.tag, 'two', one)]
     two.peers.set(one.tag, a); one.peers.set(two.tag, b)
     setKite(one.active, usualDesign('delta'))
@@ -302,7 +303,7 @@ describe('playing together', () => {
   })
 
   it('ignores anything that is not a flight', () => {
-    const good = encode(createRig('calm', 5.5).active)
+    const good = encode(easyRig('calm', 5.5).active)
     expect(isPacket(good)).toBe(true)
     expect(JSON.stringify(good).length).toBeLessThan(480)
     for (const bad of [null, {}, [], good.slice(1), good.map((v, i) => (i === 9 ? 1e9 : v)), good.map((v, i) => (i === 1 ? 9 : v)), good.map(String)]) {
@@ -341,7 +342,7 @@ describe('XRift rules', () => {
 
 /** Two players' worlds, and a wire between them that carries only JSON. */
 function pair() {
-  const one = createRig('calm', 5.5), two = createRig('calm', 5.5)
+  const one = easyRig('calm', 5.5), two = easyRig('calm', 5.5)
   let now = 0
   const pack = (rig: typeof one) => JSON.parse(JSON.stringify(rig.flights.filter((f) => f.used).map((f) => encode(f, true, null, rig.me)))) as unknown[]
   const say = (from: typeof one, to: typeof one) => receive(to, pack(from), from === one ? 'one' : 'two', now, now)
@@ -412,7 +413,7 @@ describe('a reel that several reach for', () => {
   })
 
   it('is never refused, however many one has', () => {
-    const rig = createRig('calm', 5.5), first = rig.active, take = (tag: number) => makeRoom(rig) && addFlight(rig, usualDesign('delta'), undefined, { tag, gen: 1, maker: tag, born: 1 })
+    const rig = easyRig('calm', 5.5), first = rig.active, take = (tag: number) => makeRoom(rig) && addFlight(rig, usualDesign('delta'), undefined, { tag, gen: 1, maker: tag, born: 1 })
     first.used = true; first.session.phase = 'flying'
     for (let i = 1; i < MOST_OWNED; i += 1) { const f = take(1e6 + i); expect(f).toBeTruthy(); Object.assign(f!, { used: true }); f!.session.phase = 'flying' }
     expect(rig.flights).toHaveLength(MOST_OWNED)
@@ -426,14 +427,14 @@ describe('a reel that several reach for', () => {
     expect(rig.flights).toContain(held)
     expect(rig.flights).toHaveLength(MOST_OWNED)
     // All of that is told to the others, and believed.
-    const other = createRig('calm', 5.5)
+    const other = easyRig('calm', 5.5)
     for (const f of rig.flights) f.render = f.session.sim.getRenderState()
     receive(other, JSON.parse(JSON.stringify([...rig.flights.map((f) => encode(f, true, null, rig.me)), rig.flights.map((f) => f.tag)])), 'one', 1, 1)
     expect(other.peers.size).toBe(MOST_OWNED)
   })
 
   it('leaves room to put out three of one\'s own', () => {
-    const rig = createRig('calm', 5.5)
+    const rig = easyRig('calm', 5.5)
     for (let i = 0; i < 4; i += 1) addFlight(rig, usualDesign('delta'), undefined, { tag: 1e6 + i, gen: 1, maker: 5, born: 1 })
     expect(addFlight(rig, usualDesign('box'))).toBeTruthy()
     expect(addFlight(rig, usualDesign('box'))).toBeTruthy()

@@ -34,6 +34,9 @@ export const push = (page: Page, id: string) => page.evaluate(`(() => {
   hit.userData.onInteract('${id}')
 })()`)
 
+/** Kites go up by themselves and their lines hold, for tests that are about something else. */
+export const easy = (page: Page) => page.evaluate('(() => { const r = window.kitelab; r.unbreakable = true; r.flights.forEach((f) => { f.session.assist = true }) })()')
+
 /** Software rendering is slow, so wait in simulated seconds. */
 export async function sim(page: Page, seconds: number): Promise<void> {
   const start = await page.evaluate('window.kitelab.session.sim.time') as number

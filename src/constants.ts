@@ -1,7 +1,7 @@
 /** Everything the player reaches first is laid out for wind blowing toward -z. */
 /** Where the reel waits, in the air in front of the player. */
 export const REEL_HEIGHT = 1.2
-export const SPAWN: [number, number, number] = [0, 0, 1.6]
+export const SPAWN: [number, number, number] = [0, 0, 2]
 export const FIELD_RADIUS = 110
 export const FONT_PATH = 'fonts/KiteLab-JP-Sans.ttf'
 
@@ -12,9 +12,9 @@ export const WIND_LEVELS = [
 ] as const
 
 export const SKY_LEVELS = [
-  { id: 'calm', label: 'のんびり', note: 'ずっといい風。持つだけで揚がる' },
+  { id: 'calm', label: 'のんびり', note: 'ずっといい風。はじめてならここから' },
   { id: 'normal', label: 'ふつう', note: '風が止んだり強まったり。巻いて出してしのぐ' },
-  { id: 'hard', label: 'きびしい', note: '上昇気流、下降気流、急な風向き。糸も切れる' },
+  { id: 'hard', label: 'きびしい', note: '上昇気流、下降気流、急な風向き。読んでしのぐ' },
   { id: 'wild', label: '理不尽', note: '逆風、つむじ風、突然の凪。何でも起きる' },
 ] as const
 

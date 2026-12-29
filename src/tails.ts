@@ -6,7 +6,8 @@ export interface TailPiece { at: [number, number, number]; length: number; width
 
 /** Every ribbon of a design, in the kite's own axes. */
 export function tailsOf({ shape, size, tail, tailStyle, color }: KiteDesign): TailPiece[] {
-  if (tail <= 0) return []
+  // A dragon's is its body, and drawn in another way.
+  if (tail <= 0 || shape === 'dragon') return []
   const paint = (c: string) => `#${repaint(parseInt(c.slice(1), 16), color).toString(16).padStart(6, '0')}`
   return KITE_LOOKS[shape].tails.flatMap(({ at: [x, y, z], width, colors }) => {
     const across = tailStyle === 'streamers' ? [-0.07, 0, 0.07] : [0]

@@ -7,7 +7,7 @@
 
 import { UsersContext, UsersProvider, useWorldStorage, WorldStorageProvider, XRiftContext, XRiftProvider, useXRift } from '@xrift/world-components'
 import { DevEnvironment } from '@xrift/world-components/dev'
-import type { SharedWorldStorage, CameraConfig, PhysicsConfig, PlayerMovement, UsersContextValue } from '@xrift/world-components'
+import type { SharedWorldStorage, WorldStorageContextValue, CameraConfig, PhysicsConfig, PlayerMovement, UsersContextValue } from '@xrift/world-components'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
@@ -51,6 +51,12 @@ const together: SharedWorldStorage = {
   delete: async (key) => put(key, undefined),
 }
 
+/** Whoever is logged in finds what they have done again after a reload, as on the platform. */
+const own: Pick<WorldStorageContextValue['player'], 'get' | 'set'> = {
+  get: async (key: string) => shelf()[`own.${key}`] as never,
+  set: async (key: string, value: unknown) => put(`own.${key}`, value),
+}
+
 /** For tests on a machine without a graphics chip. */
 const plain = new URLSearchParams(window.location.search).has('plain') ? 'normal' as const : undefined
 const login = new URLSearchParams(window.location.search).has('login')
@@ -63,7 +69,7 @@ function DevWorld() {
     const all = others ?? users
     return login && all?.localUser ? { ...all, localUser: { ...all.localUser, isGuest: false } } : others
   }, [others, users])
-  const own = useWorldStorage(), storage = useMemo(() => (others ? { ...own, shared: together } : own), [others, own])
+  const kept = useWorldStorage(), storage = useMemo(() => ({ ...kept, ...(others ? { shared: together } : {}), ...(login ? { player: { ...kept.player, ...own } } : {}) }), [others, kept])
   const value = useMemo(() => ({
     ...context,
     baseUrl: import.meta.env.BASE_URL,

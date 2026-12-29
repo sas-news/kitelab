@@ -10,10 +10,9 @@ export function reelLabel(session: FlightSession): string {
 }
 
 /**
- * One thing at a time. Trouble comes first (only when `coach` is on: on the
- * harder skies reading the air is the player's job), then things not yet tried.
+ * One thing at a time. Trouble comes first, whatever the sky, then things not yet tried.
  */
-export function hintFor(session: FlightSession, words: ControlWords, coach = true): string {
+export function hintFor(session: FlightSession, words: ControlWords): string {
   const { sim } = session
   switch (session.phase) {
     case 'ready':
@@ -24,9 +23,9 @@ export function hintFor(session: FlightSession, words: ControlWords, coach = tru
     case 'fallen': return session.assist ? 'すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
     case 'lost': return '糸が切れた！'
     case 'flying': {
-      if (coach && session.strain > 0.55 && session.reel !== 'out') return `引きが強い！ ${words.use}：糸を出す`
+      if (session.strain > 0.55 && session.reel !== 'out') return `引きが強い！ ${words.use}：糸を出す`
       const weight = 9.81 * (sim.kite.mass + sim.kite.tailMass)
-      if (coach && sim.tension < weight * 1.3 && sim.velocity.y < -0.4 && session.airTime > 3 && session.reel !== 'in') {
+      if (sim.tension < weight * 1.3 && sim.velocity.y < -0.4 && session.airTime > 3 && session.reel !== 'in') {
         return `風が抜けた！ ${words.use}を長押し：糸を巻く`
       }
       if (session.tapCount === 0) return `${words.use}：糸を出す／止める`

@@ -57,7 +57,7 @@ export function Others({ rig }: { rig: Rig }) {
       s.since = 0
       if (all) s.idle = 0
       s.tags = tags
-      emit([...(all ? rig.flights : out).map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me)), roll(rig)])
+      emit([...(all ? rig.flights : out).map((f) => encode(f, rig.tangling, reportOf(rig, f), rig.me, rig.duel)), roll(rig)])
     }
 
     for (const peer of peers.values()) peer.pull = null

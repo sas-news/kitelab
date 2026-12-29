@@ -1,5 +1,5 @@
 /** Two players in one instance, stood in for by two tabs. `tsx tests/e2e/together.ts` */
-import { check, launch, open, out, push, sim } from './common'
+import { check, easy, launch, open, out, push, sim } from './common'
 
 const browser = await launch()
 const context = await browser.newContext({ viewport: { width: 480, height: 270 } })
@@ -13,6 +13,7 @@ check('the reels wait side by side, for both to see', await get<number>(one, apa
 await two.page.screenshot({ path: `${out}/together-wait.png` }).catch(() => undefined)
 
 for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(250) }
+for (const p of [one, two]) await easy(p.page)
 await two.page.waitForFunction('window.kitelab.sky === "calm"', undefined, { timeout: 10_000 }).catch(() => undefined)
 await sim(two.page, 1)
 check('the sky is shared', await get(two, 'r.sky') === 'calm', await get(two, 'r.sky'))

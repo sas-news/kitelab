@@ -3,7 +3,8 @@
  *   tsx tests/e2e/tools.ts [glasses|camera|cameras|edge|home|wheel|vr]
  */
 import { readFile } from 'node:fs/promises'
-import { check, launch, open, out, push, sim, wearHeadset } from './common'
+import { TABLE } from '../../src/lobby'
+import { check, easy, launch, open, out, push, sim, wearHeadset } from './common'
 
 const part = process.argv[2] ?? 'glasses'
 const browser = await launch()
@@ -63,6 +64,7 @@ if (part !== 'vr') {
   await page.waitForTimeout(400)
 }
 for (let i = 0; i < 5 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(150) }
+await easy(page)
 
 if (part === 'glasses') {
   await take('glasses')
@@ -74,7 +76,7 @@ if (part === 'glasses') {
   await page.mouse.click(320, 180)
   await page.waitForTimeout(1200)
   await page.screenshot({ path: `${out}/tools-2-nearer.png` })
-  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! + 2.02) < 0.05, await all('glasses'))
+  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! - (TABLE.at[0] - 0.04)) < 0.05, await all('glasses'))
   await page.keyboard.press('g')
   await page.waitForTimeout(500)
   check('and lets go of them', await get('r.tool === null'), await get('r.tool'))
@@ -153,6 +155,10 @@ if (part === 'camera') {
   await saved.saveAs(`${out}/photo.jpg`)
   const bytes = await readFile(`${out}/photo.jpg`)
   check('a photograph can be kept, as a JPEG', /^kitelab-[0-9]{8}-[0-9]{6}[.]jpg$/.test(saved.suggestedFilename()) && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length > 20_000, [saved.suggestedFilename(), bytes.length])
+  await face(await place('kitelab-kap-zoom'))
+  // It stands a few steps away.
+  const away = () => get<number>(`(() => { const a = ${find('kitelab-kap-zoom')}.getWorldPosition(r.tip.clone()); return Math.hypot(a.x - r.eye.x, a.z - r.eye.z) })()`)
+  for (let i = 0; i < 40 && await away() > 2.8; i += 1) { await page.keyboard.down('w'); await page.waitForTimeout(150); await page.keyboard.up('w'); await page.waitForTimeout(150) }
   await face(await place('kitelab-kap-zoom'))
   await page.waitForTimeout(400)
   await page.mouse.click(320, 180)
@@ -253,7 +259,7 @@ if (part === 'home') {
   await push(page, 'kitelab-recall')
   await sim(page, 1)
   const reel = await get<number[]>('r.reel.getWorldPosition(r.tip.clone()).toArray()'), glasses = await all('glasses')
-  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! + 2.02, glasses[0]!.at[2]! - 0.42) < 0.1, [reel, glasses])
+  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! - (TABLE.at[0] - 0.04), glasses[0]!.at[2]! - (TABLE.at[2] - 0.22)) < 0.1, [reel, glasses])
 }
 
 if (part === 'vr') {

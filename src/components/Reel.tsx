@@ -119,6 +119,8 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     const open = canTake(peer) && !rig.busy
     if (open !== free) setFree(open)
     if (loose !== canTake(peer)) setLoose(!loose)
+    // It may have been ours a moment ago, put down with the kite up.
+    if (windable) setWindable(false)
     // The platform measures from our origin: keep it at the reel.
     if (!t.inHand && t.here.set(transform.position.x, transform.position.y, transform.position.z).distanceTo(t.at) > 0.05) setTransform(placeOf(peer))
   }
@@ -168,7 +170,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
             <Suspense fallback={null}><StatusPanel rig={rig} withHints /></Suspense>
           </group>
         </group>
-        <Suspense fallback={null}>{loose && !windable && <Label rig={rig} waiting={waiting} maker={(flight ?? peer!).maker} owner={peer?.owner ?? null} />}</Suspense>
+        <Suspense fallback={null}>{loose && !windable && <Label rig={rig} waiting={waiting} of={flight ?? peer!} owner={peer?.owner ?? null} />}</Suspense>
         {/* Generous invisible target, down to the ground: a VR controller held naturally
             points several degrees off to its side, and phones have no crosshair to aim. A plain
             click launches too, for anyone who has not found the grab control yet. */}
@@ -189,17 +191,20 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
 }
 
 /** Tag below the reel naming the one button to press, upright and facing the player however the reel lies. */
-function Label({ rig, waiting, maker, owner }: { rig: Rig; waiting: boolean; maker: number; owner: string | null }) {
+function Label({ rig, waiting, of, owner }: { rig: Rig; waiting: boolean; of: { readonly maker: number }; owner: string | null }) {
+  // Who put it out may become known, or be put right, only after it is there.
+  const [whose, setWhose] = useState({ maker: of.maker, own: rig.maker }), { maker, own } = whose
   const { remoteUsers } = useUsers()
   // Named after whoever put it out, even while somebody else has it.
   const theirs = remoteUsers.find((u) => markOf(u.id) === maker) ?? remoteUsers.find((u) => u.id === owner)
-  const title = maker !== rig.maker ? `${(theirs?.displayName ?? 'ほかの人').slice(0, 10)} のリール` : remoteUsers.length > 0 || owner !== null ? 'あなたのリール' : ''
+  const title = maker !== own ? `${(theirs?.displayName ?? 'ほかの人').slice(0, 10)} のリール` : remoteUsers.length > 0 || owner !== null ? 'あなたのリール' : ''
   const { baseUrl } = useXRift()
   const [vr, setVr] = useState(rig.inVR), { guides } = useLook()
   const tag = useRef<Group>(null)
   const temp = useMemo(() => ({ q: new Quaternion(), turn: new Quaternion(), at: new Vector3(), eye: new Vector3() }), [])
   useFrame(({ camera }) => {
     if (rig.inVR !== vr) setVr(rig.inVR)
+    if (of.maker !== maker || rig.maker !== own) setWhose({ maker: of.maker, own: rig.maker })
     if (!tag.current?.parent) return
     const { q, turn, at, eye } = temp
     tag.current.parent.getWorldPosition(at)

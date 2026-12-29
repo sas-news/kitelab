@@ -1,0 +1,117 @@
+/**
+ * What makes one come back: deeds and what they open, painting, and kite fighting.
+ *   tsx tests/e2e/again.ts [paint|deeds|duel]
+ */
+import { check, easy, launch, open, out, push, sim } from './common'
+
+const part = process.argv[2] ?? 'paint'
+const browser = await launch(), context = await browser.newContext({ viewport: { width: 640, height: 360 } })
+await context.addInitScript(`window.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement && e.movementX === -320 && e.movementY === -180) e.stopImmediatePropagation()
+}, true)`)
+type Player = Awaited<ReturnType<typeof open>>
+const get = <T>(p: Player, code: string) => p.page.evaluate(`(() => { const r = window.kitelab, s = r.session; return ${code} })()`) as Promise<T>
+const until = (p: Player, code: string, seconds = 20) => p.page.waitForFunction(`(() => { const r = window.kitelab, s = r.session; return ${code} })()`, undefined, { timeout: seconds * 1000 }).then(() => true, () => false)
+const kept = (p: Player) => p.page.evaluate(`(JSON.parse(localStorage.getItem('kitelab-dev-storage') ?? '{}'))['own.save'] ?? null`) as Promise<{ done: string[]; arts: (string | null)[]; height: number } | null>
+const words = (p: Player) => get<string>(p, `(() => { let t = r.root, l = ''; while (t.parent) t = t.parent; t.traverse((o) => { if (typeof o.text === 'string') l += o.text + '|' }); return l })()`)
+const has = (p: Player, text: string, seconds = 15) => p.page.waitForFunction(`(() => { let t = window.kitelab.root, hit = false; while (t.parent) t = t.parent; t.traverse((o) => { hit ||= typeof o.text === 'string' && o.text.includes('${text}') }); return hit })()`, undefined, { timeout: seconds * 1000 }).then(() => true, () => false)
+
+if (part === 'paint') {
+  const one = await open(context, '?login'), { page } = one
+  await page.mouse.click(320, 180)
+  await page.waitForFunction('document.pointerLockElement', undefined, { timeout: 5000 })
+  const turn = (dx: number, dy: number) => page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { movementX: ${dx}, movementY: ${dy}, bubbles: true }))`)
+  const canvas = `(() => { let t = r.root, hit; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === 'kitelab-paint-canvas') hit = o }); return hit })()`
+  const face = async (dx = 0) => { for (let j = 0; j < 40; j += 1) {
+    const a = await get<{ x: number; y: number; behind: boolean }>(one, `(() => { const cam = r.root.__r3f.root.getState().camera, w = ${canvas}.localToWorld(r.tip.clone().set(${dx}, 0, 0))
+      const behind = w.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; w.project(cam); return { x: w.x, y: w.y, behind } })()`)
+    if (!a.behind && Math.hypot(a.x, a.y) < 0.02) return
+    const ease = j < 8 ? 1 : 0.5
+    await turn(a.behind ? 300 : Math.round(Math.max(-1.5, Math.min(1.5, a.x)) * 180 * ease), a.behind ? 0 : Math.round(-Math.max(-1.5, Math.min(1.5, a.y)) * 110 * ease))
+    await page.waitForTimeout(120)
+  } }
+  await face()
+  // In short steps: at a few frames a second one soon walks right past.
+  const near = () => get<number>(one, `(() => { const a = ${canvas}.getWorldPosition(r.tip.clone()); return Math.hypot(a.x - r.eye.x, a.z - r.eye.z) })()`)
+  for (let i = 0; i < 40 && await near() > 2.6; i += 1) { await page.keyboard.down('w'); await page.waitForTimeout(await near() > 5 ? 500 : 120); await page.keyboard.up('w'); await page.waitForTimeout(150); await face() }
+  const there = await near() <= 2.6
+  await page.waitForTimeout(500)
+  check('one can walk up to the easel', there)
+  await push(page, 'kitelab-paint-blank')
+  await push(page, 'kitelab-paint-ink1')
+  await face(-0.3)
+  await page.waitForTimeout(400)
+  await page.mouse.down()
+  await page.waitForTimeout(500)
+  await face(0.3)
+  await page.waitForTimeout(400)
+  await page.mouse.up()
+  for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('1'); i += 1) await page.waitForTimeout(500)
+  const dark = [...((await kept(one))?.arts[0] ?? '')].filter((c) => c === '1').length
+  check('a stroke goes along with the view, and is kept', dark >= 12, dark)
+  await page.screenshot({ path: `${out}/again-paint.png` })
+  await push(page, 'kitelab-paint-apply')
+  check('it is on the kite', await until(one, 'r.design.paint !== 0'))
+  await get(one, 's.launch()')
+  await sim(page, 5)
+  await page.screenshot({ path: `${out}/again-painted.png` })
+  const other = await open(context, '?peer'), third = await open(context, '?peer')
+  await push(other.page, 'kitelab-paint-ink7'); await push(other.page, 'kitelab-paint-blank'); await push(other.page, 'kitelab-paint-apply')
+  const mark = await get<number>(other, 'r.design.paint')
+  check('others are told of a picture', await until(third, `[...r.peers.values()][0]?.design.paint === ${mark}`))
+  const known = async () => third.page.evaluate(`import(performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/art.ts'))).then((m) => m.artOf(${mark}) !== undefined)`)
+  let came = false
+  for (let i = 0; i < 30 && !came; i += 1) { came = await known() as boolean; await third.page.waitForTimeout(500) }
+  check('and get it', came)
+  check('no errors', one.errors.length + other.errors.length + third.errors.length === 0, [...one.errors, ...other.errors, ...third.errors].slice(0, 5))
+} else if (part === 'deeds') {
+  const one = await open(context, '?login')
+  check('nothing is done at first, and what is closed says how it opens', /0 \/ 18/.test(await words(one)) && /3連凧を1分/.test(await words(one)))
+  for (let i = 0; i < 12; i += 1) await push(one.page, 'kitelab-kite-shape')
+  check('the great kites are not offered yet', !/大凧は1つだけ|龍は1つだけ/.test(await words(one)))
+  for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(150) }
+  await easy(one.page)
+  // Nobody has to look on while it climbs: it is lifted there.
+  await get(one, '(s.launch(), 0)')
+  await until(one, "s.phase === 'flying'", 30)
+  await sim(one.page, 3)
+  await get(one, '(s.airTime = 200, 0)')
+  check('up long enough is a deed', await has(one, '1 / 18', 20), (await words(one)).slice(0, 200))
+  for (let i = 0; i < 40 && !(await kept(one))?.done.includes('long'); i += 1) await one.page.waitForTimeout(500)
+  check('which is kept', (await kept(one))?.done.includes('long') === true, await kept(one))
+  await one.page.screenshot({ path: `${out}/again-deeds.png` })
+  await one.page.close()
+  const later = await open(context, '?login')
+  check('and there the next time', await has(later, '1 / 18'))
+  const single = async () => { for (let i = 0; i < 8; i += 1) { await push(later.page, 'kitelab-kite-shape'); await later.page.waitForTimeout(250); if (/大凧は1つだけ/.test(await words(later))) return true } return false }
+  check('with what it has opened', await single())
+  await push(later.page, 'kitelab-kite-apply')
+  await until(later, "r.design.shape === 'giant'")
+  await get(later, '(s.launch(), 0)')
+  check('the big kite flies', await until(later, "s.phase === 'flying' && s.height > 8", 60), await get(later, '[s.phase, s.height]'))
+  const guest = await open(context)
+  check('a guest is told what is missing', await has(guest, 'ログインすると、次に来たときも'))
+  check('no errors', one.errors.length + later.errors.length + guest.errors.length === 0, [...one.errors, ...later.errors, ...guest.errors].slice(0, 5))
+} else {
+  const [one, two] = await Promise.all([open(context, '?peer&login'), open(context, '?peer')])
+  await push(one.page, 'kitelab-sky')
+  for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(200) }
+  await easy(one.page)
+  for (const p of [one, two]) { await get(p, '(r.active.used = true, s.launch(), 0)'); await until(p, "s.phase === 'flying'", 30) }
+  await push(one.page, 'kitelab-duel')
+  check('who takes part is seen by the other', await has(two, 'ほかに1人が参加中'))
+  // Two kites do not cross by themselves in a test: here they are said to.
+  const cross = (p: Player) => get(p, `(() => { const [t] = r.tangles.values(); if (!t) return false; Object.defineProperty(t, 'tangled', { get: () => true }); return true })()`)
+  for (const p of [one, two]) for (let i = 0; i < 40 && !await cross(p); i += 1) await p.page.waitForTimeout(250)
+  await sim(two.page, 3)
+  check('nobody is harmed who does not take part', await get(two, 'r.active.wear === 0 && !s.sim.cut'))
+  await push(two.page, 'kitelab-duel')
+  check('then lines wear', await until(two, 'r.active.wear > 0.01'), await get(two, '[r.active.wear, r.tangles.size, [...r.peers.values()].map((p) => [p.fights, p.catches])]'))
+  await get(two, '(r.active.wear = 0.98, 0)')
+  check('until one is cut', await until(two, "s.phase === 'lost' || s.sim.cut", 30))
+  check('and whoever did it has the point, for both to see', await has(one, '1勝') && await has(two, '1勝'))
+  check('and the deed', await has(one, '1 / 18') || (await kept(one))?.done.includes('duel') === true, await kept(one))
+  await one.page.screenshot({ path: `${out}/again-duel.png` })
+  check('no errors', one.errors.length + two.errors.length === 0, [...one.errors, ...two.errors].slice(0, 5))
+}
+await browser.close()

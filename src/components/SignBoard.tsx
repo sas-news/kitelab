@@ -5,6 +5,7 @@ import { Suspense, useCallback, useRef, useState } from 'react'
 import { COLORS, FONT_PATH, SKY_LEVELS } from '../constants'
 import { HOUR_ORDER, HOURS, type Look } from '../graphics'
 import { CONTROL_WORDS, detectFlatDevice, type Device } from '../platform/device'
+import { SIGN } from '../lobby'
 import { recall, setSky, type Rig } from '../rig'
 import { resetOwn, resetShared, SLIDES, SWITCHES, WIND_SLIDE } from '../settings'
 import { BoardSlider } from './BoardSlider'
@@ -22,9 +23,11 @@ interface ButtonProps {
   size: [number, number]
   onPress: (id: string) => void
   ink?: string
+  /** For names of people, which our own font has not all the characters for. */
+  plainFont?: boolean
 }
 
-export function BoardButton({ id, label, hint, color, at, size, onPress, ink = '#ffffff' }: ButtonProps) {
+export function BoardButton({ id, label, hint, color, at, size, onPress, ink = '#ffffff', plainFont = false }: ButtonProps) {
   const { baseUrl } = useXRift()
   return (
     <group position={[at[0], at[1], 0.02]}>
@@ -34,7 +37,7 @@ export function BoardButton({ id, label, hint, color, at, size, onPress, ink = '
           <Surface color={color} glow={0.3} />
         </mesh>
       </Interactable>
-      <Text font={`${baseUrl}${FONT_PATH}`} fontSize={Math.min(0.058, size[1] * 0.6)} color={ink} position={[0, 0, 0.025]} anchorY="middle">{label}</Text>
+      <Suspense fallback={null}><Text font={plainFont ? undefined : `${baseUrl}${FONT_PATH}`} fontSize={Math.min(0.058, size[1] * 0.6)} color={ink} position={[0, 0, 0.025]} anchorY="middle">{label}</Text></Suspense>
     </group>
   )
 }
@@ -110,7 +113,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     <BoardButton key={id} id={`kitelab-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} ink={ink} />
   )
   return (
-    <group position={[-1.5, 0, -1.4]} rotation={[0, 0.47, 0]} scale={0.86}>
+    <group position={SIGN.at} rotation={[0, SIGN.turn, 0]} scale={SIGN.size}>
       {[-0.72, 0.72].map((x) => (
         <mesh key={x} position={[x, 0.85, -0.08]}>
           <cylinderGeometry args={[0.03, 0.035, 1.7, 8]} />
@@ -144,9 +147,9 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
           {company && button('where', 'みんなの場所', 'ほかの人の場所を10秒だけ出す', COLORS.navy, [0, 0.872], [0.8, 0.1])}
-          {look.guides && !company && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、元の場所へもどれます</Text>}
+          {look.guides && !company && <Text font={font} fontSize={0.046} color={COLORS.ink} position={[0, 0.87, 0.01]} anchorY="middle">足もとを見ると、もどる・一気に進むボタン</Text>}
           {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, company ? 0.732 : 0.755, 0.01]} anchorY="middle">
-            {`${company ? '足もとを見ると、元の場所へもどれます\n' : ''}糸も凧も手で持てます。空と時刻と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
+            {`${company ? '足もとを見ると、もどる・一気に進む・人のところへ\n' : ''}糸も凧も手で持てます。空と時刻と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
           </Text>}
         </group>
       ) : (

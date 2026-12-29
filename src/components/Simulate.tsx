@@ -13,6 +13,8 @@ import { lightUp, activate, arrive, easeWeather, eyeOf, leanFor, type Rig } from
 const SIDES = ['left', 'right'] as const
 /** A standing reel or a kite this near has the player's attention, if it is nearer by a step than the one before. */
 const NEAR = 3, STEP = 0.5
+/** Nobody runs this far in one frame, metres. */
+const LEAP = 6
 
 /** With empty hands, turn to whichever flight the player has walked up to. */
 function attend(rig: Rig, eye: Vector3): void {
@@ -79,6 +81,9 @@ export function Simulate({ rig }: { rig: Rig }) {
         flight.tip.copy(rig.root.worldToLocal(reel.localToWorld(eyeOf(flight.lean, temp.tip))))
         reel.getWorldQuaternion(flight.turn).premultiply(rig.root.getWorldQuaternion(temp.q).invert())
       } else if (flight.hudPose) flight.turn.copy(flight.hudPose.quaternion)
+      // Taken along in one leap over the field, the kite and its line come as they are; no line would stand being pulled so far.
+      if (placeAt(flight.tip.x) === there && flight.held && flight.last.distanceTo(flight.tip) > LEAP) flight.bring()
+      flight.last.copy(flight.tip)
       // Through the gate, in hand or set out anew: no line is as long as that, so it starts afresh.
       if (placeAt(flight.tip.x) !== there) { flight.session.moveHand(flight.tip); flight.session.reset() }
       if (flight.held || flight.carrying || flight.session.phase !== 'ready') flight.used = true

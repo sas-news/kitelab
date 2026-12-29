@@ -6,6 +6,7 @@ import { type Group, LinearFilter, LinearMipmapLinearFilter, PlaneGeometry, SRGB
 import { COLORS, FONT_PATH } from '../constants'
 import { EACH, fetchCount, fetchPhotos, fetchSlot, fetchWhole, LARGEST, type Photo, PLACES_ON_BOARD, putUp, slotOf, SMALL, takeDown, thumbOf } from '../photos'
 import { developPhoto, fitPhoto } from '../platform/photo'
+import { PHOTOS } from '../lobby'
 import type { Rig } from '../rig'
 import { Screen } from './KapStudio'
 import { BoardButton } from './SignBoard'
@@ -13,7 +14,7 @@ import { Surface } from './Surface'
 
 const GREY = '#59656d', FRAME = '#39464f', WOOD = '#8a5f3b', POST = '#6b472c', ROOF = '#4a5a63', GREEN = '#4d7f52'
 /** Behind where one arrives, turned towards it: up the wind, where no kite flies. */
-const AT = new Vector3(0, 0, 10.5)
+const AT = new Vector3(...PHOTOS)
 /** Nobody can make out a picture from further off, nor needs them loaded. */
 const SEEN = 16
 /** Now and then a look at whether somebody elsewhere has put one up. */

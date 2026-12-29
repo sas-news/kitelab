@@ -132,7 +132,8 @@ async function fairWeather(): Promise<void> {
     await push('kitelab-sky')
     await page.waitForTimeout(300)
   }
-  await page.evaluate('window.kitelab.session.assist = false')
+  // The wind before may have been a strong one, and takes a while to drop.
+  await page.evaluate('(() => { window.kitelab.session.assist = false; window.kitelab.unbreakable = true })()')
 }
 
 if (part !== 'flight') {

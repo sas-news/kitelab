@@ -1,4 +1,4 @@
-import { cameraAt, Hanger, loadOut, type KiteDesign, uprightOf } from '@kitelab/kpe'
+import { cameraAt, Hanger, type KiteDesign, uprightOf } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, type Group, Quaternion, Vector3 } from 'three'
@@ -17,12 +17,14 @@ const DROP = 0.2
  * eight pulleys, so the cross stays level while the whole of it swings; a rod takes the camera along.
  */
 const HANGS = 0.7
+/** Metres from the reel to a camera that is still to go up. */
+const WAITS = 1.1
 const PASSED = { picavet: 0.05, rod: 1 } as const
 
 /** The camera under somebody's line: hangs, turns its servos, and says where its lens is. */
 export function KapRig({ view, design }: { view: FlightView; design: KiteDesign }) {
   const mount = design.camera, dim = useDim()
-  const group = useRef<Group>(null), cross = useRef<Group>(null), head = useRef<Group>(null), body = useRef<Group>(null)
+  const group = useRef<Group>(null), cross = useRef<Group>(null), head = useRef<Group>(null), body = useRef<Group>(null), lamp = useRef<Group>(null)
   const state = useMemo(() => {
     const geometry = new BufferGeometry(), points = new BufferAttribute(new Float32Array(16 * 3), 3).setUsage(DynamicDrawUsage)
     geometry.setAttribute('position', points)
@@ -35,21 +37,23 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
   useFrame((_, delta) => {
     const { kap } = view, node = group.current
     if (mount === 'none') { kap.out = false; return }
-    const out = !view.cut && loadOut({ at: cameraAt(design) }, view.flying) >= 1
+    // It is there from the start: until its place on the line is off the reel, it waits just before that.
+    const out = !view.cut && view.flying > WAITS + 0.2
     kap.out = out
+    if (lamp.current) lamp.current.visible = kap.live
     if (!node) return
     node.visible = out
     if (!out) return
     const { hanger, at, a, b, c, along, swing, level, yaw, aim, euler, air, points } = state
-    const below = cameraAt(design)
+    const below = Math.min(cameraAt(design), view.flying - WAITS)
     pointBelow(view, below, at)
     pointBelow(view, below - SPREAD, a)
-    pointBelow(view, below + SPREAD, b)
+    pointBelow(view, Math.min(below + SPREAD, view.flying), b)
     view.wind.sample(at.x, at.y, at.z, view.time, air)
     // Eight pulleys rub, which is what a Picavet is for; a rod on a hook swings longer.
     hanger.friction = mount === 'picavet' ? 3 : 0.8
     hanger.update(delta, at, air)
-    const { x, y, z } = hanger.position
+    const { x, z } = hanger.position, y = Math.max(DROP + 0.08, hanger.position.y)
     swing.setFromUnitVectors(UP, uprightOf(c.set(at.x - x, at.y - y, at.z - z), at.y, HANGS, c) as Vector3)
     level.identity().slerp(swing, PASSED[mount])
     along.subVectors(b, a)
@@ -99,6 +103,11 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
         <mesh position={[0, 0.11, 0]}><boxGeometry args={[0.2, 0.012, 0.03]} /><Surface color="#c9ced2" kind="metal" /></mesh>
         {/* The lens is where the picture is taken from, so everything lies behind it. */}
         <group ref={body}>
+          {/* Red while its picture is on the board: this is the one that is being worked. */}
+          <group ref={lamp} position={[0, 0.07, 0.07]} visible={false}>
+            <mesh><sphereGeometry args={[0.022, 10, 8]} /><meshBasicMaterial color="#ff3b2a" toneMapped={false} fog={false} /></mesh>
+            <mesh><sphereGeometry args={[0.1, 12, 10]} /><meshBasicMaterial color="#ff3b2a" transparent opacity={0.3} depthWrite={false} toneMapped={false} fog={false} /></mesh>
+          </group>
           <mesh position={[0, 0, 0.05]}><boxGeometry args={[0.16, 0.09, 0.05]} /><Surface color="#e0432f" glow={0.25} /></mesh>
           <mesh position={[0, 0, 0.015]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.032, 0.036, 0.03, 16]} /><Surface color="#22313a" /></mesh>
         </group>

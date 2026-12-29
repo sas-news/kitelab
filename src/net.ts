@@ -1,4 +1,4 @@
-import { buildKite, CAMERA_MOUNTS, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type FlightPhase, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
+import { buildKite, CAMERA_MOUNTS, GAP_RANGE, LINE_WEIGHTS, LONGEST_WORD, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type FlightPhase, type KiteDesign, type RenderState, type WindField } from '@kitelab/kpe'
 import { Object3D, Quaternion, Vector3 } from 'three'
 import { AIM_MODES, type AimMode, Kap, wrap } from './kap'
 import { KITE_ORDER, PAINTS } from './kites'
@@ -8,24 +8,29 @@ import type { Knot } from './tangles'
 /** One player's flight, as sent to the others: plain numbers, small enough to send often. */
 export type Packet = readonly number[]
 
-const VERSION = 7
-const FIELDS = 53
+const VERSION = 9
+const FIELDS = 61
 const TAG = 33
 /** How often it has changed hands and who has it now; what it is doing; and how the reel is turned. */
 const GEN = 44, BY = 45, PHASE = 46, TURN = 47
 /** Who put it out, and when. */
-const MAKER = 51, BORN = 52
+const MAKER = 51, BORN = 52, GAP = 53, PAINT = 54, WORD = 55
 const PHASES: readonly FlightPhase[] = ['ready', 'carried', 'flying', 'fallen', 'lost', 'returning']
 /** Three points of the line between hand and kite; whose line it is reckoned against, and the turn. */
 const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
-const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256
+const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256, FIGHTS = 512
 const NODES = 25
 /** Far enough for either place, see places.ts. */
 export const MAX_AWAY = 4000
 const MOST = 3999
-const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY, MAKER, BORN]
+const WHOLE: readonly number[] = [TAG, OTHER, GEN, BY, MAKER, BORN, PAINT, ...Array.from({ length: LONGEST_WORD }, (_, i) => WORD + i)]
 
-export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0): number[] {
+/** Letters as numbers, 0 where there is none. */
+const spell = (word: string): number[] => { const all = [...word]; return Array.from({ length: LONGEST_WORD }, (_, i) => all[i]?.codePointAt(0) ?? 0) }
+const isLetter = (n: number) => n === 0 || (n >= 0x20 && n < 0x20000 && (n < 0x7f || n > 0xa0) && (n < 0xd800 || n > 0xf8ff) && (n < 0x2000 || n > 0x206f))
+const readWord = (data: Packet): string => String.fromCodePoint(...data.slice(WORD, WORD + LONGEST_WORD).filter((n) => n > 0))
+
+export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0, fights = false): number[] {
   const { position: p, quaternion: q } = rig.render
   const { tip, kap, design } = rig, { nodes } = rig.render, last = nodes.length / 3 - 1
   const at = (part: number) => { const j = Math.round(last * part) * 3; return [nodes[j]!, nodes[j + 1]!, nodes[j + 2]!] }
@@ -34,14 +39,14 @@ export function encode(rig: Flight, tangling = true, report: { tag: number; turn
   const kite = KITE_ORDER.indexOf(rig.design.shape)
   const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
     | (rig.design.hummer ? HUMMER : 0) | (rig.design.lights ? LIGHTS : 0)
-    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0) | (rig.lean > 0 ? LEANS : 0)
+    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0) | (rig.lean > 0 ? LEANS : 0) | (fights ? FIGHTS : 0)
   return [
     VERSION, kite, flags, tip.x, tip.y, tip.z, sx!, sy!, sz!, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
     rig.design.size, rig.design.tail, TAIL_STYLES.indexOf(rig.design.tailStyle), rig.design.color,
     ...at(0.5), design.train, CAMERA_MOUNTS.indexOf(design.camera), kap.pan, kap.tilt, kap.fov, rig.tag, design.line, AIM_MODES.indexOf(kap.goal.mode),
     ...at(0.25), ...at(0.75), report?.tag ?? -1, report?.turn ?? 0,
-    rig.gen, by, PHASES.indexOf(rig.session.phase), ...rig.turn.toArray(), rig.maker, rig.born,
+    rig.gen, by, PHASES.indexOf(rig.session.phase), ...rig.turn.toArray(), rig.maker, rig.born, design.gap, design.paint, ...spell(design.word),
     // A line about to snap pulls beyond all bounds, and must not make the whole flight unbelievable.
   ].map((v, i) => Math.round((WHOLE.includes(i) ? v : Math.max(-MOST, Math.min(MOST, v))) * 1000) / 1000)
 }
@@ -57,7 +62,8 @@ export function isPacket(data: unknown): data is Packet {
     && between(data[21], SIZE_RANGE) && between(data[22], TAIL_RANGE)
     && Number.isInteger(data[23]) && between(data[23], [0, TAIL_STYLES.length - 1])
     && Number.isInteger(data[24]) && between(data[24], [0, PAINTS.length - 1])
-    && Number.isInteger(data[28]) && between(data[28], TRAIN_RANGE)
+    && Number.isInteger(data[28]) && between(data[28], TRAIN_RANGE) && between(data[GAP], GAP_RANGE)
+    && data[PAINT] >= 0 && data.slice(WORD, WORD + LONGEST_WORD).every(isLetter)
     && Number.isInteger(data[29]) && between(data[29], [0, CAMERA_MOUNTS.length - 1])
     && between(data[32], [1, 120])
     && Number.isInteger(data[34]) && between(data[34], [0, LINE_WEIGHTS.length - 1])
@@ -124,6 +130,8 @@ export class Peer implements FlightView {
   mode: AimMode = 'follow'
   /** Its line is up and can be caught in ours. */
   catches = false
+  /** Whoever has it takes part in kite fighting. */
+  fights = false
   /** Somebody is steering its camera. */
   steered = false
   /** The last word on how far its line is round one of ours. */
@@ -165,9 +173,9 @@ export class Peer implements FlightView {
     if (data[OTHER]! >= 0) this.said = { tag: data[OTHER]!, turn: data[ROUND]! }
     if (this.packets.length > 20) this.packets.shift()
     const next: KiteDesign = {
-      shape: KITE_ORDER[data[1]!]!, size: data[21]!, tail: data[22]!, tailStyle: TAIL_STYLES[data[23]!]!, color: data[24]!,
+      shape: KITE_ORDER[data[1]!]!, size: data[21]!, tail: data[22]!, tailStyle: TAIL_STYLES[data[23]!]!, color: data[24]!, paint: data[PAINT]!, word: readWord(data),
       hummer: (data[2]! & HUMMER) !== 0, lights: (data[2]! & LIGHTS) !== 0,
-      train: data[28]!, camera: CAMERA_MOUNTS[data[29]!]!, line: data[34]!,
+      train: data[28]!, gap: data[GAP]!, camera: CAMERA_MOUNTS[data[29]!]!, line: data[34]!,
     }
     if (JSON.stringify(next) !== JSON.stringify(this.design)) { this.design = next; this.bridle = buildKite(next).bridle }
   }
@@ -197,6 +205,7 @@ export class Peer implements FlightView {
     this.carrying = (flags & CARRIED) !== 0
     this.catches = (flags & CATCHES) !== 0
     this.steered = (flags & STEERED) !== 0
+    this.fights = (flags & FIGHTS) !== 0
     this.hand = flags & LEFT ? 'left' : 'right'
     this.tip.set(mix(3), mix(4), mix(5))
     this.start.set(mix(6), mix(7), mix(8))

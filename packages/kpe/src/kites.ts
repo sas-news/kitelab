@@ -1,6 +1,6 @@
 import type { KiteConfig, Vec3, Wing } from './types.js';
 
-export type KiteId = 'diamond' | 'delta' | 'rokkaku' | 'yakko' | 'box';
+export type KiteId = 'diamond' | 'delta' | 'rokkaku' | 'yakko' | 'box' | 'giant' | 'dragon';
 
 function kite(c: Omit<KiteConfig, 'pitchDamping' | 'skinDrag' | 'normalSlope' | 'normalMax' | 'stiff'> & Partial<KiteConfig>): Readonly<KiteConfig> {
   return Object.freeze({ pitchDamping: 0.6, skinDrag: 0.03, normalSlope: 2.6, normalMax: 1.2, stiff: false, ...c });
@@ -19,7 +19,7 @@ const cell = (top: number, bottom: number): Wing[] => [
 ];
 
 /**
- * Five common single-line kites. Dimensions and masses are typical of the real
+ * Single-line kites. Dimensions and masses are typical of the real
  * thing; how each one flies follows from its shape, weight, bridle and tail.
  */
 export const KITES: Readonly<Record<KiteId, Readonly<KiteConfig>>> = Object.freeze({
@@ -55,5 +55,19 @@ export const KITES: Readonly<Record<KiteId, Readonly<KiteConfig>>> = Object.free
     mass: 0.3, addedMass: 0.12, inertia: { x: 0.11, y: 0.03, z: 0.11 },
     noseY: 0.6, tailY: -0.6, wings: [...cell(0.6, 0.18), ...cell(-0.18, -0.6)],
     bridle: bridle(0.24, 0.62), tailDragArea: 0, tailMass: 0, stiff: true,
+  }),
+  // 大凧: a rectangle of paper as large as a room's floor, bowed back a little, on many legs of bridle.
+  giant: kite({
+    lineStrength: 900,
+    mass: 1.35, addedMass: 1.5, inertia: { x: 1.7, y: 1.2, z: 2.6 },
+    noseY: 1.6, tailY: -1.6, wings: [swept(1.3, 0.2, [1.6, 1.6], [-1.6, -1.6])],
+    bridle: bridle(1.05, 0.4), tailDragArea: 0.7, tailMass: 0.25,
+  }),
+  // 龍: the head carries, and a long body of discs streams behind it like a tail that has some lift of its own.
+  dragon: kite({
+    lineStrength: 190,
+    mass: 0.26, addedMass: 0.18, inertia: { x: 0.12, y: 0.1, z: 0.17 },
+    noseY: 0.62, tailY: -0.62, wings: [swept(0.62, 0.24, [0.62, 0.3], [-0.62, -0.3])],
+    bridle: bridle(0.34, 0.22), tailDragArea: 0.2, tailMass: 0.05,
   }),
 });

@@ -36,6 +36,8 @@ export class Kap {
   fov = 60
   /** Off the reel and in the air (set where the rig is drawn). */
   out = false
+  /** Its picture is on the board. */
+  live = false
   readonly position = new Vector3()
   readonly quaternion = new Quaternion()
 

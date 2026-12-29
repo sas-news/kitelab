@@ -5,10 +5,13 @@ import {
   type Group, Matrix4, type Mesh, Vector3,
 } from 'three'
 import type { KiteDesign } from '@kitelab/kpe'
+import { useArts } from '../art'
 import { useDim, useLook } from '../graphics'
 import type { FlightView } from '../rig'
 import { BOW, BOW_EVERY, bowSize, nodesOf, TAIL_NODES, tailsOf, tailWidth, type TailPiece } from '../tails'
+import { createStrand, stepStrand } from '../strand'
 import { KiteModel } from './KiteModel'
+import { DragonBody } from './Dragon'
 import { Train } from './Train'
 
 /** The bows of one tail; `tieBows` puts them where the string is. */
@@ -58,6 +61,7 @@ export function tailGeometry([first, second]: [string, string], nodes = TAIL_NOD
 export function Kite({ view, design }: { view: FlightView; design: KiteDesign }) {
   const group = useRef<Group>(null)
   const shadow = useRef<Mesh>(null)
+  const arts = useArts()
   const real = useLook().graphics === 'real'
   const tails = useMemo(() => tailsOf(design), [design])
   const disc = useMemo(() => new CircleGeometry(0.7, 20).rotateX(-Math.PI / 2), [])
@@ -76,7 +80,8 @@ export function Kite({ view, design }: { view: FlightView; design: KiteDesign })
   return (
     <>
       <group ref={group}><KiteModel design={design} /></group>
-      {design.train > 0 && <Train key={JSON.stringify(design)} view={view} design={design} />}
+      {design.train > 0 && <Train key={`${JSON.stringify(design)}${design.paint ? arts : ''}`} view={view} design={design} />}
+      {design.shape === 'dragon' && design.tail > 0 && <DragonBody key={`${design.tail}${design.size}${design.color}`} view={view} design={design} />}
       {tails.map((tail, i) => <Tail key={`${JSON.stringify(tail)}${i}`} view={view} {...tail} />)}
       {/* A mere spot to tell how far out it is; the better graphics have true shadows. */}
       {!real && (
@@ -93,52 +98,13 @@ function Tail({ view, ...tail }: { view: FlightView } & TailPiece) {
   const { at, length, width, colors: [first, second], style } = tail
   const bows = useRef<Group>(null)
   const nodes = nodesOf(length), segment = length / (nodes - 1), passes = Math.ceil(6 * nodes / TAIL_NODES)
-  const state = useMemo(() => {
-    const { geometry, attribute } = tailGeometry([first, second], nodes)
-    return {
-      geometry, attribute,
-      points: Array.from({ length: nodes }, () => new Vector3()),
-      previous: Array.from({ length: nodes }, () => new Vector3()),
-      root: new Vector3(), side: new Vector3(), delta: new Vector3(), air: { x: 0, y: 0, z: 0 }, started: false,
-    }
-  }, [first, second, nodes])
+  const state = useMemo(() => ({ ...tailGeometry([first, second], nodes), strand: createStrand(nodes), side: new Vector3() }), [first, second, nodes])
   useEffect(() => () => state.geometry.dispose(), [state])
 
-  useFrame((_, frameDelta) => {
-    const { points, previous, root, side, delta, air, attribute } = state
-    const dt = Math.min(frameDelta, 1 / 30)
-    const { position: p, quaternion: q } = view.render
-    root.set(...at).applyQuaternion(q as never)
-    root.x += p.x; root.y += p.y; root.z += p.z
-    side.set(width / 2, 0, 0).applyQuaternion(q as never)
-    if (!state.started || points[0]!.distanceTo(root) > 5) {
-      points.forEach((point, i) => { point.copy(root); point.y -= i * 0.05; previous[i]!.copy(point) })
-      state.started = true
-    }
-    const time = view.time
-    const drag = 1 - Math.exp(-5 * dt)
-    for (let i = 1; i < nodes; i += 1) {
-      const point = points[i]!, old = previous[i]!
-      view.wind.sample(point.x, point.y, point.z, time, air)
-      const flutter = Math.sin(time * 9 - i * 0.9) * 1.6
-      delta.subVectors(point, old)
-      old.copy(point)
-      point.x += delta.x + (((air.x + flutter) * dt) - delta.x) * drag
-      point.y += delta.y + ((air.y * dt) - delta.y) * drag - 9.81 * dt * dt
-      point.z += delta.z + ((air.z * dt) - delta.z) * drag
-    }
-    points[0]!.copy(root)
-    for (let pass = 0; pass < passes; pass += 1) {
-      for (let i = 1; i < nodes; i += 1) {
-        const a = points[i - 1]!, b = points[i]!
-        delta.subVectors(b, a)
-        const error = 1 - segment / Math.max(1e-6, delta.length())
-        delta.multiplyScalar(error * (i === 1 ? 1 : 0.5))
-        b.sub(delta)
-        if (i > 1) a.add(delta)
-        if (b.y < 0.04) b.y = 0.04
-      }
-    }
+  useFrame((_, delta) => {
+    const { strand, side, attribute } = state, { points } = strand
+    side.set(width / 2, 0, 0).applyQuaternion(view.render.quaternion as never)
+    stepStrand(strand, view, at, segment, delta, passes)
     for (let i = 0; i < nodes; i += 1) {
       const point = points[i]!
       const taper = tailWidth(style, i / (nodes - 1))

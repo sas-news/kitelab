@@ -1,5 +1,4 @@
-import { SKIES } from '@kitelab/kpe'
-import { DEFAULT_WIND, neverSnaps, setGoal, setSky, type Rig } from './rig'
+import { ASSIST, DEFAULT_WIND, neverSnaps, setGoal, setSky, type Rig } from './rig'
 
 /** A number to slide between two ends. */
 export interface Slide {
@@ -74,18 +73,15 @@ export function valueAt({ range: [min, max], step }: Pick<Slide, 'range' | 'step
 
 /** Back to the chosen sky as it comes, for everybody. What is the player's own stays as it is. */
 export function resetShared(rig: Rig): void {
-  const { lineScale } = rig, assist = rig.flights.map((f) => f.session.assist)
   setSky(rig, rig.sky)
   setGoal(rig, 'speed', DEFAULT_WIND)
-  rig.lineScale = lineScale
-  rig.flights.forEach((f, i) => { f.session.assist = assist[i]! })
 }
 
-/** The player's own settings back to what goes with the sky. */
+/** The player's own settings back to what they are at first. */
 export function resetOwn(rig: Rig): void {
-  for (const f of rig.flights) f.session.assist = SKIES[rig.sky].assist
-  rig.lineScale = Math.min(1, SKIES[rig.sky].strength)
-  rig.unbreakable = null
+  for (const f of rig.flights) f.session.assist = ASSIST
+  rig.lineScale = 1
+  rig.unbreakable = false
   rig.tangling = true
   rig.nightLights = true
   rig.pointAlways = false

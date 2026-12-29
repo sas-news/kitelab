@@ -3,7 +3,7 @@
  * take the line itself and haul it in. The two can run side by side.
  *   tsx tests/e2e/carry.ts [kite|line]
  */
-import { check, launch, open, out, push, sim } from './common'
+import { check, easy, launch, open, out, push, sim } from './common'
 
 const part = process.argv[2]
 const browser = await launch()
@@ -19,6 +19,7 @@ await page.waitForFunction('document.pointerLockElement', undefined, { timeout: 
 await page.waitForTimeout(500)
 // Only now: on this sky the click above would have launched the kite.
 for (let i = 0; i < 5 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(200) }
+await easy(page)
 
 /** Where the kite is on the screen (−1…1, up positive) and how far. */
 const aim = () => get<{ x: number; y: number; away: number }>(`(() => {

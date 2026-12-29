@@ -75,11 +75,11 @@ export const MOST_FLIGHTS = 3
  */
 export const MOST_OWNED = 24
 /** Where each of them waits: the first in front of the player, the others beside the boards. */
-export const HOMES: readonly Vector3[] = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-3.6, REEL_HEIGHT, -0.4), new Vector3(5.2, REEL_HEIGHT, -0.4),
+export const HOMES: readonly Vector3[] = [new Vector3(0, REEL_HEIGHT, 0), new Vector3(-4.4, REEL_HEIGHT, -1.6), new Vector3(4.4, REEL_HEIGHT, -1.6),
   // Those taken over, when they are put back: on both sides, with the way to the photographs free.
   ...Array.from({ length: MOST_OWNED - MOST_FLIGHTS }, (_, i) => {
     const row = Math.floor(i / 2)
-    return new Vector3((i % 2 ? 1 : -1) * (3.6 + 1.6 * Math.floor(row / 5)), REEL_HEIGHT, 1.2 + (row % 5) * 1.6)
+    return new Vector3((i % 2 ? 1 : -1) * (7.2 + 1.6 * Math.floor(row / 5)), REEL_HEIGHT, 0.6 + (row % 5) * 1.6)
   })]
 
 /** Where a reel is put: the middle of its grip, and its turn about each axis. */
@@ -93,6 +93,8 @@ export class Flight implements FlightView {
   readonly session: FlightSession
   readonly tip = new Vector3()
   readonly start: Vector3
+  /** Where the tip was in the last frame. */
+  readonly last = new Vector3()
   /** Names this flight to the other players. */
   readonly tag: number
   /** How often it has changed hands, so that all agree on who has it last. */
@@ -106,6 +108,8 @@ export class Flight implements FlightView {
   readonly snags: Snag[] = []
   readonly knots: Knot[] = []
   knot = 0
+  /** How far its line has been sawn through in a fight, 1 is all the way. */
+  wear = 0
   told = 0
   render: RenderState
   /** Reel as the platform poses it (pole, VR hand, or a third-person avatar's hand). */
@@ -139,9 +143,21 @@ export class Flight implements FlightView {
     this.turn.setFromEuler(new Euler(r.x, r.y, r.z))
     eyeOf(0, this.tip).applyQuaternion(this.turn).add(p as Vector3)
     this.start = this.tip.clone()
+    this.last.copy(this.tip)
     this.session = new FlightSession(wind, this.tip)
     this.session.changeKite(buildKite(design))
     this.render = this.session.sim.getRenderState()
+  }
+
+  /** To where the reel is now, from where it was in the last frame. */
+  bring(): void {
+    const { session, tip, last } = this, { sim, phase } = session, x = tip.x - last.x, y = tip.y - last.y, z = tip.z - last.z
+    if (phase !== 'flying' && phase !== 'fallen') { session.moveHand(tip); if (phase !== 'carried') session.reset(); return }
+    const { position: p, quaternion, nodes } = sim.getRenderState()
+    session.adopt({
+      position: { x: p.x + x, y: p.y + y, z: p.z + z }, quaternion: { ...quaternion }, velocity: { ...sim.velocity },
+      nodes: Array.from(nodes, (v, i) => v + [x, y, z][i % 3]!), length: session.lineOut,
+    })
   }
 
   get root(): Object3D | null { return this.parent.root }
@@ -225,6 +241,20 @@ export interface Rig extends OfFlight {
   pointAlways: boolean
   /** Photographs taken, for the sound of it. */
   shots: number
+  /** How high the camera was for the last one. */
+  shotFrom: number
+  /** What the player has done by now, see deeds.ts. */
+  deeds: ReadonlySet<string>
+  /** Something to be told, until then (seconds, by `performance.now`). */
+  news: { text: string; until: number } | null
+  /** What has been done that is not to be seen from the flights. */
+  readonly feats: Set<string>
+  /** Marks of the pictures the player has painted. */
+  readonly painted: Set<number>
+  /** The longest flight of this visit under each of the hard skies, seconds. */
+  readonly runs: { hard: number; wild: number }
+  /** The player takes part in kite fighting. */
+  duel: boolean
   /** The last few of them, on rolls that are used again in turn; `mapped` tells those in the better graphics. */
   film: { readonly rolls: readonly WebGLRenderTarget[]; readonly mapped: readonly boolean[]; readonly taken: number } | null
   /** Names this player to the others. */
@@ -243,8 +273,8 @@ export interface Rig extends OfFlight {
   goal: Sky['weather'] & { speed: number }
   /** The goal has been adjusted by hand. */
   custom: boolean
-  /** The player's choice about the line, kept across skies; null leaves it to the sky. */
-  unbreakable: boolean | null
+  /** The player's choice about the line. The sky has no say in it. */
+  unbreakable: boolean
   lineScale: number
   /** Button under the crosshair while something is in hand. */
   aimed: Object3D | null
@@ -261,9 +291,9 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), runs: { hard: 0, wild: 0 }, duel: false, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
-    goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: null, lineScale: 1,
+    goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: false, lineScale: 1,
   }
   for (const key of OF_FLIGHT) {
     Object.defineProperty(state, key, {
@@ -273,7 +303,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     })
   }
   const rig = state as unknown as Rig
-  addFlight(rig, usualDesign('diamond'))
+  addFlight(rig, usualDesign('diamond'))!.session.assist = ASSIST
   setSky(rig, sky)
   return rig
 }
@@ -349,18 +379,25 @@ export function makeRoom(rig: Rig): boolean {
   return least !== undefined && removeFlight(rig, least)
 }
 
+/** Whether kites go up by themselves, until the player says otherwise. */
+export const ASSIST = false
+
+/** Changes the wind and nothing else; the line and the helper are each player's own. */
 export function setSky(rig: Rig, sky: SkyId): void {
   rig.sky = sky
   rig.goal = { ...SKIES[sky].weather, speed: rig.goal.speed }
   rig.custom = false
   restartEvents(rig)
-  for (const { session } of rig.flights) session.assist = SKIES[sky].assist
-  // Stays a usable number even where the line does not break by default.
-  rig.lineScale = Math.min(1, SKIES[sky].strength)
   share(rig)
 }
 
-export const neverSnaps = (rig: Rig): boolean => rig.unbreakable ?? SKIES[rig.sky].strength === Infinity
+export const neverSnaps = (rig: Rig): boolean => rig.unbreakable
+
+/** The line is no stronger than it comes, and neither is the sky changed. */
+export const isFair = (rig: Rig): boolean => !rig.custom && !neverSnaps(rig) && rig.lineScale <= 1
+
+export const announce = (rig: Rig, text: string, seconds = 7): void => { rig.news = { text, until: performance.now() / 1000 + seconds } }
+export const newsOf = (rig: Rig): string => (rig.news && performance.now() / 1000 < rig.news.until ? rig.news.text : '')
 
 export function setGoal(rig: Rig, key: keyof Rig['goal'], value: number): void {
   rig.goal[key] = value
@@ -405,9 +442,6 @@ function restartEvents(rig: Rig): void {
   Object.assign(rig.wind.config, { period: rig.goal.period, calm: 0, squall: 0, shift: 0, whirl: 0 })
 }
 
-/** Whether to tell the player what to do about trouble. */
-export const coaches = (rig: Rig) => rig.custom || rig.sky === 'calm' || rig.sky === 'normal'
-
 /** Said to a player far out who may not know the way back. */
 export const wayBack = (rig: Rig): string => (rig.lost ? '足もとを見ると、もどるボタンが出ます' : '')
 
@@ -417,6 +451,11 @@ export function setKite(flight: Flight, design: KiteDesign): void {
   flight.design = design
   flight.session.changeKite(buildKite(design))
   flight.render = flight.session.sim.getRenderState()
+}
+
+/** Only its looks change, so it stays up. */
+export function dress(flight: Flight, looks: Pick<KiteDesign, 'paint'>): void {
+  flight.design = { ...flight.design, ...looks }
 }
 
 /** Hang the camera on the line or take it off, with the kite staying up. */

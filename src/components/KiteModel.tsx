@@ -2,8 +2,11 @@ import { KITES, type KiteDesign } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
-import { createSail, KITE_LOOKS, paintingOf } from '../kites'
+import { faceOf, useArts } from '../art'
+import { createSail, KITE_LOOKS } from '../kites'
 import { useDim, useLook, useNight } from '../graphics'
+import { createHead } from './Dragon'
+import { Letter } from './Letters'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
@@ -11,8 +14,8 @@ const UP = new Vector3(0, 1, 0)
 export const LANTERN = new Color(0.85, 0.62, 0.38)
 
 /** A kite in its own body axes, without its tail; used in flight and in the workshop. */
-export function KiteModel({ design, strings = true }: { design: KiteDesign; strings?: boolean }) {
-  const { shape: id, color } = design
+export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDesign; strings?: boolean; /** Which kite of a train, for its letter. */ nth?: number }) {
+  const { shape: id, color, paint } = design, arts = useArts(), painting = useMemo(() => faceOf({ shape: id, color, paint }), [id, color, paint, arts])
   const look = KITE_LOOKS[id]
   const real = useLook().graphics === 'real', dim = useDim(), lit = useNight() && design.lights
   const parts = useMemo(() => {
@@ -27,8 +30,8 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
         quaternion: new Quaternion().setFromUnitVectors(UP, d.normalize()),
       }
     })
-    return { sail: createSail(id, real ? 10 : 1), painting: paintingOf(id, color), cords, sticks }
-  }, [id, real, color])
+    return { sail: createSail(id, real ? 10 : 1), cords, sticks }
+  }, [id, real])
   useEffect(() => () => { parts.sail.dispose(); parts.cords.dispose() }, [parts])
   return (
     <group scale={design.size}>
@@ -36,10 +39,10 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
         {/* Thin cloth glows with the sky behind it, or at night with its own lights, like a paper lantern. */}
         {real
           ? <meshStandardMaterial
-              key={`${id}${color}real`} map={parts.painting} emissiveMap={parts.painting} emissive={lit ? '#ffc98a' : '#ffffff'}
+              key={`${painting.uuid}real`} map={painting} emissiveMap={painting} emissive={lit ? '#ffc98a' : '#ffffff'}
               emissiveIntensity={lit ? 0.4 : 0.16 * dim} roughness={0.75} side={DoubleSide}
             />
-          : <meshBasicMaterial key={`${id}${color}`} map={parts.painting} vertexColors color={lit ? LANTERN : new Color(dim, dim, dim)} side={DoubleSide} toneMapped={false} />}
+          : <meshBasicMaterial key={painting.uuid} map={painting} vertexColors color={lit ? LANTERN : new Color(dim, dim, dim)} side={DoubleSide} toneMapped={false} />}
       </mesh>
       {strings && look.ties.length > 0 && (
         <lineSegments geometry={parts.cords}><lineBasicMaterial color={new Color(dim, dim, dim)} /></lineSegments>
@@ -50,10 +53,18 @@ export function KiteModel({ design, strings = true }: { design: KiteDesign; stri
           <Surface color="#6b4a2f" kind="wood" />
         </mesh>
       ))}
+      {id === 'dragon' && <Head color={color} lit={lit} />}
+      <Letter design={design} letter={[...design.word][nth] ?? ''} />
       {design.hummer && <Hummer y={KITES[id].noseY} />}
       {design.lights && <Lights design={design} />}
     </group>
   )
+}
+
+function Head({ color, lit }: { color: number; lit: boolean }) {
+  const shape = useMemo(() => createHead(color), [color])
+  useEffect(() => () => shape.dispose(), [shape])
+  return <mesh geometry={shape}><meshLambertMaterial vertexColors side={DoubleSide} emissive={lit ? '#6b4520' : '#000000'} /></mesh>
 }
 
 /** うなり: a strung bow across the nose, whose band buzzes in the wind. */

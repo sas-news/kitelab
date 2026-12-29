@@ -1,15 +1,17 @@
 import { KITES, loadForce, loadOut, trainSpacing, trimPose, type KiteDesign } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedMesh, type Material, Matrix4,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, type Material, Matrix4,
   MeshBasicMaterial, MeshLambertMaterial, Quaternion, SphereGeometry, TorusGeometry, Vector3,
 } from 'three'
-import { createSail, KITE_LOOKS, paintingOf } from '../kites'
+import { faceOf } from '../art'
+import { createSail, KITE_LOOKS } from '../kites'
 import { pointBelow } from '../line'
 import type { FlightView } from '../rig'
 import { useDim, useNight } from '../graphics'
 import { createThread } from './KiteLine'
+import { Letter } from './Letters'
 import { GLOW, LANTERN, lightSpots, twinkle } from './KiteModel'
 import { BOW, BOW_EVERY, bowSize, tailsOf, tailWidth } from '../tails'
 
@@ -18,7 +20,7 @@ const LEAD = 0.9
 const UP = new Vector3(0, 1, 0), ONE = new Vector3(1, 1, 1)
 
 /** Several things in one piece, each in its colour. */
-function inOne(parts: readonly { shape: BufferGeometry; color: string }[]): BufferGeometry {
+export function inOne(parts: readonly { shape: BufferGeometry; color: string }[]): BufferGeometry {
   const position: number[] = [], normal: number[] = [], color: number[] = []
   for (const part of parts) {
     const shape = part.shape.toNonIndexed(), c = new Color(part.color)
@@ -93,8 +95,8 @@ function createLights({ shape, train }: KiteDesign) {
 export function Train({ view, design }: { view: FlightView; design: KiteDesign }) {
   // Whoever puts this up gives it the design as its key, so it is the same one all along.
   const state = useMemo(() => {
-    const { shape, color, line, train, hummer, lights } = design
-    const sails = new InstancedMesh(createSail(shape), new MeshBasicMaterial({ map: paintingOf(shape, color), vertexColors: true, side: DoubleSide, toneMapped: false }), train)
+    const { shape, line, train, hummer, lights } = design
+    const sails = new InstancedMesh(createSail(shape), new MeshBasicMaterial({ map: faceOf(design), vertexColors: true, side: DoubleSide, toneMapped: false }), train)
     const frames = new InstancedMesh(createFrame(shape, hummer), new MeshLambertMaterial({ vertexColors: true }), train)
     const cords = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), createThread(line), train * strings(shape))
     const tails = createTails(design), lamps = lights ? createLights(design) : null
@@ -112,7 +114,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
     for (const mesh of state.meshes) { if (mesh.geometry !== BOW) mesh.geometry.dispose(); (mesh.material as Material).dispose(); mesh.dispose() }
     state.tails?.geometry.dispose()
   }, [state])
-  const dim = useDim(), night = useNight()
+  const dim = useDim(), night = useNight(), letters = useRef<(Group | null)[]>([])
   useEffect(() => {
     const cloth = (state.sails.material as MeshBasicMaterial).color
     if (night && design.lights) cloth.copy(LANTERN)
@@ -132,7 +134,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
       used += 1
     }
     for (let i = 0; i < train; i += 1) {
-      const below = (i + 1) * trainSpacing(design.size), out = loadOut({ at: below }, view.flying), size = design.size * out
+      const below = (i + 1) * trainSpacing(design), out = loadOut({ at: below }, view.flying), size = design.size * out
       pointBelow(view, below, knot)
       view.wind.sample(knot.x, knot.y, knot.z, view.time, air)
       trimPose(air, view.wind.heading, pose)
@@ -150,6 +152,8 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
       m.compose(p, q, s.setScalar(size))
       sails.setMatrixAt(i, m)
       frames.setMatrixAt(i, m)
+      const letter = letters.current[i]
+      if (letter) { letter.position.copy(p); letter.quaternion.copy(q); letter.scale.setScalar(Math.max(1e-4, size)) }
       lamps?.spots.forEach((spot, k, { length }) => {
         const big = twinkle(clock.elapsedTime, k) * size
         at.copy(spot).multiplyScalar(size).applyQuaternion(q).add(p)
@@ -193,6 +197,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   })
   return (
     <>
+      {[...design.word].slice(1, 1 + design.train).map((letter, i) => <group key={i} ref={(node) => { letters.current[i] = node }}><Letter design={design} letter={letter} /></group>)}
       {state.meshes.map((mesh) => <primitive key={mesh.uuid} object={mesh} />)}
       {state.tails && <mesh geometry={state.tails.geometry} frustumCulled={false}><meshBasicMaterial vertexColors color={new Color(dim, dim, dim)} side={DoubleSide} /></mesh>}
     </>

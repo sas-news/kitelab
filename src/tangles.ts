@@ -15,7 +15,7 @@ export interface Knot {
 }
 
 const TURN = Math.PI * 2
-const between = (a: number, b: number) => (a < b ? `${a}/${b}` : `${b}/${a}`)
+export const between = (a: number, b: number) => (a < b ? `${a}/${b}` : `${b}/${a}`)
 const airborne = (f: Flight) => f.session.phase === 'flying' && !f.cut
 
 /**

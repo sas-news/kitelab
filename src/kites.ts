@@ -1,4 +1,4 @@
-import { KITES, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
+import { GAP_RANGE, KITES, LINE_WEIGHTS, SIZE_RANGE, TAIL_RANGE, TAIL_STYLES, TRAIN_RANGE, usualDesign, type CameraMount, type KiteDesign, type KiteId, type TailStyle } from '@kitelab/kpe'
 import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three'
 
 type Point = [number, number, number]
@@ -14,7 +14,7 @@ export interface KiteLook {
   ties: Point[]
 }
 
-export const KITE_ORDER: readonly KiteId[] = ['diamond', 'delta', 'rokkaku', 'yakko', 'box']
+export const KITE_ORDER: readonly KiteId[] = ['diamond', 'delta', 'rokkaku', 'yakko', 'box', 'giant', 'dragon']
 
 const RED = 0xe0432f, YELLOW = 0xf7b733, NAVY = 0x24457a, PAPER = 0xfdf8ec, INK = 0x1d2226, TEAL = 0x1f9e95, SKIN = 0xf6d7b0
 const inside = (x: number, y: number, cx: number, cy: number, rx: number, ry = rx) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1
@@ -111,6 +111,41 @@ export const KITE_LOOKS: Readonly<Record<KiteId, KiteLook>> = {
     sticks: ([[0, S], [S, 0], [0, -S], [-S, 0]] as [number, number][]).map(([x, z]) => [[x, 0.62, z], [x, -0.62, z]]),
     ties: [[0, 0.55, S], [0, -0.3, S]],
   },
+  giant: {
+    label: '大凧', note: '高さ3.2m。両足をふんばって',
+    paint: (x, y) => {
+      if (Math.abs(x) > 1.17 || Math.abs(y) > 1.5) return RED
+      if (Math.abs(x) > 1.1 || Math.abs(y) > 1.43) return PAPER
+      if (inside(x, y, 0, 0.42, 0.72)) return RED
+      // Waves, scale over scale, each a set of arches.
+      if (y > -0.35) return y > -0.32 + 0.05 * Math.cos(x * 9) ? PAPER : NAVY
+      for (let row = 0; row < 7; row += 1) {
+        const cy = -1.62 + row * 0.17, cx = (Math.floor((x + (row % 2 ? 0.2 : 0)) / 0.4) + 0.5) * 0.4 - (row % 2 ? 0.2 : 0), r = Math.hypot(x - cx, (y - cy) * 1.05)
+        if (r < 0.215 && y > cy) return r > 0.185 || (r < 0.145 && r > 0.105) || r < 0.06 ? PAPER : NAVY
+      }
+      return NAVY
+    },
+    tails: [
+      { at: [-0.9, -1.6, -0.16], width: 0.16, colors: ['#e0432f', '#fdf8ec'] },
+      { at: [0.9, -1.6, -0.16], width: 0.16, colors: ['#e0432f', '#fdf8ec'] },
+    ],
+    sticks: [
+      ...[1.55, 0.78, 0, -0.78, -1.55].flatMap((y) => [[[0, y, 0], [1.27, y, -0.258]], [[0, y, 0], [-1.27, y, -0.258]]] as [Point, Point][]),
+      ...[0, 0.64, -0.64, 1.25, -1.25].map((x) => [[x, 1.6, -Math.abs(x) * 0.203], [x, -1.6, -Math.abs(x) * 0.203]] as [Point, Point]),
+    ],
+    ties: [...mirror([[0.64, 1.4, -0.13], [1.2, 0.78, -0.24], [0.64, 0, -0.13], [1.2, -0.78, -0.24]]), [0, -1.2, 0]],
+  },
+  dragon: {
+    label: '龍', note: '長い胴がうねる。いい風で',
+    paint: (x, y) => {
+      const r = Math.hypot(x, y), a = Math.atan2(y, x), flame = 0.5 + 0.07 * Math.sin(a * 12)
+      if (r > flame) return RED
+      return r > flame - 0.1 ? YELLOW : TEAL
+    },
+    tails: [{ at: [0, -0.05, -0.08], width: 0.5, colors: ['#1f9e95', '#f7b733'] }],
+    sticks: [[[0, 0.6, 0], [0, -0.6, 0]], [[0, 0, -0.01], [0.6, 0, -0.147]], [[0, 0, -0.01], [-0.6, 0, -0.147]]],
+    ties: [...mirror([[0.3, 0.3, -0.07]]), [0, -0.4, 0]],
+  },
 }
 
 export const MOUNT_LABELS: Readonly<Record<CameraMount, string>> = { none: 'なし', picavet: 'ピカベット', rod: 'じか吊り' }
@@ -124,13 +159,18 @@ export const PAINTS: readonly { label: string; turn: number; fade: number }[] = 
   { label: 'むらさき', turn: 0.76, fade: 0.85 },
   { label: 'もも色', turn: 0.92, fade: 0.8 },
   { label: '白黒', turn: 0, fade: 0 },
+  { label: '金', turn: 0, fade: -1 },
 ]
+/** For those who keep coming back. */
+export const GOLDEN = 6
 const mixed = new Color(), hsl = { h: 0, s: 0, l: 0 }
 export function repaint(color: number, scheme: number): number {
   const { turn, fade } = PAINTS[scheme] ?? PAINTS[0]!
   // Faces keep their colour, and plain paper has none to change.
-  if ((turn === 0 && fade === 1) || color === SKIN || color === PAPER) return color
+  if ((turn === 0 && fade === 1) || color === SKIN || (color === PAPER && scheme !== GOLDEN)) return color
   mixed.setHex(color).getHSL(hsl)
+  // Gold leaf, darker where the painting is dark.
+  if (scheme === GOLDEN) return mixed.setHSL(0.115 - (1 - hsl.l) * 0.045, 0.85, 0.12 + hsl.l * 0.55).getHex()
   return mixed.setHSL((hsl.h + turn) % 1, hsl.s * fade, hsl.l).getHex()
 }
 
@@ -201,7 +241,7 @@ export function createSail(id: KiteId, cuts = 1): BufferGeometry {
 }
 
 const paintings = new Map<string, DataTexture>()
-/** One texture for every kite that looks the same; there are only thirty, so they are kept. */
+/** One texture for every kite that looks the same; there are only some fifty, so they are kept. */
 export function paintingOf(id: KiteId, scheme: number): DataTexture {
   const key = `${id}${scheme}`
   let texture = paintings.get(key)
@@ -250,25 +290,31 @@ export const LINE_LOOKS = [
 const turn = (now: number, count: number) => (now + 1) % count
 
 /** What about a kite is a number. */
-export interface DesignSlide { id: string; key: 'size' | 'tail' | 'train'; label: string; range: readonly [number, number]; step: number; show: (value: number) => string }
+export interface DesignSlide { id: string; key: 'size' | 'tail' | 'train' | 'gap'; label: string; range: readonly [number, number]; step: number; show: (value: number) => string }
 export const DESIGN_SLIDES: readonly DesignSlide[] = [
   { id: 'size', key: 'size', label: '大きさ', range: SIZE_RANGE, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
   { id: 'tail', key: 'tail', label: 'しっぽ', range: TAIL_RANGE, step: 0.5, show: (v) => (v > 0 ? `${v.toFixed(1)}m` : 'なし') },
   { id: 'train', key: 'train', label: '連凧', range: TRAIN_RANGE, step: 1, show: (v) => (v > 0 ? `${v + 1}連` : '1つだけ') },
+  { id: 'gap', key: 'gap', label: '連凧の間隔', range: GAP_RANGE, step: 0.4, show: (v) => `${v.toFixed(1)}m` },
 ]
 
-export interface DesignRow { id: string; label: string; show: (d: KiteDesign) => string; next: (d: KiteDesign) => KiteDesign }
+export interface DesignRow { id: string; label: string; show: (d: KiteDesign) => string; next: (d: KiteDesign, open: (id: string) => boolean) => KiteDesign }
 /** What there is to choose about a kite; a press goes on to the next possibility, and round. */
 export const DESIGN_ROWS: readonly DesignRow[] = [
   {
     id: 'shape', label: '形', show: (d) => KITE_LOOKS[d.shape].label,
     // Another shape brings its own tail, unless the player has already chosen one.
-    next: (d) => {
-      const shape = KITE_ORDER[turn(KITE_ORDER.indexOf(d.shape), KITE_ORDER.length)]!
-      return { ...d, shape, tail: d.tail === usualDesign(d.shape).tail ? usualDesign(shape).tail : d.tail }
+    next: (d, open) => {
+      const all = KITE_ORDER.filter((id) => open(id) || id === d.shape), shape = all[turn(all.indexOf(d.shape), all.length)]!
+      const single = shape === 'dragon' || shape === 'giant'
+      return { ...d, shape, train: single ? 0 : d.train, word: single ? [...d.word][0] ?? '' : d.word, line: shape === 'giant' ? Math.max(1, d.line) : d.line, tail: d.tail === usualDesign(d.shape).tail ? usualDesign(shape).tail : d.tail }
     },
   },
-  { id: 'color', label: '色', show: (d) => PAINTS[d.color]!.label, next: (d) => ({ ...d, color: turn(d.color, PAINTS.length) }) },
+  { id: 'color', label: '色', show: (d) => (d.paint ? '自分の絵' : PAINTS[d.color]!.label),
+    next: (d, open) => {
+      const all = PAINTS.map((_, i) => i).filter((i) => i !== GOLDEN || open('gold'))
+      return { ...d, paint: 0, color: d.paint ? d.color : all[turn(all.indexOf(d.color), all.length)]! }
+    } },
   {
     id: 'style', label: 'しっぽの形', show: (d) => TAIL_LABELS[d.tailStyle],
     next: (d) => ({ ...d, tailStyle: TAIL_STYLES[turn(TAIL_STYLES.indexOf(d.tailStyle), TAIL_STYLES.length)]! }),
@@ -280,13 +326,15 @@ export const DESIGN_ROWS: readonly DesignRow[] = [
   { id: 'line', label: '糸', show: (d) => LINE_LABELS[d.line]!, next: (d) => ({ ...d, line: turn(d.line, LINE_WEIGHTS.length) }) },
 ]
 /** One press of a row on the board. */
-export const changeDesign = (d: KiteDesign, id: string): KiteDesign => DESIGN_ROWS.find((row) => row.id === id)?.next(d) ?? d
+export const changeDesign = (d: KiteDesign, id: string, open: (id: string) => boolean = () => true): KiteDesign => DESIGN_ROWS.find((row) => row.id === id)?.next(d, open) ?? d
 export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (keyof KiteDesign)[]).every((k) => a[k] === b[k])
 
 /** Why this kite would hardly fly, from trials of 30 s in winds of 5.5 and 8.5 m/s; null when it does. */
 export function warning({ shape, size, tail, train, line }: KiteDesign): string | null {
   if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
+  if (shape === 'giant') return tail < 3 ? 'しっぽを3m以上に' : line < 1 ? '引きが強い。もっと太い糸に' : null
+  if (shape === 'dragon') return tail < 4 ? '胴を4m以上に' : null
   if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
   if (shape !== 'delta' && size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'
   if ((shape === 'yakko' || shape === 'delta') && tail > 6) return 'しっぽが重くて揚がりにくい'

@@ -3,7 +3,7 @@
  *   tsx tests/e2e/hands.ts [kite|crank|line|stand|haul|both]
  * The parts can run side by side.
  */
-import { check, launch, open, out, push, sim, wearHeadset } from './common'
+import { check, easy, launch, open, out, push, sim, wearHeadset } from './common'
 
 const part = process.argv[2]
 const wants = (name: string) => !part || part === name
@@ -41,6 +41,7 @@ await sim(page, 1.5)
 await page.waitForTimeout(800)
 for (let i = 0; i < 2 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(200) }
 for (let i = 0; i < 4 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(200) }
+await easy(page)
 
 if (wants('kite')) {
   // The kite first, with the free right hand.

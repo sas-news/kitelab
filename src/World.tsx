@@ -1,6 +1,9 @@
-import { SpawnPoint, useInstanceState, useUsers } from '@xrift/world-components'
+import { SpawnPoint, useInstanceState, useUsers, useWorldStorage } from '@xrift/world-components'
 import type { CameraMount, KiteDesign } from '@kitelab/kpe'
 import { memo, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
+import { Arena } from './components/Arena'
+import { DeedBoard } from './components/DeedBoard'
+import { Easel } from './components/Easel'
 import { FlatHud } from './components/FlatHud'
 import { FootMat } from './components/FootMat'
 import { Kite } from './components/Kite'
@@ -26,6 +29,7 @@ import { Spare } from './components/Spare'
 import { Whereabouts } from './components/Whereabouts'
 import { Simulate } from './components/Simulate'
 import { SPAWN } from './constants'
+import { Keeper } from './deeds'
 import { type Graphics, HOURS, isHour, LookContext, type Look } from './graphics'
 import { placeAt } from './places'
 import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, introduce, markOf, removeFlight, setCamera, setKite, type Rig } from './rig'
@@ -60,6 +64,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
     const { flights } = rig
     activate(rig, flights[(flights.indexOf(rig.chosen) + 1) % flights.length]!)
   }, [rig])
+  const storage = useWorldStorage(), [keeper] = useState(() => new Keeper(storage))
   const id = useUsers().localUser?.id
   useEffect(() => { if (id) { introduce(rig, markOf(id)); refresh() } }, [id, rig])
   useEffect(() => { rig.refresh = refresh; onRig?.(rig) }, [onRig, rig])
@@ -89,6 +94,9 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       {/* The boards are each player's own, and wherever they are. */}
       <group position={[rig.place.x, 0, 0]}>
       <Spare><Suspense fallback={null}><PhotoBoard rig={rig} /></Suspense></Spare>
+      <Spare><DeedBoard rig={rig} keeper={keeper} /></Spare>
+      <Spare><Arena rig={rig} /></Spare>
+      <Spare><Easel rig={rig} keeper={keeper} /></Spare>
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}>
         <KiteWorkshop

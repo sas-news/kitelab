@@ -9,8 +9,9 @@ import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
 import { aimRay, centreOnCrosshair } from '../platform/crosshair'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
+import { fightHint } from '../duel'
 import { knotHint } from '../tangles'
-import { coaches, eyeOf, wayBack, type Rig } from '../rig'
+import { eyeOf, newsOf, wayBack, type Rig } from '../rig'
 import { useLook } from '../graphics'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
@@ -146,7 +147,7 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (!rig.viewModel && !sending) rig.aimed = null
     else if (t.frame % 3 === 0) rig.aimed = aimAt(t.ray, camera, interactableObjects)
     const words = CONTROL_WORDS[detectFlatDevice()]
-    const held = t.holder.next(knotHint(rig) || hintFor(rig.session, words, coaches(rig)) || wayBack(rig), rig.session.sim.time)
+    const held = t.holder.next(newsOf(rig) || fightHint(rig) || knotHint(rig) || hintFor(rig.session, words) || wayBack(rig), rig.session.sim.time)
     const doing = rig.pulls.has('flat') ? 'pull' : rig.tool ?? (rig.lineHold ? 'line' : '')
     if (doing !== t.doing) { t.doing = doing; t.since = 0 }
     t.since += delta

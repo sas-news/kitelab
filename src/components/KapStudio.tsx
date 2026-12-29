@@ -13,6 +13,7 @@ import { MOUNT_LABELS } from '../kites'
 import { detectFlatDevice } from '../platform/device'
 import { developPhoto, keepPhoto } from '../platform/photo'
 import { forEyesOnly, renderView } from '../platform/view'
+import { STUDIO, TABLE } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
@@ -22,14 +23,15 @@ import { Surface } from './Surface'
 import { Supply } from './Tool'
 
 const GREY = '#59656d', DARK = '#22313a'
-const STATION = new Vector3(2.75, 0, 0.35)
+/** What is done to the camera in the picture, and what to one's own kite: not to be mixed up. */
+const ITS = '#e4d5ea', OWN = '#d5e6d2'
 /** From here the monitor can be made out at all. */
 const WATCHED = 9
 const PRINTS = 3
 /** Metres; no less than the nearest that the lens can see. */
 const LOWEST = 0.3
 /** On its back on the table, screen up. */
-const HOME = { x: -1.94, y: 0.777, z: 0.93 }, REST = new Euler(-Math.PI / 2, 0, Math.PI / 2 - 0.25)
+const HOME = { x: TABLE.at[0] + 0.04, y: 0.777, z: TABLE.at[2] + 0.29 }, REST = new Euler(-Math.PI / 2, 0, Math.PI / 2 - 0.25)
 const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', free: 'そのまま' }
 /** Times nearer than the widest angle across the picture, 60°. */
 const ZOOM = { label: 'ズーム', range: [1, 4] as const, step: 0.1, show: (v: number) => `${v.toFixed(1)}倍` }
@@ -46,7 +48,7 @@ const NOTHING: Shown = { on: false, count: 0, mode: 'follow', zoom: 1, whom: '',
 /** How near the eyes the transmitter fills the view, in VR. */
 const NEAR_EYES = 0.3
 /** From here one can look at the transmitter in somebody else's hand. */
-const BESIDE = 3
+const BESIDE = 3.5
 
 /**
  * Kite aerial photography from the ground: a board with the live picture and a few buttons, and
@@ -221,6 +223,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
       }
     }
     const differs = <T extends object>(a: T, b: T) => (Object.keys(a) as (keyof T)[]).some((k) => a[k] !== b[k])
+    for (const { kap, tag } of [...rig.flights, ...rig.peers.values()]) kap.live = tag === board?.tag && count > 1
     const now = about(board), hand = { ...about(at), apart: other, held }
     if (differs(now, shown)) setShown(now)
     if (differs(hand, inHand)) setInHand(hand)
@@ -290,6 +293,7 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
         draw(of, rolls[state.taken % PRINTS]!)
         state.mapped[state.taken % PRINTS] = real
         state.taken += 1
+        rig.shotFrom = of.kap.position.y
         rig.shots += 1
         setShots(state.taken)
       }
@@ -321,32 +325,39 @@ export function KapStudio({ rig, camera: mount, onMount }: { rig: Rig; camera: C
   const whose = title(shown), film = inHand.apart ? apart : live
   return (
     <>
-      <group ref={station} position={[STATION.x + rig.place.x, STATION.y, STATION.z]} rotation={[0, -1.32, 0]} scale={0.86}>
-        {[-0.8, 0.8].map((x) => (
-          <mesh key={x} position={[x, 0.95, -0.08]}><cylinderGeometry args={[0.03, 0.035, 1.9, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
+      <group ref={station} position={[STUDIO.at[0] + rig.place.x, 0, STUDIO.at[2]]} rotation={[0, STUDIO.turn, 0]} scale={STUDIO.size}>
+        {[-0.9, 0.9].map((x) => (
+          <mesh key={x} position={[x, 1.05, -0.08]}><cylinderGeometry args={[0.03, 0.035, 2.1, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
         ))}
-        <mesh position={[0, 1.3, -0.02]}><boxGeometry args={[1.7, 1.32, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
-        {text('凧から写真をとる', 0.08, 0, 1.892, COLORS.red)}
-        <Screen texture={live.texture} on={on} at={[-0.22, 1.49]} width={1.16} />
-        {!on && text(count === 0 ? '下の「カメラ」で、糸につける' : '凧が揚がり、糸がのびると映ります', 0.048, -0.22, 1.49, '#fdf8ec')}
+        <mesh position={[0, 1.35, -0.02]}><boxGeometry args={[1.92, 1.66, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
+        {text('凧から写真をとる', 0.08, 0, 2.105, COLORS.red)}
+        {count > 0
+          ? row('whose', count > 1 ? '映っているカメラ（押すと次へ）' : '映っているカメラ', whose, [0, 1.995], 1.8, true)
+          : text('下の「自分の凧のカメラ」で、糸につける', 0.044, 0, 1.995, GREY)}
+        <Screen texture={live.texture} on={on} at={[-0.2, 1.585]} width={1.24} />
+        {!on && text(count === 0 ? 'まだカメラがありません' : '凧が揚がると映ります', 0.048, -0.2, 1.585, '#fdf8ec')}
         {Array.from({ length: PRINTS }, (_, i) => {
           const n = shots - 1 - i
           return (
             <Interactable key={i} id={`kitelab-print-${i}`} onInteract={keep} interactionText="この写真を保存" enabled={n >= 0}>
-              <Screen texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.605, 1.718 - i * 0.215]} width={0.325} />
+              <Screen texture={rolls[((n % PRINTS) + PRINTS) % PRINTS]!.texture} on={n >= 0} at={[0.685, 1.832 - i * 0.215]} width={0.33} />
             </Interactable>
           )
         })}
-        {(kept !== '' || (guides && shots > 0)) && text(kept === 'done' ? '保存しました' : kept === 'failed' ? '保存できませんでした' : '写真を押すと保存\nうしろの掲示板に張れます', 0.026, 0.605, 1.142, kept === 'failed' ? COLORS.red : GREY)}
-        {row('mount', rig.flights.length > 1 ? `カメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : 'カメラ', MOUNT_LABELS[mount], [-0.47, 1.075], 0.72)}
-        {row('mode', '向き', MODE_LABELS[mode], [-0.47, 0.98], 0.72)}
+        {(kept !== '' || (guides && shots > 0)) && text(kept === 'done' ? '保存しました' : kept === 'failed' ? '保存できませんでした' : '写真を押すと保存\nうしろの掲示板に張れます', 0.026, 0.685, 1.262, kept === 'failed' ? COLORS.red : GREY)}
+        {/* All in this field is done to the camera in the picture, whoever it belongs to. */}
+        <mesh position={[0, 1.005, 0.002]}><planeGeometry args={[1.84, 0.4]} /><Surface color={ITS} kind="paper" glow={0.3} /></mesh>
+        {text('上に映っているカメラを動かす（だれのカメラでも）', 0.04, 0, 1.17, '#6d2f60')}
         {/* Somebody else's camera answers late: the slider goes by the hand meanwhile. */}
-        <BoardSlider rig={rig} id="kitelab-kap-zoom" slide={ZOOM} value={zoom} at={[-0.47, 0.868]} width={0.72} onChange={zoomTo} />
-        {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.41, 1.03], [0.78, 0.155])}
-        {crowd && mode === 'follow' && row('whom', '追う人', name, [0.41, 0.885], 0.78, true)}
-        {count > 1 && row('whose', '映すカメラ（全員共通）', whose, [0.41, 0.785], 0.78, true)}
-        {holding && button('cast', '送信機の映像をここに映す', '全員に見せる', '#8a3b7a', [0.41, 0.69], [0.78, 0.085])}
-        {!holding && (busy || guides) && text(busy ? 'ほかの人が操作中' : `送信機　押す：写真　長押し：向けた方を写す${count > 1 ? '　2回押す：カメラ切りかえ' : ''}`, 0.034, 0, 0.67, busy ? COLORS.red : GREY)}
+        <BoardSlider rig={rig} id="kitelab-kap-zoom" slide={ZOOM} value={zoom} at={[-0.46, 1.075]} width={0.86} onChange={zoomTo} />
+        {row('mode', '向き', MODE_LABELS[mode], [-0.46, 0.96], 0.86)}
+        {crowd && mode === 'follow' && row('whom', '追う人', name, [-0.46, 0.863], 0.86, true)}
+        {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.46, 1.045], [0.84, 0.16])}
+        {busy && text('ほかの人が操作中', 0.044, 0.46, 0.9, COLORS.red)}
+        {!busy && holding && button('cast', '送信機の映像をここに映す', '全員に見せる', '#8a3b7a', [0.46, 0.895], [0.84, 0.1])}
+        <mesh position={[0, 0.722, 0.002]}><planeGeometry args={[1.84, 0.13]} /><Surface color={OWN} kind="paper" glow={0.3} /></mesh>
+        {row('mount', rig.flights.length > 1 ? `自分の凧のカメラ（${rig.flights.indexOf(rig.chosen) + 1}つめの凧）` : '自分の凧のカメラ', MOUNT_LABELS[mount], [0, 0.722], 1.76)}
+        {guides && text(`送信機　押す：写真　長押し：向けた方を写す${count > 1 ? '　2回押す：カメラ切りかえ' : ''}`, 0.034, 0, 0.605, GREY)}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>
@@ -429,7 +440,7 @@ export function Screen({ texture, on, at, width, bare = false }: { texture: Text
 /** Where the transmitter and the binoculars lie. */
 function Table() {
   return (
-    <group position={[-1.98, 0, 0.64]} rotation={[0, Math.PI / 2 - 0.25, 0]}>
+    <group position={TABLE.at} rotation={[0, TABLE.turn, 0]}>
       <mesh position={[0, 0.74, 0]}><boxGeometry args={[0.95, 0.035, 0.42]} /><Surface color="#b98a55" kind="wood" glow={0.1} /></mesh>
       {[[-0.42, -0.16], [0.42, -0.16], [-0.42, 0.16], [0.42, 0.16]].map(([x, z]) => (
         <mesh key={`${x}${z}`} position={[x!, 0.37, z!]}><boxGeometry args={[0.04, 0.74, 0.04]} /><Surface color="#7a5232" kind="wood" /></mesh>

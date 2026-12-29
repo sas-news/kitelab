@@ -1,5 +1,5 @@
 /** Through the gate into the walled town: arriving, a flight from the square, and back. */
-import { check, launch, open, out, push } from './common'
+import { check, easy, launch, open, out, push } from './common'
 
 const browser = await launch()
 const context = await browser.newContext({ viewport: { width: 640, height: 360 } })
@@ -17,6 +17,7 @@ check('with line enough', await get('s.sim.line.maxLength >= 220'))
 await page.screenshot({ path: `${out}/town-1-square.png` }).catch(() => undefined)
 
 for (let i = 0; i < 5 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(150) }
+await easy(page)
 await push(page, 'kitelab-kap-mount')
 await page.waitForTimeout(300)
 await get('(s.take(), s.launch(), 0)')

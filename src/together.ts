@@ -62,7 +62,7 @@ const waits = (peer: Peer): boolean => peer.phase === 'ready' && peer.claim.gen 
 /** Reels closer together than this cannot be told apart. */
 const CROWDED = 0.6
 /** Beside and behind the first, all to be seen between the boards by whoever arrives. */
-const SPOTS = [[0, 0], [-0.75, -1.9], [0.75, -2.1], [0, -3.6], [-1.6, -4], [1.6, -4.2], [-0.8, -5.6], [0.8, -5.8], [0, -7.4]] as const
+const SPOTS = [[0, 0], [-1.05, -1.7], [1.05, -1.9], [0, -3.4], [-2, -3.9], [2, -4.1], [-1, -5.6], [1, -5.8], [0, -7.4]] as const
 
 /**
  * Everybody's reel waits at the same place, and all can see them all: so one steps aside for

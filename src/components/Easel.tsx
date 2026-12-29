@@ -1,0 +1,186 @@
+import { useFrame, useThree } from '@react-three/fiber'
+import { Interactable, useInstanceEvent } from '@xrift/world-components'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { type Group, type PerspectiveCamera, Plane, type Ray, Raycaster, Vector3 } from 'three'
+import { type Art, artOf, BLANK, CELLS, copyOf, createArtTexture, fill, flood, INKS, isArt, keepArt, markOfArt, nameOfShape, onSail, stroke } from '../art'
+import { COLORS } from '../constants'
+import { type Keeper, SLOTS } from '../deeds'
+import { EASEL } from '../lobby'
+import { KITES } from '@kitelab/kpe'
+import { aimRay } from '../platform/crosshair'
+import type { Side } from '../platform/hands'
+import { pointers } from '../platform/pointer'
+import { announce, dress, type Rig } from '../rig'
+import { Frame, Words } from './Frame'
+import { BoardButton } from './SignBoard'
+import { Surface } from './Surface'
+
+const GREY = '#59656d', GREEN = '#4d7f52', PURPLE = '#8a3b7a', SIDES = ['left', 'right'] as const
+/** The largest a sail is drawn, and its middle. */
+const TALL = 1.12, WIDE = 1.12, MIDDLE = [-0.52, 1.42] as const, REACH = 3.8, BACK = 30
+type Hold = Side | 'crosshair' | 'finger'
+type Cell = readonly [number, number]
+
+/** お絵かき台: paint the sail of the kite one has, cell by cell, and it is on the kite at a press. */
+export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
+  const { gl, camera: eye } = useThree(), { shape, color } = rig.chosen.design
+  const [slot, setSlot] = useState(0), [ink, setInk] = useState(3), [brush, setBrush] = useState(1), [mirror, setMirror] = useState(true), [filling, setFilling] = useState(false)
+  const [art, setArt] = useState<Art>(() => keeper.save.arts[0] ?? copyOf(shape, color))
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const s = useRef({ art, before: [] as Art[], touched: false, look: { ink, brush, mirror, filling } }).current
+  s.look = { ink, brush, mirror, filling }
+  const show = useCallback((next: Art) => { s.art = next; setArt(next) }, [s])
+
+  // What was kept arrives after the board has been set up; until something is painted it follows, as it does the kite that is chosen.
+  const kept = keeper.save.arts[slot] ?? null
+  useEffect(() => { if (!s.touched) show(kept ?? copyOf(shape, color)) }, [kept, slot, shape, color, s, show])
+  const keep = useCallback(() => { keeper.change({ arts: keeper.save.arts.map((a, i) => (i === slot ? s.art : a)) }) }, [keeper, s, slot])
+  const remember = useCallback(() => { s.before.push(s.art); if (s.before.length > BACK) s.before.shift(); s.touched = true }, [s])
+
+  const half = Math.max(...KITES[shape].wings.map((w) => w.x[1])), high = KITES[shape].noseY - KITES[shape].tailY
+  const scale = Math.min(WIDE / (2 * half), TALL / high), width = half * 2 * scale, height = high * scale
+  const inside = useMemo(() => Array.from({ length: CELLS * CELLS }, (_, i) => onSail(shape, i % CELLS, Math.floor(i / CELLS))), [shape])
+  const texture = useMemo(() => createArtTexture(BLANK), [])
+  useEffect(() => () => texture.dispose(), [texture])
+  useEffect(() => {
+    const data = texture.image.data as Uint8Array
+    fill(data, art)
+    // Faint where there is no cloth, with a weave of its own.
+    inside.forEach((on, i) => { if (!on) for (let k = 0; k < 3; k += 1) data[i * 4 + k] = ((i + Math.floor(i / CELLS)) % 2 ? 222 : 212) + (data[i * 4 + k]! - 217) * 0.1 })
+    texture.needsUpdate = true
+  }, [art, inside, texture])
+
+  const face = useRef<Group>(null)
+  const t = useMemo(() => ({ caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, last: null as Cell | null, pressed: null as { hold: Hold; at: Cell } | null, asked: false, finger: -1, down: { left: true, right: true } }), [])
+  useEffect(() => pointers.watch(), [])
+  /** Which cell this ray meets; once a stroke has begun it goes along the edge when it strays. */
+  const meet = useCallback((ray: Ray, held: boolean): Cell | null => {
+    const node = face.current
+    if (!node) return null
+    node.updateWorldMatrix(true, false)
+    t.normal.set(0, 0, 1).transformDirection(node.matrixWorld)
+    t.plane.setFromNormalAndCoplanarPoint(t.normal, node.getWorldPosition(t.hit))
+    if (ray.direction.dot(t.normal) > -0.05 || !ray.intersectPlane(t.plane, t.hit)) return null
+    const far = ray.origin.distanceTo(t.hit)
+    node.worldToLocal(t.hit)
+    const x = Math.floor((t.hit.x / width + 0.5) * CELLS), y = Math.floor((t.hit.y / height + 0.5) * CELLS)
+    if (!held && (far > REACH || x < 0 || y < 0 || x >= CELLS || y >= CELLS)) return null
+    return [Math.max(-4, Math.min(CELLS + 3, x)), Math.max(-4, Math.min(CELLS + 3, y))]
+  }, [height, t, width])
+  const press = useCallback(() => {
+    t.asked = true
+    t.pressed = null
+    if (rig.inVR) return
+    const at = meet(aimRay(eye as PerspectiveCamera, t.caster.ray), false)
+    if (at) { t.pressed = { hold: 'crosshair', at }; return }
+    if (pointers.id === null) return
+    pointers.cast(t.caster, eye, gl.domElement)
+    const touched = meet(t.caster.ray, false)
+    if (touched) t.pressed = { hold: 'finger', at: touched }
+  }, [eye, gl, meet, rig, t])
+
+  useFrame(({ camera }) => {
+    const paint = (from: Cell, to: Cell) => { const { look } = s; show(stroke(s.art, from, to, look.ink, look.brush, look.mirror)); t.last = to }
+    const begin = (hold: Hold, at: Cell) => {
+      remember()
+      if (s.look.filling) { show(flood(s.art, at, s.look.ink, s.look.mirror)); keep(); return }
+      t.hold = hold; paint(at, at)
+    }
+    if (rig.inVR) {
+      for (const side of SIDES) {
+        const hand = rig.hands[side], was = t.down[side]
+        t.down[side] = hand.trigger > (was ? 0.3 : 0.55)
+        const free = hand.tracked && !rig.flights.some((f) => f.held && f.hand === side) && !rig.inHand.some((h) => h.hand === side)
+        if (!free || t.hold !== null || !t.down[side] || was) continue
+        const at = meet(hand.ray, false)
+        if (at) begin(side, at)
+      }
+    } else if (t.hold === null && t.pressed) { t.finger = pointers.id ?? -1; begin(t.pressed.hold, t.pressed.at) }
+    t.asked = false
+    t.pressed = null
+    if (t.hold === null) return
+    const { hold } = t, side = hold === 'left' || hold === 'right' ? hold : null
+    if (side ? !rig.inVR || !rig.hands[side].tracked || !t.down[side] : rig.inVR || pointers.id === null || pointers.id !== t.finger) { t.hold = null; keep(); return }
+    if (hold === 'finger') pointers.cast(t.caster, camera, gl.domElement)
+    const at = meet(side ? rig.hands[side].ray : hold === 'finger' ? t.caster.ray : aimRay(camera as PerspectiveCamera, t.caster.ray), true)
+    if (at && t.last && (at[0] !== t.last[0] || at[1] !== t.last[1])) paint(t.last, at)
+  })
+
+  // Pictures go to the others only when somebody asks for one, and just once.
+  const seen = useRef({ asked: new Map<number, number>(), sent: new Map<number, number>(), since: 0 }).current
+  const send = useInstanceEvent<string>('kitelab-paint', ({ payload }) => {
+    if (isArt(payload) && seen.asked.has(markOfArt(payload))) { keepArt(payload); rig.refresh() }
+  })
+  const ask = useInstanceEvent<number>('kitelab-paint-ask', ({ payload }) => {
+    const now = performance.now() / 1000, wanted = typeof payload === 'number' ? artOf(payload) : undefined
+    if (!wanted || !rig.flights.some((f) => f.design.paint === payload) || now - (seen.sent.get(payload) ?? -9) < 2) return
+    seen.sent.set(payload, now)
+    send(wanted)
+  })
+  useFrame((_, delta) => {
+    if ((seen.since += delta) < 0.7) return
+    seen.since = 0
+    const now = performance.now() / 1000
+    for (const { design: { paint } } of rig.peers.values()) {
+      if (paint === 0 || artOf(paint) !== undefined || now - (seen.asked.get(paint) ?? -9) < 5) continue
+      seen.asked.set(paint, now)
+      ask(paint)
+    }
+  })
+
+  const act = useCallback((name: string) => {
+    const id = name.replace('kitelab-paint-', '')
+    if (id.startsWith('ink')) setInk(Number(id.slice(3)))
+    else if (id.startsWith('slot')) { const n = Number(id.slice(4)); if (s.touched) keep(); s.touched = false; s.before.length = 0; setSlot(n) }
+    else if (id === 'brush') setBrush((b) => (b % 3) + 1)
+    else if (id === 'mirror') setMirror((m) => !m)
+    else if (id === 'fill') setFilling((f) => !f)
+    else if (id === 'undo') { const last = s.before.pop(); if (last) { show(last); keep() } }
+    else if (id === 'blank') { remember(); show(BLANK); keep() }
+    else if (id === 'copy') { remember(); show(copyOf(rig.chosen.design.shape, rig.chosen.design.color)); keep() }
+    else if (id === 'apply') {
+      const mark = keepArt(s.art)
+      keep(); s.touched = true
+      rig.painted.add(mark)
+      dress(rig.chosen, { paint: mark })
+      announce(rig, '絵を凧にはりました', 4)
+      rig.refresh(); redraw()
+    }
+  }, [keep, remember, rig, s, show])
+  const tool = (id: string, label: string, hint: string, tint: string, at: [number, number], size: [number, number] = [0.4, 0.115]) => <BoardButton key={id} id={`kitelab-paint-${id}`} label={label} hint={hint} color={tint} at={at} size={size} onPress={act} />
+  const on = rig.chosen.design.paint !== 0 && rig.chosen.design.paint === markOfArt(art)
+  return (
+    <Frame stand={EASEL} width={2.3} from={0.62} to={2.2}>
+      <Words size={0.09} at={[MIDDLE[0], 2.1]} color={COLORS.red}>凧に絵をかく</Words>
+      <group ref={face} position={[MIDDLE[0], MIDDLE[1], 0.03]}>
+        <Interactable id="kitelab-paint-canvas" onInteract={press} interactionText={filling ? 'ぬりつぶす' : '押したまま動かして描く'}>
+          <mesh scale={[width, height, 1]}><planeGeometry /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
+        </Interactable>
+        <mesh position={[0, 0, -0.012]} scale={[width + 0.03, height + 0.03, 1]}><planeGeometry /><meshBasicMaterial color="#8a8f94" /></mesh>
+      </group>
+      <Words size={0.04} at={[MIDDLE[0], 0.8]} color={GREY}>{`${nameOfShape(shape)}（どの形にもはれます）`}</Words>
+      <Words size={0.036} at={[MIDDLE[0], 0.72]} color={GREY}>押したまま動かすと、線になります</Words>
+
+      {INKS.map((c, i) => {
+        const at = [0.27 + (i % 4) * 0.135, 2.02 - Math.floor(i / 4) * 0.135] as const
+        return (
+          <group key={c} position={[at[0], at[1], 0.02]}>
+            {ink === i && <mesh position={[0, 0, -0.012]}><planeGeometry args={[0.135, 0.135]} /><meshBasicMaterial color={COLORS.red} toneMapped={false} /></mesh>}
+            <Interactable id={`kitelab-paint-ink${i}`} onInteract={act} interactionText="この色で描く"><mesh><boxGeometry args={[0.112, 0.112, 0.02]} /><meshBasicMaterial color={c} toneMapped={false} /></mesh></Interactable>
+          </group>
+        )
+      })}
+      <mesh position={[0.945, 1.89, 0.004]}><boxGeometry args={[0.26, 0.26, 0.012]} /><Surface color="#ebe3cd" kind="paper" glow={0.3} /></mesh>
+      <mesh position={[0.945, 1.89, 0.02]}><planeGeometry args={[0.06 * brush, 0.06 * brush]} /><meshBasicMaterial color={INKS[ink]} toneMapped={false} /></mesh>
+      {tool('brush', `太さ ${brush}`, '筆の太さを変える', COLORS.navy, [0.945, 1.675], [0.27, 0.115])}
+      {tool('mirror', mirror ? '左右対称' : '片側だけ', '左右いっしょに描くか', mirror ? GREEN : GREY, [0.42, 1.44], [0.44, 0.115])}
+      {tool('fill', filling ? 'ぬりつぶし' : '筆', '筆とぬりつぶしを切りかえる', filling ? PURPLE : COLORS.navy, [0.88, 1.44], [0.42, 0.115])}
+      {tool('undo', '戻す', 'ひとつ前にもどす', GREY, [0.29, 1.305], [0.27, 0.115])}
+      {tool('copy', '元の柄', '凧のもとの柄から始める', GREY, [0.58, 1.305], [0.27, 0.115])}
+      {tool('blank', '白紙', 'まっ白にする', GREY, [0.87, 1.305], [0.27, 0.115])}
+      <Words size={0.042} at={[0.17, 1.17]} color={GREY} left>絵は3枚まで残せます</Words>
+      {Array.from({ length: SLOTS }, (_, i) => tool(`slot${i}`, `${i + 1}枚め`, `${i + 1}枚めの絵`, slot === i ? GREEN : GREY, [0.29 + i * 0.29, 1.07], [0.27, 0.115]))}
+      {tool('apply', on ? 'はってあります' : 'この絵を凧にはる', 'いまの凧にはる', on ? GREEN : COLORS.red, [0.58, 0.86], [0.85, 0.18])}
+    </Frame>
+  )
+}
