@@ -1,7 +1,8 @@
 import { type Camera, Raycaster, Vector2 } from 'three'
 
 /**
- * Mouse buttons and fingers that are down. XRift tells a button only that it was pressed; to
+ * Mouse buttons and fingers that are down. XRift tells a button only that it was pressed, and with
+ * a mouse not before it has been let go again; to
  * drag something on a flat screen one also has to know until when, and where a finger is.
  * It listens only: nothing is taken from the platform.
  */
@@ -9,8 +10,11 @@ class Pointers {
   /** The one that went down last, and is still down. */
   id: number | null = null
   readonly at = new Vector2()
+  /** Presses so far, and whether the last was of a mouse that is locked to look around with. */
+  count = 0
+  locked = false
   private users = 0
-  private readonly down = (e: PointerEvent) => { this.id = e.pointerId; this.at.set(e.clientX, e.clientY) }
+  private readonly down = (e: PointerEvent) => { this.id = e.pointerId; this.count += 1; this.locked = e.pointerType === 'mouse' && e.button === 0 && document.pointerLockElement !== null; this.at.set(e.clientX, e.clientY) }
   private readonly move = (e: PointerEvent) => { if (e.pointerId === this.id) this.at.set(e.clientX, e.clientY) }
   private readonly up = (e: PointerEvent) => { if (e.pointerId === this.id) this.id = null }
 

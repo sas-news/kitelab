@@ -14,6 +14,8 @@ export interface Slide {
   get: (rig: Rig) => number
   set: (rig: Rig, value: number) => void
   show: (value: number) => string
+  /** Said in red in place of the label while it stands there. */
+  warn?: (value: number) => string | null
 }
 /** Something that is on or off. */
 export interface Switch { id: string; label: string; show: (rig: Rig) => string; flip: (rig: Rig) => void }
@@ -41,7 +43,7 @@ export const SLIDES: readonly Slide[] = [
   knob('period', '急変の間隔', 5, 20, 90, (v) => `${Math.round(v)}秒`),
   {
     // Beyond the strongest comes one that never snaps.
-    id: 'strength', shared: false, label: '糸の強さ', range: [0.2, NEVER], step: 0.1, show: (v) => (v > STRONGEST + 0.01 ? '切れない' : percent(v)),
+    id: 'strength', shared: false, label: '糸の強さ（変えると実績なし）', warn: (v) => (Math.abs(v - 1) < 0.01 ? null : '糸の強さ（いま実績なし）'), range: [0.2, NEVER], step: 0.1, show: (v) => (v > STRONGEST + 0.01 ? '切れない' : percent(v)),
     get: (rig) => (neverSnaps(rig) ? NEVER : rig.lineScale),
     set: (rig, v) => { rig.unbreakable = v > STRONGEST + 0.01; rig.lineScale = Math.min(STRONGEST, v) },
   },

@@ -1,12 +1,12 @@
 import type { WorldStorageContextValue } from '@xrift/world-components'
 import { trainSpacing } from '@kitelab/kpe'
 import { isArt, type Art } from './art'
-import { isFair, type Rig } from './rig'
+import { isFair, isPlain, type Rig } from './rig'
 import { inside } from './town/plan'
 
 /**
  * 実績: going through them shows what can be done here, all but a few hidden ones. What a player has done here, and what that opens up. None of it takes a changed line or a
- * sky made easier by hand: all can be done with everything as it comes.
+ * sky made easier by hand: all can be done with everything as it comes, and with a line of another strength nothing counts.
  */
 export type Reward = 'word' | 'giant' | 'dragon' | 'gold'
 export interface Deed { id: string; name: string; how: string; /** Not on the board until it has been done. */ hidden?: true }
@@ -97,7 +97,7 @@ export class Keeper {
 
 const STEP = 0.25
 /** How long each flight has been up under some condition, seconds. */
-interface Clock { night: number; hard: number; wild: number; knot: number; thrown: boolean; /** In hand under the one sky it is about. */ run: number; sky: string }
+interface Clock { night: number; hard: number; wild: number; knot: number; thrown: boolean; /** The line has been stronger or weaker than it comes at some time in this flight. */ eased: boolean; /** In hand under the one sky it is about. */ run: number; sky: string }
 /** Looks a few times a second at what the player's flights are doing. */
 export class Witness {
   private readonly clocks = new Map<number, Clock>()
@@ -111,18 +111,23 @@ export class Witness {
     if (this.since < STEP) return []
     const step = this.since, done: string[] = [], town = rig.place.id === 'town'
     this.since = 0
-    done.push(...rig.feats)
+    const line = isPlain(rig)
+    if (line) done.push(...rig.feats)
     rig.feats.clear()
     for (const tag of this.clocks.keys()) if (!rig.flights.some((f) => f.tag === tag)) this.clocks.delete(tag)
     for (const f of rig.flights) {
       let clock = this.clocks.get(f.tag)
-      if (!clock) { clock = { night: 0, hard: 0, wild: 0, knot: 0, thrown: false, run: 0, sky: rig.sky }; this.clocks.set(f.tag, clock) }
+      if (!clock) { clock = { night: 0, hard: 0, wild: 0, knot: 0, thrown: false, eased: false, run: 0, sky: rig.sky }; this.clocks.set(f.tag, clock) }
       const { session, design } = f, { phase, airTime, height } = session, up = phase === 'flying' && !f.cut && height > 3
-      if (phase === 'lost' && design.camera !== 'none' && airTime > 5) done.push('last')
+      if (!line) clock.eased = true
+      else if (phase === 'ready' || phase === 'returning' || phase === 'carried') clock.eased = false
+      if (!clock.eased && phase === 'lost' && design.camera !== 'none' && airTime > 5) done.push('last')
       if (phase === 'carried') clock.thrown = true
       else if (phase !== 'flying') clock.thrown = false
-      if (f.maker !== rig.maker && f.held) done.push('gift')
+      if (line && f.maker !== rig.maker && f.held) done.push('gift')
       if (!up) { Object.assign(clock, { night: 0, hard: 0, wild: 0, knot: 0, run: 0 }); continue }
+      // Not until it has been brought back, and goes up on a line as it comes.
+      if (clock.eased) { Object.assign(clock, { night: 0, hard: 0, wild: 0, knot: 0, run: 0 }); continue }
       const plain = isFair(rig)
       clock.night = rig.night ? clock.night + step : 0
       const run = plain && f.held && (rig.sky === 'hard' || rig.sky === 'wild') ? rig.sky : null
@@ -153,9 +158,9 @@ export class Witness {
       const { x, z } = f.render.position
       if (town && height > 50 && inside(x - rig.place.x, z) < 0) done.push('wall')
     }
-    this.both = rig.flights.filter((f) => f.session.phase === 'flying' && !f.cut && f.session.height > 3).length >= 2 ? this.both + step : 0
+    this.both = rig.flights.filter((f) => f.session.phase === 'flying' && !f.cut && f.session.height > 3 && !this.clocks.get(f.tag)?.eased).length >= 2 ? this.both + step : 0
     if (this.both >= 60) done.push('two')
-    if (rig.shots !== this.shots) { this.shots = rig.shots; if (rig.shotFrom >= 30) done.push('photo') }
+    if (rig.shots !== this.shots) { this.shots = rig.shots; if (line && rig.shotFrom >= 30) done.push('photo') }
     return done
   }
 }

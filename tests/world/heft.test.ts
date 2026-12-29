@@ -1,5 +1,6 @@
 import { buildKite, cameraAt, GAP_RANGE, lineFor, LONGEST_LINE, usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
+import { KiteAudio, windHeard } from '../../src/platform/audio'
 import { ROUND, RINGS, radiusOf } from '../../src/land'
 import { Heft } from '../../src/heft'
 import { DESIGN_SLIDES, warning } from '../../src/kites'
@@ -49,5 +50,21 @@ describe('land that rises', () => {
     const { x, y, z } = sim.position, { nodes } = sim.getRenderState()
     expect(y).toBeGreaterThan(groundOf(land, x, z) - 0.3); expect(y).toBeLessThan(groundOf(land, x, z) + 3)
     for (let i = 0; i < nodes.length; i += 3) expect(nodes[i + 1]!).toBeGreaterThan(groundOf(land, nodes[i]!, nodes[i + 2]!) - 1.2)
+  })
+})
+
+describe('sound', () => {
+  it('of the kite stays in the lee of a wall', () => {
+    expect(windHeard(0.2, 8, 150)).toBeGreaterThan(3); expect(windHeard(6, 8, 150)).toBe(6)
+  })
+  it('comes from every reel that turns', () => {
+    const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {} })
+    let made = 0
+    const node = () => ({ gain: param(), frequency: param(), Q: param(), connect: (to: unknown) => to, disconnect() {}, start() {}, stop() {} })
+    const context = { currentTime: 1, sampleRate: 100, createBuffer: () => ({ getChannelData: () => new Float32Array(300) }), createBufferSource: () => { made += 1; return node() }, createBiquadFilter: node, createGain: node, createOscillator: node }
+    const audio = new KiteAudio(context as never, node() as never), still = { tension: 5, strain: 0.1, jolt: 0, bow: 0 }
+    const turns = (a: number, b: number) => { const before = made; for (let i = 1; i <= 10; i += 1) { context.currentTime += 0.1; audio.update(3, [{ ...still, tag: 1, out: 20 + a * i, left: false }, { ...still, tag: 2, out: 30 + b * i, left: true }]) } return made - before }
+    turns(0, 0)
+    expect(turns(0, 0)).toBe(0); expect(turns(0.5, 0)).toBeGreaterThan(8); turns(0, 0); expect(turns(0, 0.5)).toBeGreaterThan(8); turns(0, 0); expect(turns(0.5, 0.5)).toBeGreaterThan(17)
   })
 })

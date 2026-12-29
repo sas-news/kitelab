@@ -337,7 +337,7 @@ export function warning(design: KiteDesign): string | null {
   if (train > 0 && cameraAt(design) + 4 > LONGEST_LINE) return '糸が足りません。連か間隔をへらす'
   if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
-  if (shape === 'giant') return tail < 5 ? 'しっぽを5m以上に' : line < 1 ? '引きが強い。もっと太い糸に' : null
+  if (shape === 'giant') return tail < 5 ? 'しっぽを5m以上に' : LINE_WEIGHTS[line]! < 2 ? 'ふつうの糸では切れます。太い糸に' : null
   if (shape === 'dragon') return tail < 4 ? '胴を4m以上に' : null
   if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
   if (shape !== 'delta' && size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'

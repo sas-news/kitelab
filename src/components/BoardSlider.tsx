@@ -28,7 +28,7 @@ const SETTLE = 0.6
 interface Props {
   rig: Rig
   id: string
-  slide: Pick<Slide, 'label' | 'range' | 'step' | 'curve' | 'show'>
+  slide: Pick<Slide, 'label' | 'range' | 'step' | 'curve' | 'show' | 'warn'>
   value: number
   at: [number, number]
   width: number
@@ -51,7 +51,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
   const [own, setOwn] = useState<number | null>(null)
   const length = width - PAD * 2
   const t = useMemo(() => ({
-    caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, asked: false, pressed: null as { hold: Hold; where: number } | null, where: 0, sent: NaN, rest: 0, down: { left: true, right: true }, finger: 0, hover: false,
+    caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, asked: false, pressed: null as { hold: Hold; where: number } | null, where: 0, sent: NaN, rest: 0, down: { left: true, right: true }, finger: 0, hover: false, presses: pointers.count,
   }), [])
   useEffect(() => pointers.watch(), [])
 
@@ -105,7 +105,10 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
         once = !t.down[side]
       }
     } else if (t.hold === null) {
-      hover = meet(crosshair(), false) !== null
+      const where = meet(crosshair(), false), fresh = pointers.count !== t.presses
+      hover = where !== null
+      // The platform tells of a click only once it is over, and then there is nothing left to drag.
+      if (!t.pressed && fresh && pointers.locked && pointers.id !== null && where !== null && !rig.held && !rig.tool && !rig.carrying) t.pressed = { hold: 'crosshair', where }
       if (t.pressed) {
         take(t.pressed.hold, t.pressed.where)
         t.finger = pointers.id ?? -1
@@ -114,6 +117,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
     }
     t.asked = false
     t.pressed = null
+    t.presses = pointers.count
 
     if (t.hold !== null) {
       const { hold } = t, side = hold === 'left' || hold === 'right' ? hold : null
@@ -144,7 +148,7 @@ export function BoardSlider({ rig, id, slide, value, at, width, onChange }: Prop
       <Interactable id={id} onInteract={press} interactionText={slide.label}>
         <mesh position={[0, 0, 0.004]}><boxGeometry args={[width, SLIDER_TALL, 0.016]} /><Surface color="#ebe3cd" kind="paper" glow={0.25} /></mesh>
       </Interactable>
-      <Text {...style} fontSize={0.036} color="#59656d" position={[-width / 2 + 0.03, 0.034, 0.016]} anchorX="left">{slide.label}</Text>
+      <Text {...style} fontSize={0.036} color={slide.warn?.(shown) ? COLORS.red : '#59656d'} position={[-width / 2 + 0.03, 0.034, 0.016]} anchorX="left">{slide.warn?.(shown) ?? slide.label}</Text>
       <Text {...style} fontSize={0.042} color={COLORS.navy} position={[width / 2 - 0.03, 0.034, 0.016]} anchorX="right">{slide.show(shown)}</Text>
       <group ref={face} position={[0, 0, 0.014]}>
         <mesh position={[0, LOW, 0.002]}><planeGeometry args={[length, 0.014]} /><meshBasicMaterial color="#b9b29c" /></mesh>

@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useUsers, useViewpoint, useWorldAudio } from '@xrift/world-components'
 import { useEffect, useMemo, useRef } from 'react'
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three'
-import { KiteAudio } from '../platform/audio'
+import { KiteAudio, type ReelVoice, windHeard } from '../platform/audio'
 import { LineHaptics, pulse } from '../platform/haptics'
 import { other, type Side } from '../platform/hands'
 import { tieKnots, updateTangles } from '../tangles'
@@ -51,7 +51,7 @@ export function Simulate({ rig }: { rig: Rig }) {
   const { getMovement } = useUsers()
   const audio = useRef<KiteAudio | null>(null)
   const temp = useMemo(() => ({
-    reelHand: { left: new LineHaptics(), right: new LineHaptics() }, lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, cheers: 0, usual: 0, tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
+    reelHand: { left: new LineHaptics(), right: new LineHaptics() }, lineHand: new LineHaptics(), heldFor: 0, free: { left: false, right: false }, shots: 0, cheers: 0, usual: new Map<number, number>(), tip: new Vector3(), q: new Quaternion(), whom: new Vector3(), air: { x: 0, y: 0, z: 0 },
   }), [])
 
   useEffect(() => () => { audio.current?.dispose(); audio.current = null }, [])
@@ -138,7 +138,6 @@ export function Simulate({ rig }: { rig: Rig }) {
     if (rig.cheers !== temp.cheers) { temp.cheers = rig.cheers; audio.current?.cheer() }
     if (rig.shots !== temp.shots) { temp.shots = rig.shots; audio.current?.shutter() }
 
-    const { sim } = session
     if ((rig.held || rig.tool || session.pinching) && !audio.current) {
       // First grab is a user gesture, so the shared AudioContext may start here.
       try {
@@ -147,12 +146,26 @@ export function Simulate({ rig }: { rig: Rig }) {
         console.warn('[KiteLab] sound is unavailable', error)
       }
     }
-    wind.sample(rig.tip.x, rig.tip.y, rig.tip.z, sim.time, temp.air)
-    const pull = session.phase === 'flying' ? sim.tension : 0
-    temp.usual += (pull - temp.usual) * (1 - Math.exp(-1.1 * delta))
-    audio.current?.update(Math.hypot(temp.air.x, temp.air.z), pull, session.lineOut,
-      // The bow at the nose, louder the closer the kite.
-      rig.design.hummer && session.phase === 'flying' ? sim.airSpeed / (1 + rig.tip.distanceTo(rig.render.position as Vector3) * 0.05) : 0, pull > 0 && rig.held ? session.strain : 0, pull > 0 && rig.held ? (pull - temp.usual) / (14 + temp.usual * 0.7) : 0)
+    wind.sample(rig.eye.x, rig.eye.y, rig.eye.z, session.sim.time, temp.air)
+    // Every reel in hand is heard, one in either too, and the one last flown when the line of it is worked where it stands.
+    let rush = 0
+    const voices: ReelVoice[] = []
+    for (const f of flights) {
+      if (!f.held && f !== rig.active) continue
+      const { session: s, design, tag } = f, flying = s.phase === 'flying', pull = flying ? s.sim.tension : 0, away = f.tip.distanceTo(f.render.position as Vector3)
+      const usual = (temp.usual.get(tag) ?? 0) + (pull - (temp.usual.get(tag) ?? 0)) * (1 - Math.exp(-1.1 * delta))
+      temp.usual.set(tag, usual)
+      if (flying) rush = Math.max(rush, windHeard(0, s.sim.airSpeed, away))
+      voices.push({
+        tag, tension: pull, out: s.lineOut, left: rig.inVR && f.hand === 'left',
+        // The bow at the nose, louder the closer the kite.
+        bow: design.hummer && flying ? s.sim.airSpeed / (1 + away * 0.05) : 0,
+        strain: pull > 0 && f.held ? s.strain : 0, jolt: pull > 0 && f.held ? (pull - usual) / (14 + usual * 0.7) : 0,
+      })
+    }
+    for (const tag of temp.usual.keys()) if (!flights.some((f) => f.tag === tag)) temp.usual.delete(tag)
+    audio.current?.update(Math.max(rush, windHeard(Math.hypot(temp.air.x, temp.air.z), 0, 0)), voices)
+    const pull = session.phase === 'flying' ? session.sim.tension : 0
     if (!rig.inVR) return
     const ms = performance.now()
     // Every reel in the hand is felt there, also one in either. Whoever has the line feels the kite; the reel hand then only feels a little.

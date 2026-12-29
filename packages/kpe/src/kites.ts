@@ -58,7 +58,7 @@ export const KITES: Readonly<Record<KiteId, Readonly<KiteConfig>>> = Object.free
   }),
   // 大凧: more than six metres of paper, bowed back a little, on many legs of bridle.
   giant: kite({
-    lineStrength: 1300,
+    lineStrength: 650,
     mass: 4.6, addedMass: 6, inertia: { x: 20, y: 14, z: 30 },
     noseY: 3.2, tailY: -3.2, wings: [swept(2.6, 0.2, [3.2, 3.2], [-3.2, -3.2])],
     bridle: bridle(2.1, 0.8), tailDragArea: 2.8, tailMass: 0.8,

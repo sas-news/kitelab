@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildKite, FlightSession, GustyWind, KITES, SIZE_RANGE, usualDesign, type KiteId } from '../src/index.js';
+import { buildKite, FlightSession, GustyWind, KITES, SIZE_RANGE, usualDesign, Weather, type KiteId } from '../src/index.js';
 
 const SHAPES = Object.keys(KITES) as KiteId[];
 const fly = (design: ReturnType<typeof usualDesign>, speed: number, seconds = 25) => {
@@ -35,5 +35,12 @@ describe('kite designs', () => {
       return sum;
     };
     expect(pull(1.4)).toBeGreaterThan(pull(0.8) * 1.8);
+  });
+  it('a line of 300 m is not much longer under a great kite', () => {
+    const s = new FlightSession(new Weather({ speed: 9 }), { x: 0, y: 1.3, z: 0 });
+    s.changeKite(buildKite({ ...usualDesign('giant'), line: 3 })); s.strength = 1; s.sim.line.maxLength = 300; s.take(); s.launch();
+    for (let i = 0; i < 60 * 100; i += 1) { s.update(1 / 60); if (i === 600) s.letOut(true); }
+    const { x, y, z } = s.sim.position;
+    expect(s.lineOut).toBeGreaterThan(250); expect(Math.hypot(x, y - 1.3, z)).toBeLessThan(s.lineOut * 1.08 + 4);
   });
 });

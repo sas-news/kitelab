@@ -38,17 +38,38 @@ if (part === 'paint') {
   await page.waitForTimeout(500)
   check('one can walk up to the easel', there)
   await push(page, 'kitelab-paint-blank')
-  await push(page, 'kitelab-paint-ink1')
-  await face(-0.3)
-  await page.waitForTimeout(400)
+  const mode = () => has(one, '板の外へ出すと', 5), look = () => get<number[]>(one, `r.root.__r3f.root.getState().camera.getWorldQuaternion(r.active.turn.clone()).toArray()`)
+  const move = async (dx: number, dy: number, steps = 10) => { for (let i = 0; i < steps; i += 1) { await turn(dx / steps, dy / steps); await page.waitForTimeout(60) } }
+  // The platform tells of a press only when the button is up again: a stroke has to begin before that.
+  await get(one, `(${canvas}.userData.onInteract = () => {}, 0)`)
   await page.mouse.down()
-  await page.waitForTimeout(500)
-  await face(0.3)
-  await page.waitForTimeout(400)
+  check('at a press on the picture the mouse has the brush', await mode())
+  const before = await look()
+  await move(-40, 20)
   await page.mouse.up()
+  await page.waitForTimeout(300)
+  check('and the view stands still', (await look()).every((v, i) => Math.abs(v - before[i]!) < 1e-4))
+  // To a colour on the same board, and back to draw with it.
+  // The colours may lie beyond the edge of the picture: the view goes along there.
+  const go = async (id: string, dx = 0) => { for (let i = 0; i < 60; i += 1) {
+    const [x, y] = await one.page.evaluate(`import(performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/platform/mouse.ts'))).then(({ freeMouse: m }) => {
+      let t = kitelab.root, hit; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === '${id}') hit = o })
+      const w = hit.localToWorld(kitelab.tip.clone().set(${dx}, 0, 0)).project(kitelab.root.__r3f.root.getState().camera); return [w.x - m.at.x, w.y - m.at.y] })`) as [number, number]
+    if (Math.hypot(x, y) < 0.03) return
+    await turn(Math.round(Math.max(-0.12, Math.min(0.12, x)) * 320), Math.round(-Math.max(-0.12, Math.min(0.12, y)) * 180)); await page.waitForTimeout(70)
+  } }
+  await go('kitelab-paint-ink1')
+  await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(400)
+  await go('kitelab-paint-canvas', -0.3)
+  await page.mouse.down(); await page.waitForTimeout(200)
+  await go('kitelab-paint-canvas', 0.3)
+  await page.mouse.up()
+  await page.screenshot({ path: `${out}/again-mouse.png` })
   for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('1'); i += 1) await page.waitForTimeout(500)
   const dark = [...((await kept(one))?.arts[0] ?? '')].filter((c) => c === '1').length
-  check('a stroke goes along with the view, and is kept', dark >= 12, dark)
+  check('a stroke goes along with the mouse, in the colour taken with it, and is kept', dark >= 12, dark)
+  await move(-900, 0, 30)
+  check('off the board the view turns again', await has(one, '絵を押すと、マウスで', 10))
   await page.screenshot({ path: `${out}/again-paint.png` })
   await push(page, 'kitelab-paint-apply')
   check('it is on the kite', await until(one, 'r.design.paint !== 0'))
@@ -72,6 +93,8 @@ if (part === 'paint') {
   check('the great kites are not offered yet', !/大凧は1つだけ|龍は1つだけ/.test(await words(one)))
   for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(150) }
   await easy(one.page)
+  // Nothing counts on a line that never snaps.
+  await get(one, '(r.unbreakable = false, 0)')
   // Nobody has to look on while it climbs: it is lifted there.
   await get(one, '(s.launch(), 0)')
   await until(one, "s.phase === 'flying'", 30)
@@ -88,6 +111,8 @@ if (part === 'paint') {
   check('and there the next time', await has(later, '1 / 18'))
   const single = async () => { for (let i = 0; i < 8; i += 1) { await push(later.page, 'kitelab-kite-shape'); await later.page.waitForTimeout(250); if (/大凧は1つだけ/.test(await words(later))) return true } return false }
   check('with what it has opened', await single())
+  // The usual line would not stand it.
+  await push(later.page, 'kitelab-kite-line'); await later.page.waitForTimeout(250)
   await push(later.page, 'kitelab-kite-apply')
   await until(later, "r.design.shape === 'giant'")
   await get(later, '(s.launch(), 0)')
@@ -100,6 +125,8 @@ if (part === 'paint') {
   await push(one.page, 'kitelab-sky')
   for (let i = 0; i < 5 && await get(one, 'r.sky') !== 'calm'; i += 1) { await push(one.page, 'kitelab-sky'); await one.page.waitForTimeout(200) }
   await easy(one.page)
+  // Nothing counts on a line that never snaps.
+  await get(one, '(r.unbreakable = false, 0)')
   for (const p of [one, two]) { await get(p, '(r.active.used = true, s.launch(), 0)'); await until(p, "s.phase === 'flying'", 30) }
   await push(one.page, 'kitelab-duel')
   check('who takes part is seen by the other', await has(two, 'ほかに1人が参加中'))

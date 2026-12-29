@@ -217,6 +217,17 @@ if (device === 'desktop') {
   await turnTo(-0.1, 0)
   await page.waitForTimeout(1500)
   check('and let go it stays', await windChoice() === less, [less, await windChoice()])
+  // Empty-handed the platform tells of a press only when the button is up again: the slider may not wait for that.
+  await page.keyboard.press('g')
+  await page.waitForFunction('!window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)
+  const deaf = (on: boolean) => page.evaluate(`(() => { let t = window.kitelab.root; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === 'kitelab-wind') { window.pressed ??= o.userData.onInteract; o.userData.onInteract = ${on} ? () => {} : window.pressed } }) })()`)
+  await aim(); await deaf(true)
+  const free = await windChoice()
+  await page.mouse.down(); await page.waitForTimeout(400); await turnTo(0.09, 0.03); await page.waitForTimeout(300)
+  check('with empty hands it is dragged too', await windChoice() > free + 1, [free, await windChoice()])
+  await turnTo(-0.05, 0); await page.mouse.up(); await deaf(false); await page.waitForTimeout(300)
+  await page.keyboard.press('g')
+  await page.waitForFunction('window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)
   // Look back up at the kite's side of the field.
   const kite = await find('kitelab-kite-apply')
   await turnTo(kite.yaw - 0.45, 0.35)

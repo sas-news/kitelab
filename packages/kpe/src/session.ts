@@ -16,6 +16,8 @@ export const LAUNCH_LENGTH = 12;
 export const FIRST_LENGTH = 32;
 /** A press shorter than this is a tap. */
 export const TAP_SECONDS = 0.3;
+/** Axial stiffness of a line for each newton it bears. */
+const STIFF = 12;
 const LAUNCH_HEIGHT = 2.2;
 const LAUNCH_LEAN = 1;
 const RETURN_SECONDS = 1.6;
@@ -435,8 +437,8 @@ export class FlightSession {
 
     const sim = this.sim;
     sim.line.strength = this.strength * sim.kite.lineStrength;
-    // A line that never snaps may be pulled far harder; give it the stiffness to match.
-    sim.line.stiffness = this.strength === Infinity ? 8000 : 1800;
+    // One that bears more gives less: at the very most a line stretches by some 8 %, and one that never snaps is pulled far harder.
+    sim.line.stiffness = Math.max(this.strength === Infinity ? 8000 : 1800, STIFF * Math.min(4, this.strength) * sim.kite.lineStrength);
     sim.reelSpeed = 0;
     if (this.phase === 'ready') {
       this.moveToward(sim.position, this.launchSpot(), 1 - Math.exp(-6 * dt));

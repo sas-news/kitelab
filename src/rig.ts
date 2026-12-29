@@ -404,8 +404,10 @@ export function setSky(rig: Rig, sky: SkyId): void {
 
 export const neverSnaps = (rig: Rig): boolean => rig.unbreakable
 
-/** The line is no stronger than it comes, and neither is the sky changed. */
-export const isFair = (rig: Rig): boolean => !rig.custom && !neverSnaps(rig) && rig.lineScale <= 1
+/** The line is as strong as it comes: only then does anything count as a deed. */
+export const isPlain = (rig: Rig): boolean => !neverSnaps(rig) && Math.abs(rig.lineScale - 1) < 0.01
+/** And neither is the sky changed. */
+export const isFair = (rig: Rig): boolean => !rig.custom && isPlain(rig)
 
 /** Whether the settings offer to try out everything. To be taken out when the world goes public. */
 export const TRIAL = true

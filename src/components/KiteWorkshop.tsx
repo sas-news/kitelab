@@ -137,36 +137,38 @@ function WordRow({ word, at, locked, train, onWrite }: { word: string; at: [numb
 function Preview({ design }: { design: KiteDesign }) {
   const sway = useRef<Group>(null)
   const tails = useMemo(() => tailsOf(design), [design])
+  // A large one is shown larger, but not by so much: there has to be room for its tail.
+  const scale = PREVIEW * (design.shape === 'giant' ? 0.21 : design.shape === 'dragon' ? 0.75 : 1) / Math.sqrt(Math.max(1, design.size))
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
     sway.current?.rotation.set(-0.12 + 0.05 * Math.sin(t * 1.3), 0.45 * Math.sin(t * 0.6), 0.07 * Math.sin(t * 1.1))
   })
   return (
-    <group position={[-0.43, 1.62, 0.16]} scale={design.shape === 'giant' ? PREVIEW * 0.21 : design.shape === 'dragon' ? PREVIEW * 0.75 : PREVIEW}>
+    <group position={[-0.43, 1.62, 0.16]} scale={scale}>
       <group ref={sway}>
         <KiteModel design={design} strings={false} />
         {design.shape === 'dragon' && design.tail > 0 && <DragonSample design={design} />}
-        {tails.map((tail, i) => <PreviewTail key={i} tail={tail} />)}
+        {tails.map((tail, i) => <PreviewTail key={i} tail={tail} unit={PREVIEW / scale} />)}
       </group>
       {/* The rest of a train, off to the side. */}
         {Array.from({ length: design.train }, (_, i) => (
-          <group key={i} position={[-1.08, 0.85 - i * 0.56, -0.35]} scale={0.24 / design.size}><KiteModel design={design} strings={false} nth={i + 1} />{tails.map((tail, k) => <PreviewTail key={k} tail={tail} />)}</group>
+          <group key={i} position={[-1.08, 0.85 - i * 0.56, -0.35]} scale={0.24 / design.size}><KiteModel design={design} strings={false} nth={i + 1} />{tails.map((tail, k) => <PreviewTail key={k} tail={tail} unit={PREVIEW / scale} />)}</group>
         ))}
     </group>
   )
 }
 
 /** The tail swung to and fro in the little room there is, its loops tighter the longer it is. */
-function PreviewTail({ tail }: { tail: TailPiece }) {
+function PreviewTail({ tail, unit }: { tail: TailPiece; /** Metres of the kite to one of a kite of the usual size. */ unit: number }) {
   const bows = useRef<Group>(null)
   const { geometry, attribute } = useMemo(() => tailGeometry(tail.colors), [tail])
   useEffect(() => () => geometry.dispose(), [geometry])
   useFrame(({ clock }) => {
     const [x, y, z] = tail.at
     // Down to the lower edge of the picture at most.
-    const room = 1.95 + y, drop = Math.min(tail.length * 0.9, Math.max(0.3, room)), loops = Math.sqrt(Math.max(0, tail.length ** 2 - drop ** 2))
+    const room = 2.2 * unit + y, drop = Math.min(tail.length * 0.9, Math.max(0.3 * unit, room)), loops = Math.sqrt(Math.max(0, tail.length ** 2 - drop ** 2))
     for (let i = 0; i < TAIL_NODES; i += 1) {
-      const s = i / (TAIL_NODES - 1), wave = s * 11 - clock.elapsedTime * 2.4, wide = Math.min(0.55, 0.09 + loops * 0.09) * Math.min(1, s * 3)
+      const s = i / (TAIL_NODES - 1), wave = s * 11 - clock.elapsedTime * 2.4, wide = Math.min(0.55 * unit, 0.09 * unit + loops * 0.09) * Math.min(1, s * 3)
       const cx = x + Math.sin(wave) * wide, cy = y - drop * s, cz = z + Math.cos(wave) * wide * 0.4
       const half = tail.width / 2 * tailWidth(tail.style, s)
       attribute.setXYZ(i * 2, cx - half, cy, cz)

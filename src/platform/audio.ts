@@ -1,3 +1,14 @@
+/** What is to be heard of one reel. `out`: line off it, metres; `strain`: 1 is where the line parts; `jolt`: of a tug, 0 to 1; `bow`: the hummer at the kite; `left`: in that hand, and a little lower, to tell two apart. */
+export interface ReelVoice { tag: number; tension: number; out: number; strain: number; jolt: number; bow: number; left: boolean }
+/** Metres of line to a click of the ratchet. */
+const CLICK = 0.2
+
+/**
+ * The wind to be heard with a kite so far off in air that rushes at it: in the lee of a wall it is
+ * still round the ears, but the kite above is not silent.
+ */
+export const windHeard = (round: number, rush: number, away: number): number => Math.max(round, rush * Math.sqrt(0.5 / (1 + away / 100)))
+
 /** Wind, line hum and spool clicks, all made from one noise buffer (no assets). */
 export class KiteAudio {
   private readonly wind: GainNode
@@ -6,10 +17,7 @@ export class KiteAudio {
   private readonly noise: AudioBuffer
   private readonly bow: { tone: OscillatorNode; gain: GainNode }
   private readonly sources: AudioBufferSourceNode[] = []
-  private clicks = 0
-  private lastClick = 0
-  private creaks = 0
-  private thumps = 0
+  private readonly reels = new Map<number, { clicks: number; clicked: number; creaks: number; thumps: number }>()
 
   constructor(private readonly context: AudioContext, private readonly output: AudioNode) {
     this.noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate)
@@ -35,22 +43,28 @@ export class KiteAudio {
     this.bow = { tone, gain }
   }
 
-  update(windSpeed: number, tension: number, lineLength: number, bow = 0, strain = 0, jolt = 0): void {
+  /** `air`: how hard the air blows round the ears and rushes at the kite, m/s. Every reel at work has a voice of its own. */
+  update(air: number, reels: readonly ReelVoice[]): void {
     const now = this.context.currentTime
-    // The line creaks before it parts, and a tug thumps in the reel.
-    if (strain > 0.5 && now > this.creaks) { this.creaks = now + 0.09 + Math.random() * 0.5 * (1.15 - Math.min(1, strain)); this.click(now, 0.12 + 0.4 * Math.min(1, strain), 240 + Math.random() * 260, 0.09) }
-    if (jolt > 0.35 && now > this.thumps) { this.thumps = now + 0.35; this.click(now, 0.7 * Math.min(1, jolt), 110, 0.16) }
-    this.wind.gain.setTargetAtTime(Math.min(0.22, 0.0035 * windSpeed * windSpeed), now, 0.25)
+    let tension = 0, bow = 0
+    for (const reel of reels) {
+      const { strain, jolt } = reel, t = this.reels.get(reel.tag) ?? { clicks: Math.floor(reel.out / CLICK), clicked: 0, creaks: 0, thumps: 0 }
+      this.reels.set(reel.tag, t)
+      tension = Math.hypot(tension, reel.tension)
+      bow = Math.max(bow, reel.bow)
+      // The line creaks before it parts, and a tug thumps in the reel.
+      if (strain > 0.5 && now > t.creaks) { t.creaks = now + 0.09 + Math.random() * 0.5 * (1.15 - Math.min(1, strain)); this.click(now, 0.12 + 0.4 * Math.min(1, strain), 240 + Math.random() * 260, 0.09) }
+      if (jolt > 0.35 && now > t.thumps) { t.thumps = now + 0.35; this.click(now, 0.7 * Math.min(1, jolt), 110, 0.16) }
+      const clicks = Math.floor(reel.out / CLICK)
+      if (clicks !== t.clicks && now - t.clicked > 0.045) { t.clicked = now; this.click(now, 0.25, reel.left ? 2250 : 2600) }
+      t.clicks = clicks
+    }
+    for (const tag of this.reels.keys()) if (!reels.some((r) => r.tag === tag)) this.reels.delete(tag)
+    this.wind.gain.setTargetAtTime(Math.min(0.22, 0.0035 * air * air), now, 0.5)
     this.hum.gain.setTargetAtTime(Math.min(0.5, tension * 0.012), now, 0.08)
     this.humTone.frequency.setTargetAtTime(260 + 90 * Math.sqrt(Math.max(0, tension)), now, 0.08)
     this.bow.gain.gain.setTargetAtTime(Math.min(0.09, bow * 0.012), now, 0.12)
     this.bow.tone.frequency.setTargetAtTime(70 + 9 * bow + 4 * Math.sin(now * 5), now, 0.1)
-    const clicks = Math.floor(lineLength / 0.2)
-    if (clicks !== this.clicks && now - this.lastClick > 0.045) {
-      this.lastClick = now
-      this.click(now)
-    }
-    this.clicks = clicks
   }
 
   /** The line parting. */

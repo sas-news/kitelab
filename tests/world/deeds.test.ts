@@ -6,7 +6,7 @@ import { fight, readScores, wearing } from '../../src/duel'
 import { changeDesign, KITE_ORDER } from '../../src/kites'
 import { encode, isPacket, Peer } from '../../src/net'
 import { enter, readRecords } from '../../src/records'
-import { addFlight, createRig, isFair, setGoal, setSky } from '../../src/rig'
+import { addFlight, createRig, isFair, isPlain, setGoal, setSky } from '../../src/rig'
 
 type Up = { phase: string; airTime: number }
 const flying = () => { const rig = createRig('normal', 6), s = rig.session as unknown as Up; s.phase = 'flying'; return { rig, s } }
@@ -28,6 +28,14 @@ describe('deeds', () => {
     setSky(rig, 'wild'); rig.active.held = true
     for (let i = 0; i < 125; i += 1) w.watch(rig, 0.5, () => false).forEach((d) => seen.add(d))
     expect(seen.has('wild')).toBe(true); expect(rig.runs.wild).toBeGreaterThan(60)
+  })
+  it('nothing counts on a line of another strength, nor for the rest of that flight', () => {
+    for (const change of [(r: ReturnType<typeof createRig>) => { r.lineScale = 1.5 }, (r: ReturnType<typeof createRig>) => { r.lineScale = 0.5 }, (r: ReturnType<typeof createRig>) => { r.unbreakable = true }]) {
+      const { rig, s } = flying(), w = new Witness(); lift(rig, 90); s.airTime = 700
+      change(rig); rig.feats.add('duel'); expect(isPlain(rig)).toBe(false); expect(w.watch(rig, 0.5, () => false)).toEqual([])
+      rig.lineScale = 1; rig.unbreakable = false; expect(w.watch(rig, 0.5, () => false)).toEqual([])
+      s.phase = 'returning'; w.watch(rig, 0.5, () => false); s.phase = 'flying'; expect(w.watch(rig, 0.5, () => false)).toEqual(expect.arrayContaining(['up', 'high', 'long']))
+    }
   })
   it('every reward can be had, and nothing is closed that has no key', () => {
     const all = new Set(DEEDS.map((d) => d.id))

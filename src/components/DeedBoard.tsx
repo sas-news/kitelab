@@ -5,13 +5,19 @@ import { markOfArt } from '../art'
 import { COLORS } from '../constants'
 import { DEEDS, HIDDEN, type Keeper, OPEN, REWARDS, Witness } from '../deeds'
 import { DEED_BOARD } from '../lobby'
-import { announce, isFair, type Rig } from '../rig'
+import { announce, isFair, isPlain, type Rig } from '../rig'
 import { clock, Frame, Words } from './Frame'
 import { Surface } from './Surface'
 
 const GREY = '#59656d', GREEN = '#4d7f52', PALE = '#ebe3cd'
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-const HALF = Math.ceil(OPEN.length / 2)
+const ROWS = Math.ceil(OPEN.length / 2), COLUMNS = [-1.38, -0.44, 0.5] as const
+
+const NOTES = {
+  plain: '糸の強さを変えている間は、実績になりません',
+  line: 'いまは実績になりません。糸の強さを100%にもどして、揚げなおしてください',
+  sky: 'いまは「きびしい」「理不尽」の2つだけ、実績になりません（空を変えているため）',
+}
 
 /** できたこと: what the player has done in this world, and what that has opened up. */
 export function DeedBoard({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
@@ -46,9 +52,10 @@ export function DeedBoard({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
     }).catch(() => {})
   }, [id, guest, keeper, rig])
 
-  const [fair, setFair] = useState(true)
+  const [state, setState] = useState<'plain' | 'sky' | 'line'>('plain')
   useFrame((_, delta) => {
-    if (isFair(rig) !== fair) setFair(!fair)
+    const now = !isPlain(rig) ? 'line' : isFair(rig) ? 'plain' : 'sky'
+    if (now !== state) setState(now)
     const found = witness.watch(rig, delta, (mark) => rig.painted.has(mark)), { save } = keeper, fresh = [...new Set(found)].filter((d) => !save.done.includes(d))
     let height = save.height, time = save.time
     for (const f of rig.flights) if (f.session.phase === 'flying' && !f.cut) { height = Math.max(height, Math.floor(f.session.height)); time = Math.max(time, Math.floor(f.session.airTime)) }
@@ -57,7 +64,9 @@ export function DeedBoard({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
     keeper.update(delta, guest || !id).catch(() => {})
   })
 
-  const { save } = keeper, done = new Set(save.done), found = HIDDEN.filter((d) => done.has(d.id))
+  const { save } = keeper, done = new Set(save.done)
+  // Hidden ones join the others as they are found.
+  const found = save.done.flatMap((id) => HIDDEN.find((d) => d.id === id) ?? [])
   return (
     <Frame stand={DEED_BOARD} width={2.9} from={0.3} to={2.3}>
       <Words size={0.11} at={[-1.37, 2.19]} color={COLORS.red} left>できたこと</Words>
@@ -73,19 +82,20 @@ export function DeedBoard({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
           </group>
         )
       })}
-      {OPEN.map((d, i) => {
-        const has = done.has(d.id), x = i < HALF ? -1.37 : 0.04, y = 1.795 - (i % HALF) * 0.132
+      {[...OPEN, ...found].map((d, i) => {
+        const has = done.has(d.id), hidden = i >= OPEN.length, k = hidden ? i - OPEN.length + 1 : i % ROWS, x = COLUMNS[hidden ? 2 : Math.floor(i / ROWS)]!, y = 1.795 - k * 0.132
         return (
           <group key={d.id}>
             <mesh position={[x + 0.035, y, 0.004]}><circleGeometry args={[0.034, 20]} /><meshBasicMaterial color={has ? COLORS.red : '#d9d0b8'} toneMapped={false} /></mesh>
-            <Words size={0.058} at={[x + 0.1, y + 0.022]} color={has ? COLORS.red : COLORS.ink} left>{d.name}</Words>
-            <Words size={0.041} at={[x + 0.1, y - 0.036]} color={GREY} left>{d.how}</Words>
+            <Words size={0.056} at={[x + 0.09, y + 0.022]} color={has ? COLORS.red : COLORS.ink} left>{d.name}</Words>
+            <Words size={0.039} at={[x + 0.09, y - 0.036]} color={GREY} left>{d.how}</Words>
           </group>
         )
       })}
-      <Words size={0.046} at={[-1.37, 0.605]} color={found.length > 0 ? COLORS.red : GREY} left>{found.length > 0 ? `かくれていた実績　${found.map((d) => d.name).join('・')}` : 'ここに出ていない、かくれた実績もあります'}</Words>
-      <mesh position={[0, 0.49, 0.003]}><planeGeometry args={[2.8, 0.1]} /><meshBasicMaterial color={fair ? '#efe6cf' : '#f3d3c4'} toneMapped={false} /></mesh>
-      <Words size={0.042} at={[0, 0.49]} color={fair ? COLORS.ink : COLORS.red}>{fair ? '「きびしい」「理不尽」の2つは、空をいじるか、糸を100%より強くすると数えません' : 'いまは「きびしい」「理不尽」の2つを数えません（空か糸の強さを変えているため）'}</Words>
+      <Words size={0.056} at={[COLUMNS[2], 1.795]} color="#8a3b7a" left>かくれた実績</Words>
+      {found.length === 0 && <Words size={0.042} at={[COLUMNS[2], 1.68]} color={GREY} left>見つけると、ここに出ます</Words>}
+      <mesh position={[0, 0.53, 0.003]}><planeGeometry args={[2.8, 0.11]} /><meshBasicMaterial color={state === 'plain' ? '#efe6cf' : '#f3d3c4'} toneMapped={false} /></mesh>
+      <Words size={0.046} at={[0, 0.53]} color={state === 'plain' ? COLORS.ink : COLORS.red}>{NOTES[state]}</Words>
       <Words size={0.042} at={[0, 0.385]} color={GREY}>{guest ? 'ログインすると、次に来たときも残っています' : '次に来たときも残っています'}</Words>
     </Frame>
   )
