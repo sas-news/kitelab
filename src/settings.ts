@@ -61,6 +61,13 @@ export const SWITCHES: readonly Switch[] = [
       for (const f of rig.flights) f.session.assist = assist
     },
   },
+  {
+    id: 'recover', label: '落ちた凧の回収', show: (rig) => (rig.session.recover ? '自動' : '押したとき'),
+    flip: (rig) => {
+      const recover = !rig.session.recover
+      for (const f of rig.flights) f.session.recover = recover
+    },
+  },
   { id: 'tangling', label: '糸のからみ', show: (rig) => (rig.tangling ? 'あり' : 'なし'), flip: (rig) => { rig.tangling = !rig.tangling } },
   {
     id: 'night-lights', label: '夜は凧にあかり', show: (rig) => (rig.nightLights ? 'つける' : 'つけない'),
@@ -89,7 +96,7 @@ export function resetShared(rig: Rig): void {
 
 /** The player's own settings back to what they are at first. */
 export function resetOwn(rig: Rig): void {
-  for (const f of rig.flights) f.session.assist = ASSIST
+  for (const f of rig.flights) { f.session.assist = ASSIST; f.session.recover = true }
   rig.lineScale = 1
   rig.unbreakable = false
   rig.tangling = true

@@ -1,7 +1,7 @@
 import { Text, useFBO } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, LAYERS, useTeleport, useXRift } from '@xrift/world-components'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BoxGeometry, BufferGeometry, Color, ExtrudeGeometry, Float32BufferAttribute, type Group, HalfFloatType, type MeshBasicMaterial, PerspectiveCamera, Shape, ShapeGeometry, Vector3,
 } from 'three'
@@ -48,6 +48,23 @@ const RENEW = 5, CARE = 32, NEAR = 12
 const NAMES = { field: 'もとの凧あげ場へ', town: '壁の街へ（上級）' } as const
 const NOTES = { field: '', town: '高さ50mの壁のむこうを見にいこう' } as const
 
+/** Deep enough into the arch to be going through. */
+const DEEP = 0.45
+/**
+ * Whether somebody walks in on purpose: from the front, where the sign is and the picture, and
+ * looking where they go. Flying a kite one often walks backwards with the eyes on the sky.
+ */
+export class Doorway {
+  /** Last seen before it, and not behind. */
+  before = false
+  /** `side`, `out`: where the eyes are, to the side of the middle and out before the gate; `ahead`: how much of the look goes in. */
+  enters(side: number, out: number, ahead: number): boolean {
+    const within = Math.abs(side) < HALF * 0.85 && Math.abs(out) < DEEP
+    if (!within) this.before = out > 0
+    return within && this.before && ahead > 0.3
+  }
+}
+
 /** A gate in each place that leads to the other. Walk in, or press it; only whoever does so goes. */
 export function Portals({ rig }: { rig: Rig }) {
   return PLACE_LIST.map((from) => <InPlace key={from.id} rig={rig} at={() => from}><Portal rig={rig} from={from} to={from.id === 'field' ? PLACES.town : PLACES.field} /></InPlace>)
@@ -56,7 +73,7 @@ export function Portals({ rig }: { rig: Rig }) {
 function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
   const { baseUrl } = useXRift(), { teleport } = useTeleport(), { gl, scene } = useThree(), { graphics, hour, guides } = useLook(), real = graphics === 'real'
   const film = useFBO(384, 512, { samples: 4, depthBuffer: true, type: HalfFloatType })
-  const pane = useRef<Group>(null)
+  const pane = useRef<Group>(null), [front, setFront] = useState(true)
   const state = useMemo(() => {
     const lens = new PerspectiveCamera(62, HALF * 2 / TALL, 0.25, 1500), arch = new Shape()
     lens.layers.disable(LAYERS.FIRST_PERSON_ONLY); lens.layers.enable(LAYERS.THIRD_PERSON_ONLY)
@@ -64,7 +81,7 @@ function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
     arch.moveTo(-HALF, 0); arch.lineTo(HALF, 0); arch.lineTo(HALF, TALL - HALF); arch.absarc(0, TALL - HALF, HALF, 0, Math.PI); arch.lineTo(-HALF, 0)
     const door = new ShapeGeometry(arch, 20), p = door.getAttribute('position'), uv = door.getAttribute('uv')
     for (let i = 0; i < p.count; i += 1) uv.setXY(i, p.getX(i) / HALF / 2 + 0.5, p.getY(i) / TALL)
-    return { lens, door, stones: masonry(), since: RENEW - 1.5, gone: 0, at: new Vector3(), drawn: false }
+    return { lens, door, stones: masonry(), since: RENEW - 1.5, gone: 0, at: new Vector3(), look: new Vector3(), way: new Doorway(), drawn: false }
   }, [])
   useEffect(() => () => { state.door.dispose(); state.stones.dispose() }, [state])
   useEffect(() => forEyesOnly(pane.current), [])
@@ -77,11 +94,13 @@ function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
     rig.root.localToWorld(p)
     teleport({ position: [p.x, p.y, p.z], yaw: 0 })
   }, [rig, state, teleport, to])
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     state.gone = Math.max(0, state.gone - delta)
     if (!rig.root || rig.place.id !== from.id) return
     const { eye } = rig, x = eye.x - from.x - AT.x, z = eye.z - AT.z, far = Math.hypot(x, z)
-    if (Math.abs(x * Math.cos(TURN) - z * Math.sin(TURN)) < HALF * 0.85 && Math.abs(x * Math.sin(TURN) + z * Math.cos(TURN)) < 0.45) { go(); return }
+    const out = x * Math.sin(TURN) + z * Math.cos(TURN), look = camera.getWorldDirection(state.look), level = Math.max(1e-3, Math.hypot(look.x, look.z))
+    if ((out > 0) !== front) setFront(out > 0)
+    if (state.way.enters(x * Math.cos(TURN) - z * Math.sin(TURN), out, -(look.x * Math.sin(TURN) + look.z * Math.cos(TURN)) / level)) { state.way.before = false; go(); return }
     // Before the land has arrived there is nothing to show, and what is black now would stay so for a while.
     if (!rig.land) { state.since = RENEW - 0.5; return }
     state.since += delta
@@ -100,7 +119,7 @@ function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
   return (
     <group position={[from.x + AT.x, 0, AT.z]} rotation={[0, TURN, 0]}>
       <mesh geometry={state.stones}><Surface color="#ffffff" kind="paper" painted /></mesh>
-      <Interactable id={`kitelab-portal-${to.id}`} onInteract={go} interactionText={NAMES[to.id]}>
+      <Interactable id={`kitelab-portal-${to.id}`} enabled={front} onInteract={go} interactionText={NAMES[to.id]}>
         <mesh position={[0, TALL / 2, 0]}><boxGeometry args={[HALF * 2 + 0.9, TALL + 0.8, 0.5]} /><meshBasicMaterial visible={false} /></mesh>
       </Interactable>
       <group ref={pane} position={[0, 0.08, 0.02]}><mesh geometry={state.door}><meshBasicMaterial key={String(real)} color="#5f7f96" toneMapped={real} fog={false} /></mesh></group>

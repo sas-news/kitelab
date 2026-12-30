@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { inView } from '../../src/components/Whereabouts'
 import { describe, expect, it } from 'vitest'
+import { Doorway } from '../../src/components/Portals'
 import { PLACES, placeAt, rampart, buildings } from '../../src/places'
 import { arrive, createRig } from '../../src/rig'
 import { behind, groundAt, growth, longWallAt, safeAt } from '../../src/town/country'
-import { barriers, pennant } from '../../src/town/shapes'
+import { banked, barriers, pennant } from '../../src/town/shapes'
 import { town } from '../../src/town/build'
-import { createPlan, inside, lamplight, RADIUS, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
+import { BRIDGES, createPlan, inside, lamplight, RADIUS, roofHeights, shadeHeights, WALL } from '../../src/town/plan'
 
 describe('the walled town', () => {
   const plan = createPlan(), heights = roofHeights(plan), out = { depth: 0, nx: 0, ny: 0, nz: 0 }
@@ -124,5 +125,23 @@ describe('pointing out the others', () => {
     expect(inView(30, 0, -5, 0.6, 0.4)).toMatchObject({ right: 0.6, side: 1 })
     expect(inView(-1, 0, 30, 0.6, 0.4)).toMatchObject({ right: -0.6, side: -1 })
     expect(inView(0, -30, -5, 0.6, 0.4).up).toBe(-0.4)
+  })
+})
+
+describe('the gate', () => {
+  const walk = (steps: readonly number[], ahead: number, side = 0) => { const way = new Doorway(); return steps.some((out) => way.enters(side, out, ahead)) }
+  it('is gone through from the front, looking ahead', () => { expect(walk([3, 1, 0.4], 1)).toBe(true); expect(walk([3, 1, 0.4], 1, 2)).toBe(false) })
+  it('but not from behind, nor backwards', () => {
+    expect(walk([-3, -1, -0.4, 0, 0.4, 1], 1)).toBe(false); expect(walk([-3, -1, -0.4, 0, 0.4, 1], -1)).toBe(false); expect(walk([3, 1, 0.4, 0, -0.4, -1], -1)).toBe(false)
+  })
+})
+
+describe('the canal', () => {
+  it('has its low walls right up to the bridges, and none across them', () => {
+    expect(banked(20, 30)).toEqual([[20, 30]])
+    for (const b of BRIDGES) {
+      const h = b === 0 ? 6 : 3.5, ends = banked(b - 12, b + 12); expect(ends).toHaveLength(2)
+      expect(ends[0]![1]).toBeCloseTo(b - h, 0); expect(ends[1]![0]).toBeCloseTo(b + h, 0); expect(ends[1]![0] - ends[0]![1]).toBeGreaterThan(h * 2 - 1)
+    }
   })
 })

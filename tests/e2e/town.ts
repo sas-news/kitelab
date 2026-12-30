@@ -30,5 +30,7 @@ await push(page, 'kitelab-portal-field')
 check('the other gate leads back', await until(`r.place.id === 'field' && Math.abs(r.eye.x) < 50 && ${standing}`), await state())
 check('where a kite is waiting again', await until('Math.abs(r.tip.x) < 5 && Math.abs(r.render.position.x) < 60'), await state())
 check('and the one that is up stays up in the town', await get('r.flights.length === 2 && r.flights.some((f) => f !== r.active && f.tip.x > 600 && f.render.position.y > 5)'), await get('r.flights.map((f) => [f.tip.x, f.render.position.y, f.session.phase].join())'))
+// From behind the gate is only an arch: nothing to press, and nobody is taken along.
+check('the gate can be pressed from the front only', await until(`(() => { let g; r.root.traverse((o) => { if (o.userData.id === 'kitelab-portal-town') g = o }); return g && g.userData.enabled !== false })()`))
 check('no errors', errors.length === 0, errors.slice(0, 5))
 await browser.close()

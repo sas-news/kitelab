@@ -57,6 +57,9 @@ function edgeAt(d: number, out: { b: number; slope: number }): void {
 }
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+/** No line that only leans on the wall gets this deep into it, metres. */
+const THROUGH = 1.5;
+
 /**
  * A high wall round a town, as wind and kites meet it. The wind cannot go through: it climbs over,
  * faster than before, and leaves air turning over on itself on both sides, a small roll at the
@@ -114,7 +117,7 @@ export class Rampart {
   }
 
   /** Where a point sticks in the wall: how deep, and the shortest way out. */
-  solid(x: number, y: number, z: number, out: Contact): boolean {
+  solid(x: number, y: number, z: number, out: Contact, line = false): boolean {
     const { shape: s } = this, top = s.height + (s.rail ?? 0);
     if (y >= top) return false;
     const px = x - s.x, pz = z - s.z, r = Math.hypot(px, pz), skirt = s.skirt ?? 0, thick = s.thickness + 2 * skirt, flat = pz - s.back + skirt, round = r - s.radius + skirt;
@@ -122,7 +125,8 @@ export class Rampart {
     if (deep <= 0 || deep >= thick) return false;
     const nx = straight ? 0 : -px / r, nz = straight ? -1 : -pz / r;
     const over = top - y;
-    if (over < deep && over < thick - deep) { out.depth = over; out.nx = 0; out.ny = 1; out.nz = 0; return true; }
+    // A line this far in goes right through: pushed out to either side it would stay there for good.
+    if ((over < deep && over < thick - deep) || (line && Math.min(deep, thick - deep) > THROUGH)) { out.depth = over; out.nx = 0; out.ny = 1; out.nz = 0; return true; }
     const back = thick - deep, sign = back < deep ? -1 : 1;
     out.depth = Math.min(deep, back); out.nx = nx * sign; out.ny = 0; out.nz = nz * sign;
     return true;

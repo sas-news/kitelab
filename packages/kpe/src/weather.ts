@@ -78,8 +78,8 @@ export class Weather implements WindField {
     return out;
   }
 
-  solid(x: number, y: number, z: number, out: Contact): boolean {
-    if (this.rampart?.solid(x, y, z, out)) return true;
+  solid(x: number, y: number, z: number, out: Contact, line = false): boolean {
+    if (this.rampart?.solid(x, y, z, out, line)) return true;
     if (this.buildings?.(x, y, z, out)) return true;
     const high = this.ground?.(x, z) ?? 0;
     if (!this.ground || high <= 0 || y >= high) return false;

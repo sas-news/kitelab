@@ -68,6 +68,20 @@ describe('the wall itself', () => {
     // Nor does the line between its nodes.
     expect(line).toBeLessThan(0.8)
   }, 30_000)
+  it('has a line that got into it come out over the top, and rest on it', () => {
+    for (const [length, speed] of [[130, 6], [200, 6], [280, 6]] as const) {
+      const w = weather('calm', speed), s = new FlightSession(w, { x: 0, y: 1.4, z: -60 }), m = s.sim
+      s.changeKite(buildKite(usualDesign('diamond'))); s.strength = Infinity; m.line.maxLength = 300; m.lineLength = length
+      m.teleportAnchor(0, 1.4, -60); s.phase = 'flying'; m.place({ x: 0, y: 70, z: -60 - Math.sqrt(length ** 2 - 70 ** 2) * 0.97 }, 0, 0); m.letGo()
+      for (let i = 0; i < 60 * 12; i += 1) s.update(1 / 60)
+      const { nodes } = m.getRenderState(); let deep = 0
+      for (let j = 0; j + 3 < nodes.length; j += 3) for (let t = 0; t < 1; t += 0.05) {
+        const at = (k: number) => nodes[j + k]! + (nodes[j + 3 + k]! - nodes[j + k]!) * t
+        if (wall.solid(at(0), at(1), at(2), out)) deep = Math.max(deep, out.depth)
+      }
+      expect(deep).toBeLessThan(1)
+    }
+  })
   it('keeps out of its dressings, and of a house, a kite that is blown against them', () => {
     const w = weather('calm', 9), box = { x: 0, z: -40, half: 6, high: 14 }
     w.rampart = null

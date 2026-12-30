@@ -71,7 +71,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
     if (t.since < 0.25) return
     t.since = 0
     const eye = rig.root.worldToLocal(camera.getWorldPosition(t.hold))
-    const reachable = session.phase !== 'lost' && !rig.busy && (session.phase !== 'flying' || eye.distanceTo(t.p) < CATCH)
+    const reachable = (session.phase !== 'lost' || (!session.recover && session.sim.grounded)) && !rig.busy && (session.phase !== 'flying' || eye.distanceTo(t.p) < CATCH)
     if (reachable !== near) setNear(reachable)
     // The platform measures the distance to our origin: keep it at the kite.
     if (reachable && Math.hypot(home.position.x - p.x, home.position.y - p.y, home.position.z - p.z) > 0.3) {

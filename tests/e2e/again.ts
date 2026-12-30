@@ -38,19 +38,21 @@ if (part === 'paint') {
   await page.waitForTimeout(500)
   check('one can walk up to the easel', there)
   await push(page, 'kitelab-paint-blank')
-  const mode = () => has(one, '板の外へ出すと', 5), look = () => get<number[]>(one, `r.root.__r3f.root.getState().camera.getWorldQuaternion(r.active.turn.clone()).toArray()`)
+  const mode = () => has(one, '板の外を押しても', 5), look = () => get<number[]>(one, `r.root.__r3f.root.getState().camera.getWorldQuaternion(r.active.turn.clone()).toArray()`)
   const move = async (dx: number, dy: number, steps = 10) => { for (let i = 0; i < steps; i += 1) { await turn(dx / steps, dy / steps); await page.waitForTimeout(60) } }
   // The platform tells of a press only when the button is up again: a stroke has to begin before that.
   await get(one, `(${canvas}.userData.onInteract = () => {}, 0)`)
   await page.mouse.down()
   check('at a press on the picture the mouse has the brush', await mode())
+  await page.waitForTimeout(400)
   const before = await look()
+  const seen = await get<number[]>(one, `(() => { const f = ${canvas}, c = r.root.__r3f.root.getState().camera, a = f.localToWorld(r.tip.clone().set(-0.5, -0.5, 0)).project(c), b = f.localToWorld(r.tip.clone().set(0.5, 0.5, 0)).project(c), d = f.localToWorld(r.tip.clone().set(0.5, -0.5, 0)).project(c); return [(b.y - a.y) / 2, Math.abs(d.y - a.y)] })()`)
+  check('the board comes up large and square before the eyes', seen[0]! > 0.6 && seen[1]! < 0.01, seen)
   await move(-40, 20)
   await page.mouse.up()
   await page.waitForTimeout(300)
   check('and the view stands still', (await look()).every((v, i) => Math.abs(v - before[i]!) < 1e-4))
   // To a colour on the same board, and back to draw with it.
-  // The colours may lie beyond the edge of the picture: the view goes along there.
   const go = async (id: string, dx = 0) => { for (let i = 0; i < 60; i += 1) {
     const [x, y] = await one.page.evaluate(`import(performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/platform/mouse.ts'))).then(({ freeMouse: m }) => {
       let t = kitelab.root, hit; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === '${id}') hit = o })
@@ -68,8 +70,13 @@ if (part === 'paint') {
   for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('1'); i += 1) await page.waitForTimeout(500)
   const dark = [...((await kept(one))?.arts[0] ?? '')].filter((c) => c === '1').length
   check('a stroke goes along with the mouse, in the colour taken with it, and is kept', dark >= 12, dark)
-  await move(-900, 0, 30)
-  check('off the board the view turns again', await has(one, '絵を押すと、マウスで', 10))
+  await go('kitelab-paint-close')
+  await page.mouse.down(); await page.mouse.up()
+  const back = await has(one, '絵を押すと、大きく', 10)
+  await page.waitForTimeout(600)
+  check('closed it stands in its place, and the view turns again', back && await has(one, '絵を押すと、大きく', 1) && await get(one, `${canvas}.getWorldPosition(r.tip.clone()).distanceTo(r.eye) > 1.2`))
+  await turn(60, 0); await page.waitForTimeout(300)
+  check('with the mouse', (await look()).some((v, i) => Math.abs(v - before[i]!) > 0.01))
   await page.screenshot({ path: `${out}/again-paint.png` })
   await push(page, 'kitelab-paint-apply')
   check('it is on the kite', await until(one, 'r.design.paint !== 0'))

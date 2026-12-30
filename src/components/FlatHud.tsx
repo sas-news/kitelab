@@ -16,6 +16,7 @@ import { knotHint } from '../tangles'
 import { eyeOf, newsOf, wayBack, type Rig } from '../rig'
 import { useLook } from '../graphics'
 import { buzz } from '../platform/haptics'
+import { freeMouse } from '../platform/mouse'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ReelModel } from './ReelModel'
 import { StatusPanel } from './StatusPanel'
@@ -83,10 +84,12 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const carrying = (rig.carrying || rig.tool === 'glasses' || rig.tool === 'wheel' || rig.pulls.has('flat')) && !rig.inVR
     const sending = rig.tool === 'camera' && !rig.inVR
     const watching = rig.viewModel || sending || rig.lineHold !== null
-    group.visible = watching || carrying
+    const shown = watching || carrying
+    // The easel has the picture to itself.
+    group.visible = shown && !freeMouse.on
     if (reel.current) reel.current.visible = rig.viewModel
     if (status.current) status.current.visible = watching
-    if (!group.visible) { t.open = 0; rig.aimed = null; return }
+    if (!shown) { t.open = 0; rig.aimed = null; return }
     camera.updateWorldMatrix(true, false)
     rig.root.updateWorldMatrix(true, false)
     group.matrix.copy(t.inverse.copy(rig.root.matrixWorld).invert()).multiply(camera.matrixWorld)

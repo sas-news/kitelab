@@ -23,6 +23,8 @@ const LAUNCH_LEAN = 1;
 const RETURN_SECONDS = 1.6;
 const FALLEN_SECONDS = 1.2;
 const LOST_SECONDS = 7;
+/** A kite off its line is fetched in any case beyond this, metres. */
+const ASTRAY = 600;
 const MAX_HAND_SPEED = 14;
 const MAX_THROW = 8;
 const MAX_CRANK_SPEED = 9;
@@ -49,6 +51,8 @@ export class FlightSession {
   phase: FlightPhase = 'ready';
   inHand = false;
   assist = true;
+  /** Whether a kite whose line has snapped, or with `assist` one that has come down, is fetched without being asked for. */
+  recover = true;
   /** Line strength as a multiple of what suits the kite. */
   strength = Infinity;
   /** Seconds this flight has lasted, and the longest one so far. */
@@ -242,7 +246,8 @@ export class FlightSession {
     const launched = this.launchPress;
     this.launchPress = false;
     if (this.pressTime < TAP_SECONDS && launched) return;
-    if (this.pressTime < TAP_SECONDS && this.phase === 'fallen') {
+    if (this.pressTime < TAP_SECONDS && (this.phase === 'fallen' || (this.phase === 'lost' && !this.recover))) {
+      this.launchQueued = this.inHand && this.assist;
       this.beginReturn();
     } else if (this.pressTime < TAP_SECONDS) {
       this.tapCount += 1;
@@ -476,17 +481,23 @@ export class FlightSession {
         this.stopReel();
       }
     } else if (this.phase === 'fallen') {
-      if (this.assist && this.phaseTime > FALLEN_SECONDS) {
+      if (this.assist && this.recover && this.phaseTime > FALLEN_SECONDS) {
         this.launchQueued = this.inHand;
         this.beginReturn();
       }
       // A gust or a good pull can lift it off the grass again.
       this.quietTime = this.height > 2.5 && !sim.grounded ? this.quietTime + dt : 0;
       if (this.quietTime > 1) this.setPhase('flying');
-    } else if (this.phase === 'lost' && this.phaseTime > LOST_SECONDS) {
+    } else if (this.phase === 'lost' && (this.recover ? this.phaseTime > LOST_SECONDS : this.astray)) {
       this.launchQueued = this.inHand && this.assist;
       this.beginReturn();
     }
+  }
+
+  /** Blown so far that nobody would find it. */
+  private get astray(): boolean {
+    const { x, z } = this.sim.position;
+    return Math.hypot(x - this.hand.x, z - this.hand.z) > ASTRAY;
   }
 
   private followCarrier(dt: number): void {

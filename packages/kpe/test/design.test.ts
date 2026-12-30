@@ -43,4 +43,17 @@ describe('kite designs', () => {
     const { x, y, z } = s.sim.position;
     expect(s.lineOut).toBeGreaterThan(250); expect(Math.hypot(x, y - 1.3, z)).toBeLessThan(s.lineOut * 1.08 + 4);
   });
+  it('off its line it is fetched by itself, or stays where it came down until asked for', () => {
+    for (const recover of [true, false]) {
+      const s = new FlightSession(new Weather({ speed: 7 }), { x: 0, y: 1.3, z: 0 }), run = (n: number) => { for (let i = 0; i < 60 * n; i += 1) s.update(1 / 60) };
+      s.assist = false; s.recover = recover; s.changeKite(buildKite(usualDesign('diamond'))); s.take(); s.press(); s.release(); run(8); s.sim.cut = true; run(30);
+      expect(s.phase).toBe(recover ? 'ready' : 'lost');
+      if (recover) continue;
+      expect(s.sim.grounded).toBe(true); expect(Math.hypot(s.sim.position.x, s.sim.position.z)).toBeGreaterThan(20);
+      s.press(); s.release(); run(3); expect(s.phase).toBe('ready');
+      // Or picked up by hand.
+      s.press(); s.release(); run(8); s.sim.cut = true; run(30); expect(s.phase).toBe('lost');
+      s.carryKite({ x: 0, y: 1.2, z: -20 }, { x: 0, y: 0, z: 0, w: 1 }); run(1); expect(s.phase).toBe('carried'); expect(s.sim.cut).toBe(false);
+    }
+  });
 });

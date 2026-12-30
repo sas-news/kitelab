@@ -347,6 +347,7 @@ export function addFlight(rig: Rig, design: KiteDesign, place?: ReelPlace, from?
     flight.session.sim.time = first.session.sim.time
     flight.session.sim.line.maxLength = first.session.sim.line.maxLength
     flight.session.assist = first.session.assist
+    flight.session.recover = first.session.recover
   }
   makeLong(flight)
   // Taken over from somebody at night: as it was with them.
@@ -371,6 +372,7 @@ export function removeFlight(rig: Rig, flight: Flight): boolean {
     next.session.sim.time = flight.session.sim.time
     next.session.sim.line.maxLength = flight.session.sim.line.maxLength
     next.session.assist = flight.session.assist
+    next.session.recover = flight.session.recover
   } else {
     if (rig.active === flight) activate(rig, left, false)
     if (rig.chosen === flight) activate(rig, left)

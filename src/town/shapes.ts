@@ -255,6 +255,13 @@ export function cannon(): BufferGeometry {
 }
 
 const EDGE_V = CANAL_HALF
+const bridgeHalf = (b: number) => (b === 0 ? 6 : 3.5)
+/** What of this stretch along the canal has a low wall: all of it up to the parapets of the bridges. */
+export function banked(from: number, to: number): [number, number][] {
+  let left: [number, number][] = [[from, to]]
+  for (const b of BRIDGES) { const h = bridgeHalf(b) - 0.4; left = left.flatMap(([a, c]) => ([[a, Math.min(c, b - h)], [Math.max(a, b + h), c]] as [number, number][]).filter(([p, q]) => q - p > 0.01)) }
+  return left
+}
 /** The paved ground, open where the canal runs; quays, water and bridges. */
 export function streets(): BufferGeometry {
   const m = new Mason(), us: number[] = [], vs = [-124, -112, -100, -88, -76, -64, CANAL - EDGE_V]
@@ -280,16 +287,21 @@ export function streets(): BufferGeometry {
       .face(put(u, s, WATER), put(w, s, WATER), put(w, n, WATER), put(u, n, WATER), '#33524e', STUFF.water)
     // A low wall on either side, but not where a bridge comes down.
     const mid = (u + w) / 2
-    if (BRIDGES.some((b) => Math.abs(b - mid) < 7) || inside(...warp(mid, CANAL)) < 0) continue
-    for (const v of [n - 0.25, s + 0.25]) {
-      const l = (x: number, y: number, off: number) => put(x, v + off, y)
-      m.face(l(u, 0, 0.2), l(w, 0, 0.2), l(w, 0.8, 0.2), l(u, 0.8, 0.2), '#a39b8a', STUFF.stone, { at: [u, 0] }).face(l(w, 0, -0.2), l(u, 0, -0.2), l(u, 0.8, -0.2), l(w, 0.8, -0.2), '#a39b8a', STUFF.stone, { at: [-w, 0] })
-        .face(l(u, 0.8, 0.2), l(w, 0.8, 0.2), l(w, 0.8, -0.2), l(u, 0.8, -0.2), '#b5ad9b', STUFF.plain)
+    if (inside(...warp(mid, CANAL)) < 0) continue
+    for (const v of [n - 0.25, s + 0.25]) for (const [f, t] of banked(u, w)) {
+      // Straight from one end of the quay below to the other.
+      const l = (x: number, y: number, off: number): V => { const p = put(u, v + off, y), q = put(w, v + off, y), k = (x - u) / (w - u); return [p[0] + (q[0] - p[0]) * k, y, p[2] + (q[2] - p[2]) * k] }
+      if (f > u) m.face(l(f, 0, -0.2), l(f, 0, 0.2), l(f, 0.8, 0.2), l(f, 0.8, -0.2), '#a39b8a', STUFF.stone)
+      if (t < w) m.face(l(t, 0, 0.2), l(t, 0, -0.2), l(t, 0.8, -0.2), l(t, 0.8, 0.2), '#a39b8a', STUFF.stone)
+      m.face(l(f, 0, 0.2), l(t, 0, 0.2), l(t, 0.8, 0.2), l(f, 0.8, 0.2), '#a39b8a', STUFF.stone, { at: [f, 0] }).face(l(t, 0, -0.2), l(f, 0, -0.2), l(f, 0.8, -0.2), l(t, 0.8, -0.2), '#a39b8a', STUFF.stone, { at: [-t, 0] })
+        .face(l(f, 0.8, 0.2), l(t, 0.8, 0.2), l(t, 0.8, -0.2), l(f, 0.8, -0.2), '#b5ad9b', STUFF.plain)
     }
   }
   for (const b of BRIDGES) {
-    const half = b === 0 ? 6 : 3.5, l = (du: number, v: number, y: number) => put(b + du, v, y)
+    const half = bridgeHalf(b), l = (du: number, v: number, y: number) => put(b + du, v, y)
     m.face(l(-half, s, 0), l(half, s, 0), l(half, n, 0), l(-half, n, 0), '#8a8275', STUFF.ground)
+    // The street bends in longer pieces than this: no water is to shine through between the two.
+    for (const v of [s, n]) m.face(l(-half, v + 0.4, -0.03), l(half, v + 0.4, -0.03), l(half, v - 0.4, -0.03), l(-half, v - 0.4, -0.03), '#8a8275', STUFF.ground)
     for (const side of [-1, 1]) {
       const o = side * half, i = side * (half - 0.4), [p, q] = side > 0 ? [s, n] : [n, s]
       m.face(l(o, p, -1.1), l(o, q, -1.1), l(o, q, 0.95), l(o, p, 0.95), '#9d9585', STUFF.stone).face(l(i, q, 0), l(i, p, 0), l(i, p, 0.95), l(i, q, 0.95), '#9d9585', STUFF.stone)
@@ -377,7 +389,7 @@ export function barriers({ list }: Bulks, { trees, lamps, stalls, barrels }: Pla
   const rail = (a: readonly [number, number], b: readonly [number, number]) => put((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.2, 0.6, 3, -Math.atan2(b[1] - a[1], b[0] - a[0]))
   // Along the canal, open at the bridges.
   for (const v of [CANAL - CANAL_HALF - 0.35, CANAL + CANAL_HALF + 0.35]) for (let u = -290; u < 290; u += 5) {
-    if (inside(...warp(u + 2.5, v)) > -4 && !BRIDGES.some((b) => Math.abs(b - u - 2.5) < (b === 0 ? 6 : 4))) rail(warp(u, v), warp(u + 5, v))
+    if (inside(...warp(u + 2.5, v)) > -4) for (const [f, t] of banked(u, u + 5)) rail(warp(f, v), warp(t, v))
   }
   for (const b of BRIDGES) for (const s of [-1, 1]) { const u = b + s * (b === 0 ? 6.1 : 3.6); rail(warp(u, CANAL - CANAL_HALF - 0.4), warp(u, CANAL + CANAL_HALF + 0.4)) }
   put(WELL[0], WELL[1], 2.9, 2.9, 3)

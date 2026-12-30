@@ -20,8 +20,8 @@ export function hintFor(session: FlightSession, words: ControlWords): string {
       return session.inHand ? `${words.use}：凧を放す` : ''
     case 'carried': return session.carriedDownwind ? `${words.drop}：手を離して飛ばす` : '吹き流しの向く方へ歩く'
     case 'returning': return session.assist && !session.launching && session.inHand ? `${words.use}：もう一度揚げる` : '凧をとりに行っています'
-    case 'fallen': return session.assist ? 'すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
-    case 'lost': return '糸が切れた！'
+    case 'fallen': return session.assist && session.recover ? 'すぐ揚げなおします' : `落ちた！ ${words.use}：とりに行く`
+    case 'lost': return session.recover ? '糸が切れた！' : `糸が切れた！ ${words.use}：とりに行く`
     case 'flying': {
       if (session.strain > 0.55 && session.reel !== 'out') return `引きが強い！ ${words.use}：糸を出す`
       const weight = 9.81 * (sim.kite.mass + sim.kite.tailMass)

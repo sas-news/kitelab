@@ -169,8 +169,8 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
             ...SWITCHES.map((s) => [s.id, s.label, s.show(rig)] as const),
             ['graphics', '画質', look.graphics === 'real' ? 'きれい' : 'かるい'] as const, ['guides', '操作の説明', look.guides ? '出す' : '出さない'] as const,
           ].map(([id, label, value], i) => <BoardRow key={id} id={`kitelab-${id}`} label={label} value={value} at={[0.42, 1.47 - i * 0.093]} width={0.8} onPress={press} />)}
-          {button('reset-own', 'リセット', '自分の設定を初期値に', GREEN, [0.63, 0.722], [0.38, 0.08])}
-          {button('page', 'とじる', 'もとの看板にもどる', GREY, [0.42, 0.615], [0.8, 0.1])}
+          {button('reset-own', 'リセット', '自分の設定を初期値に', GREEN, [0.215, 0.62], [0.39, 0.088])}
+          {button('page', 'とじる', 'もとの看板にもどる', GREY, [0.625, 0.62], [0.39, 0.088])}
         </group>
       )}
     </group>

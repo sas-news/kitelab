@@ -45,6 +45,8 @@ export interface RenderState {
 
 /** How fast what is stuck in a wall or a roof is eased out of it, m/s. */
 const EASE = 12;
+/** And for a line this much more with each metre it is in, 1/s. */
+const HASTE = 10;
 /** The line is felt for walls and roofs about this often along it, metres, and at most so many times a segment. */
 const CUT = 1.5, MAX_CUTS = 8;
 const contact: Contact = { depth: 0, nx: 0, ny: 1, nz: 0 };
@@ -668,17 +670,18 @@ export class KiteSimulation {
       let deepest = 0, at = 0, nx = 0, ny = 0, nz = 0;
       for (let c = i === 0 ? 1 : 0; c < cuts; c += 1) {
         const t = c / cuts;
-        if (!wind.solid!(p[j]! + (p[j + 3]! - p[j]!) * t, p[j + 1]! + (p[j + 4]! - p[j + 1]!) * t, p[j + 2]! + (p[j + 5]! - p[j + 2]!) * t, contact) || contact.depth <= deepest) continue;
+        if (!wind.solid!(p[j]! + (p[j + 3]! - p[j]!) * t, p[j + 1]! + (p[j + 4]! - p[j + 1]!) * t, p[j + 2]! + (p[j + 5]! - p[j + 2]!) * t, contact, true) || contact.depth <= deepest) continue;
         deepest = contact.depth; at = t; nx = contact.nx; ny = contact.ny; nz = contact.nz;
       }
       if (deepest <= 0) continue;
       // Eased out rather than thrown out, and dragged along the edge it lies on. Neither the hand nor the kite gives way here.
       const a = i === 0 && !this.cut ? 0 : 1 - at, b = i + 1 === n ? 0 : at, w = a * a + b * b;
       if (w < 1e-3) continue;
-      const push = Math.min(deepest, EASE * h) / w;
+      // The further a hard pull has drawn it in, the faster it comes out.
+      const pace = (EASE + HASTE * deepest) * h, push = Math.min(deepest, pace) / w;
       for (const [k, share] of [[j, a], [j + 3, b]] as const) {
         if (share === 0) continue;
-        const into = Math.min(0, v[k]! * nx + v[k + 1]! * ny + v[k + 2]! * nz) * share, keep = 1 - (1 - friction) * share, move = Math.min(push * share, 2 * EASE * h);
+        const into = Math.min(0, v[k]! * nx + v[k + 1]! * ny + v[k + 2]! * nz) * share, keep = 1 - (1 - friction) * share, move = Math.min(push * share, 2 * pace);
         p[k] = p[k]! + nx * move; p[k + 1] = p[k + 1]! + ny * move; p[k + 2] = p[k + 2]! + nz * move;
         v[k] = keep * (v[k]! - into * nx); v[k + 1] = keep * (v[k + 1]! - into * ny); v[k + 2] = keep * (v[k + 2]! - into * nz);
       }
