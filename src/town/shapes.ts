@@ -256,10 +256,10 @@ export function cannon(): BufferGeometry {
 
 const EDGE_V = CANAL_HALF
 const bridgeHalf = (b: number) => (b === 0 ? 6 : 3.5)
-/** What of this stretch along the canal has a low wall: all of it up to the parapets of the bridges. */
+/** What of this stretch along the canal has a low wall: all of it up to the parapets of the bridges, which reach out to its far side. */
 export function banked(from: number, to: number): [number, number][] {
   let left: [number, number][] = [[from, to]]
-  for (const b of BRIDGES) { const h = bridgeHalf(b) - 0.4; left = left.flatMap(([a, c]) => ([[a, Math.min(c, b - h)], [Math.max(a, b + h), c]] as [number, number][]).filter(([p, q]) => q - p > 0.01)) }
+  for (const b of BRIDGES) { const h = bridgeHalf(b); left = left.flatMap(([a, c]) => ([[a, Math.min(c, b - h)], [Math.max(a, b + h), c]] as [number, number][]).filter(([p, q]) => q - p > 0.01)) }
   return left
 }
 /** The paved ground, open where the canal runs; quays, water and bridges. */
@@ -280,7 +280,12 @@ export function streets(): BufferGeometry {
     if (size(less(a, c)) < 0.5 && size(less(b, d)) < 0.5) continue
     m.face(a, b, c, d, '#8a8275', STUFF.ground)
   }
-  const n = CANAL - EDGE_V, s = CANAL + EDGE_V
+  const n = CANAL - EDGE_V, s = CANAL + EDGE_V, HIGH = 0.85, OUT = 0.45
+  // The street, the quay and all that stands along them bend in pieces of ten metres, at the same places.
+  const quay = (u: number, v: number, y: number): V => {
+    const from = Math.floor((u + 290) / 10) * 10 - 290, k = (u - from) / 10, p = put(from, v, y), q = put(from + 10, v, y)
+    return [p[0] + (q[0] - p[0]) * k, y, p[2] + (q[2] - p[2]) * k]
+  }
   for (let i = 0; i + 1 < us.length; i += 1) {
     const [u, w] = [us[i]!, us[i + 1]!]
     m.face(put(u, n, WATER - 1), put(w, n, WATER - 1), put(w, n), put(u, n), '#8f8878', STUFF.stone, { at: [u, 0] }).face(put(w, s, WATER - 1), put(u, s, WATER - 1), put(u, s), put(w, s), '#8f8878', STUFF.stone, { at: [-w, 0] })
@@ -289,24 +294,24 @@ export function streets(): BufferGeometry {
     const mid = (u + w) / 2
     if (inside(...warp(mid, CANAL)) < 0) continue
     for (const v of [n - 0.25, s + 0.25]) for (const [f, t] of banked(u, w)) {
-      // Straight from one end of the quay below to the other.
-      const l = (x: number, y: number, off: number): V => { const p = put(u, v + off, y), q = put(w, v + off, y), k = (x - u) / (w - u); return [p[0] + (q[0] - p[0]) * k, y, p[2] + (q[2] - p[2]) * k] }
-      if (f > u) m.face(l(f, 0, -0.2), l(f, 0, 0.2), l(f, 0.8, 0.2), l(f, 0.8, -0.2), '#a39b8a', STUFF.stone)
-      if (t < w) m.face(l(t, 0, 0.2), l(t, 0, -0.2), l(t, 0.8, -0.2), l(t, 0.8, 0.2), '#a39b8a', STUFF.stone)
-      m.face(l(f, 0, 0.2), l(t, 0, 0.2), l(t, 0.8, 0.2), l(f, 0.8, 0.2), '#a39b8a', STUFF.stone, { at: [f, 0] }).face(l(t, 0, -0.2), l(f, 0, -0.2), l(f, 0.8, -0.2), l(t, 0.8, -0.2), '#a39b8a', STUFF.stone, { at: [-t, 0] })
-        .face(l(f, 0.8, 0.2), l(t, 0.8, 0.2), l(t, 0.8, -0.2), l(f, 0.8, -0.2), '#b5ad9b', STUFF.plain)
+      const l = (x: number, y: number, off: number) => quay(x, v + off, y)
+      m.face(l(f, 0, 0.2), l(t, 0, 0.2), l(t, HIGH, 0.2), l(f, HIGH, 0.2), '#a39b8a', STUFF.stone, { at: [f, 0] }).face(l(t, 0, -0.2), l(f, 0, -0.2), l(f, HIGH, -0.2), l(t, HIGH, -0.2), '#a39b8a', STUFF.stone, { at: [-t, 0] })
+        .face(l(f, HIGH, 0.2), l(t, HIGH, 0.2), l(t, HIGH, -0.2), l(f, HIGH, -0.2), '#b5ad9b', STUFF.plain)
     }
   }
   for (const b of BRIDGES) {
-    const half = bridgeHalf(b), l = (du: number, v: number, y: number) => put(b + du, v, y)
-    m.face(l(-half, s, 0), l(half, s, 0), l(half, n, 0), l(-half, n, 0), '#8a8275', STUFF.ground)
-    // The street bends in longer pieces than this: no water is to shine through between the two.
+    const half = bridgeHalf(b), l = (du: number, v: number, y: number) => quay(b + du, v, y)
+    // In pieces like the street, or there would be a crack to see the water through.
+    const cuts = [-half, ...us.map((u) => u - b).filter((d) => Math.abs(d) < half - 0.01), half]
+    for (let i = 0; i + 1 < cuts.length; i += 1) m.face(l(cuts[i]!, s, 0), l(cuts[i + 1]!, s, 0), l(cuts[i + 1]!, n, 0), l(cuts[i]!, n, 0), '#8a8275', STUFF.ground)
     for (const v of [s, n]) m.face(l(-half, v + 0.4, -0.03), l(half, v + 0.4, -0.03), l(half, v - 0.4, -0.03), l(-half, v - 0.4, -0.03), '#8a8275', STUFF.ground)
+    // The parapets, out to the far side of the low walls and as high as they are.
+    const near = s + OUT, far = n - OUT, wall = '#a39b8a', top = '#b5ad9b'
     for (const side of [-1, 1]) {
-      const o = side * half, i = side * (half - 0.4), [p, q] = side > 0 ? [s, n] : [n, s]
-      m.face(l(o, p, -1.1), l(o, q, -1.1), l(o, q, 0.95), l(o, p, 0.95), '#9d9585', STUFF.stone).face(l(i, q, 0), l(i, p, 0), l(i, p, 0.95), l(i, q, 0.95), '#9d9585', STUFF.stone)
-      const [e, g] = side > 0 ? [i, o] : [o, i]
-      m.face(l(e, s, 0.95), l(g, s, 0.95), l(g, n, 0.95), l(e, n, 0.95), '#b5ad9b', STUFF.plain)
+      const o = side * half, i = side * (half - 0.4), [p, q] = side > 0 ? [near, far] : [far, near], [e, g] = side > 0 ? [i, o] : [o, i]
+      m.face(l(o, p, -1.1), l(o, q, -1.1), l(o, q, HIGH), l(o, p, HIGH), wall, STUFF.stone).face(l(i, q, 0), l(i, p, 0), l(i, p, HIGH), l(i, q, HIGH), wall, STUFF.stone)
+        .face(l(e, near, 0), l(g, near, 0), l(g, near, HIGH), l(e, near, HIGH), wall, STUFF.stone).face(l(g, far, 0), l(e, far, 0), l(e, far, HIGH), l(g, far, HIGH), wall, STUFF.stone)
+        .face(l(e, near, HIGH), l(g, near, HIGH), l(g, far, HIGH), l(e, far, HIGH), top, STUFF.plain)
     }
   }
   return m.build()

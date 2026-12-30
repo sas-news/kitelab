@@ -26,6 +26,12 @@ type Hold = Side | 'crosshair' | 'finger' | 'mouse'
 const BOARD = { width: 2.3, from: 0.62, to: 2.2 } as const, STROLL = 0.8
 /** So far before the eyes it is held then, metres, and fills this much of the picture. */
 const AWAY = 0.6, FILL = 0.96
+/** On a phone held upright: the picture as wide as the screen, and the paints below it, clear of the platform's buttons along the top (pixels). */
+const UPRIGHT = { width: 1.24, from: 0.22, to: 2.02 } as const, TOP = 84
+const BELOW: Readonly<Record<string, readonly [number, number, number]>> = {
+  brush: [-0.47, 0.475, 0.26], mirror: [-0.18, 0.475, 0.28], fill: [0.16, 0.475, 0.36], undo: [0.48, 0.475, 0.24],
+  copy: [-0.47, 0.32, 0.26], blank: [-0.22, 0.32, 0.2], close: [0.04, 0.32, 0.28], apply: [0.4, 0.32, 0.4],
+}
 type Cell = readonly [number, number]
 
 /** お絵かき台: paint the sail of the kite one has, cell by cell, and it is on the kite at a press. */
@@ -58,31 +64,32 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
   }, [art, inside, texture])
 
   const face = useRef<Group>(null)
-  const t = useMemo(() => ({ caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, last: null as Cell | null, pressed: null as { hold: Hold; at: Cell } | null, asked: false, presses: pointers.count, from: new Vector3(), pose: new Matrix4(), start: null as Cell | null, finger: -1, down: { left: true, right: true } }), [])
+  const t = useMemo(() => ({ caster: new Raycaster(), plane: new Plane(), hit: new Vector3(), normal: new Vector3(), hold: null as Hold | null, last: null as Cell | null, pressed: null as { hold: Hold; at: Cell } | null, asked: false, presses: pointers.count, from: new Vector3(), pose: new Matrix4(), start: null as Cell | null, far: 0, taps: pointers.taps, /** Presses that were for the board while it was up: the one that closes it is not to open it again. */ spent: 0, upright: false, finger: -1, down: { left: true, right: true } }), [])
   useEffect(() => pointers.watch(), [])
   // With a mouse one paints by the mouse: at a click on the picture the board comes up square before the eyes, for this player only, and the view stands still until it is put back.
-  const [mousing, setMousing] = useState(false), tip = useRef<Group>(null), square = useRef<Mesh>(null)
+  const [mousing, setMousing] = useState(false), [upright, setUpright] = useState(false), board = upright ? UPRIGHT : BOARD, middle = upright ? 0 : MIDDLE[0], tip = useRef<Group>(null), square = useRef<Mesh>(null)
   const stage = useRef<Group>(null)
   const lend = useCallback((at: Cell | null) => {
     if ((at !== null) === freeMouse.on) return
-    if (at) { freeMouse.start(); t.from.copy(rig.eye) } else { freeMouse.stop(); stage.current?.matrix.identity(); if (stage.current) stage.current.matrixWorldNeedsUpdate = true }
+    if (at) { freeMouse.start(detectFlatDevice() === 'mobile'); t.from.copy(rig.eye) } else { freeMouse.stop(); stage.current?.matrix.identity(); if (stage.current) stage.current.matrixWorldNeedsUpdate = true }
     t.start = at
     setMousing(at !== null)
+    if (!at) setUpright(false)
   }, [rig, t])
   useEffect(() => (mousing ? forEyesOnly(stage.current) : undefined), [mousing])
   /** The whole of it square before the eyes, as large as there is room. */
   const bring = useCallback((camera: PerspectiveCamera) => {
-    const node = stage.current, board = node?.children[0]
-    if (!node?.parent || !board) return
-    const tall = 2 * AWAY * Math.tan(camera.getEffectiveFOV() * Math.PI / 360) * FILL, high = BOARD.to - BOARD.from
-    const k = Math.min(tall / high, tall * camera.aspect / BOARD.width)
-    board.updateMatrix()
+    const node = stage.current, stand = node?.children[0]
+    if (!node?.parent || !stand) return
+    const tall = 2 * AWAY * Math.tan(camera.getEffectiveFOV() * Math.PI / 360), high = board.to - board.from, top = upright ? TOP / innerHeight : (1 - FILL) / 2
+    const k = Math.min(tall * (1 - top - (1 - FILL) / 2) / high, tall * camera.aspect * FILL / board.width), lift = upright ? tall * (0.5 - top) - high * k / 2 : 0
+    stand.updateMatrix()
     camera.updateWorldMatrix(true, false)
-    t.pose.makeTranslation(0, -(BOARD.from + BOARD.to) / 2 * k, -AWAY).scale(t.hit.setScalar(k))
-    node.matrix.copy(node.parent.matrixWorld).invert().multiply(camera.matrixWorld).multiply(t.pose).multiply(t.pose.copy(board.matrix).invert())
+    t.pose.makeTranslation(0, lift - (board.from + board.to) / 2 * k, -AWAY).scale(t.hit.setScalar(k))
+    node.matrix.copy(node.parent.matrixWorld).invert().multiply(camera.matrixWorld).multiply(t.pose).multiply(t.pose.copy(stand.matrix).invert())
     node.matrixWorldNeedsUpdate = true
     node.updateWorldMatrix(false, true)
-  }, [t])
+  }, [board, t, upright])
   useEffect(() => () => freeMouse.stop(), [])
   /** Which cell this ray meets; once a stroke has begun it goes along the edge when it strays. */
   const meet = useCallback((ray: Ray, held: boolean): Cell | null => {
@@ -92,7 +99,7 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
     t.normal.set(0, 0, 1).transformDirection(node.matrixWorld)
     t.plane.setFromNormalAndCoplanarPoint(t.normal, node.getWorldPosition(t.hit))
     if (ray.direction.dot(t.normal) > -0.05 || !ray.intersectPlane(t.plane, t.hit)) return null
-    const far = ray.origin.distanceTo(t.hit)
+    const far = t.far = ray.origin.distanceTo(t.hit)
     node.worldToLocal(t.hit)
     const x = Math.floor((t.hit.x / width + 0.5) * CELLS), y = Math.floor((t.hit.y / height + 0.5) * CELLS)
     if (!held && (far > REACH || x < 0 || y < 0 || x >= CELLS || y >= CELLS)) return null
@@ -104,6 +111,8 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
     if (rig.inVR || freeMouse.on) return
     const at = meet(aimRay(eye as PerspectiveCamera, t.caster.ray), false)
     if (at && pointers.locked && document.pointerLockElement) { lend(at); return }
+    // A button of the platform's was pressed on a phone, or there is a mouse that nobody has locked.
+    if (at && detectFlatDevice() === 'mobile') { lend(at); return }
     if (at) { t.pressed = { hold: 'crosshair', at }; return }
     if (pointers.id === null) return
     pointers.cast(t.caster, eye, gl.domElement)
@@ -128,7 +137,9 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
         if (at) begin(side, at)
       }
     } else if (freeMouse.on) {
-      const down = pointers.count !== t.presses && t.start === null
+      const down = pointers.count !== t.presses && t.start === null, { touch } = freeMouse, high = touch && (camera as PerspectiveCamera).aspect < 0.8
+      if (high !== upright) setUpright(high)
+      t.spent = pointers.count
       bring(camera as PerspectiveCamera)
       if (t.start && face.current) {
         // The mouse goes on from the place that was pressed.
@@ -136,15 +147,16 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
         freeMouse.at.set(right, up)
         t.start = null
       }
-      freeMouse.cast(t.caster, camera)
+      if (touch) pointers.cast(t.caster, camera, gl.domElement)
+      else freeMouse.cast(t.caster, camera)
       const at = meet(t.caster.ray, t.hold !== null), node = face.current
       if (node) {
         // Where it is on the board, from the middle of its foot.
-        const x = t.hit.x + MIDDLE[0], y = t.hit.y + MIDDLE[1]
-        const off = Math.abs(x) > BOARD.width / 2 || y < BOARD.from || y > BOARD.to
-        tip.current?.position.set(t.hit.x, t.hit.y, 0.05)
-        if (square.current) { square.current.visible = at !== null; if (at) { const mid = s.look.brush === 2 ? 1 : 0.5; square.current.position.set(((at[0] + mid) / CELLS - 0.5) * width, ((at[1] + mid) / CELLS - 0.5) * height, 0.01) } }
-        if (t.hold === null && ((down && off) || document.pointerLockElement === null || rig.eye.distanceTo(t.from) > STROLL)) lend(null)
+        const x = t.hit.x + middle, y = t.hit.y + MIDDLE[1]
+        const off = Math.abs(x) > board.width / 2 || y < board.from || y > board.to
+        tip.current?.position.set(t.hit.x, t.hit.y, 0)
+        if (square.current) { square.current.visible = at !== null; if (at) { const mid = s.look.brush === 2 ? 1 : 0.5; square.current.position.set(((at[0] + mid) / CELLS - 0.5) * width, ((at[1] + mid) / CELLS - 0.5) * height, 0) } }
+        if (t.hold === null && ((down && off) || (!touch && document.pointerLockElement === null) || rig.inVR || rig.eye.distanceTo(t.from) > STROLL)) lend(null)
         else if (t.hold === null && down) {
           if (at) { t.finger = pointers.id ?? -1; begin('mouse', at) }
           else if (node.parent) {
@@ -158,15 +170,21 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
       // The platform tells of a click only once it is over.
       const at = meet(aimRay(camera as PerspectiveCamera, t.caster.ray), false)
       if (at) lend(at)
+    } else if (!t.pressed && t.hold === null && pointers.taps !== t.taps && pointers.count !== t.spent && detectFlatDevice() === 'mobile') {
+      // A tap on the board itself will do on a phone, wherever the crosshair is.
+      pointers.cast(t.caster, camera, gl.domElement)
+      const at = meet(t.caster.ray, true), { x, y } = t.hit
+      if (at && t.far < REACH && Math.abs(x + MIDDLE[0]) < BOARD.width / 2 && y + MIDDLE[1] > BOARD.from && y + MIDDLE[1] < BOARD.to) lend(at)
     } else if (t.hold === null && t.pressed) { t.finger = pointers.id ?? -1; begin(t.pressed.hold, t.pressed.at) }
     t.asked = false
     t.pressed = null
     t.presses = pointers.count
+    t.taps = pointers.taps
     if (t.hold === null) return
     const { hold } = t, side = hold === 'left' || hold === 'right' ? hold : null
     if (side ? !rig.inVR || !rig.hands[side].tracked || !t.down[side] : rig.inVR || pointers.id === null || pointers.id !== t.finger) { t.hold = null; keep(); return }
     if (hold === 'finger') pointers.cast(t.caster, camera, gl.domElement)
-    if (hold === 'mouse') freeMouse.cast(t.caster, camera)
+    if (hold === 'mouse') { if (freeMouse.touch) pointers.cast(t.caster, camera, gl.domElement); else freeMouse.cast(t.caster, camera) }
     const at = meet(side ? rig.hands[side].ray : hold === 'finger' || hold === 'mouse' ? t.caster.ray : aimRay(camera as PerspectiveCamera, t.caster.ray), true)
     if (at && t.last && (at[0] !== t.last[0] || at[1] !== t.last[1])) paint(t.last, at)
   })
@@ -213,30 +231,31 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
       rig.refresh(); redraw()
     }
   }, [keep, lend, remember, rig, s, show])
-  const tool = (id: string, label: string, hint: string, tint: string, at: [number, number], size: [number, number] = [0.4, 0.115]) => <BoardButton key={id} id={`kitelab-paint-${id}`} label={label} hint={hint} color={tint} at={at} size={size} onPress={act} />
+  const tool = (id: string, label: string, hint: string, tint: string, at: [number, number], size: [number, number] = [0.4, 0.115]) => { const [x, y, wide] = (upright && BELOW[id]) || [at[0], at[1], size[0]]; return <BoardButton key={id} id={`kitelab-paint-${id}`} label={label} hint={hint} color={tint} at={[x, y]} size={[wide, upright ? 0.135 : size[1]]} onPress={act} /> }
+  const byFinger = !rig.inVR && detectFlatDevice() === 'mobile'
   const byMouse = !rig.inVR && detectFlatDevice() === 'desktop'
   const on = rig.chosen.design.paint !== 0 && rig.chosen.design.paint === markOfArt(art)
   return (
-    <group ref={stage} matrixAutoUpdate={false}><Frame stand={EASEL} {...BOARD}>
-      <Words size={0.09} at={[MIDDLE[0], 2.1]} color={COLORS.red}>凧に絵をかく</Words>
-      <group ref={face} position={[MIDDLE[0], MIDDLE[1], 0.03]}>
-        <Interactable id="kitelab-paint-canvas" onInteract={press} interactionText={byMouse ? 'マウスで描く' : filling ? 'ぬりつぶす' : '押したまま動かして描く'}>
+    <group ref={stage} matrixAutoUpdate={false}><Frame stand={EASEL} {...board}>
+      {!upright && <Words size={0.09} at={[MIDDLE[0], 2.1]} color={COLORS.red}>凧に絵をかく</Words>}
+      <group ref={face} position={[middle, MIDDLE[1], 0.03]}>
+        <Interactable id="kitelab-paint-canvas" onInteract={press} interactionText={byMouse ? 'マウスで描く' : byFinger ? '指で描く' : filling ? 'ぬりつぶす' : '押したまま動かして描く'}>
           <mesh scale={[width, height, 1]}><planeGeometry /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
         </Interactable>
         <mesh position={[0, 0, -0.012]} scale={[width + 0.03, height + 0.03, 1]}><planeGeometry /><meshBasicMaterial color="#8a8f94" /></mesh>
-        {mousing && <>
-          <mesh ref={square} scale={[width / CELLS * brush, height / CELLS * brush, 1]} visible={false} renderOrder={9}><planeGeometry /><meshBasicMaterial color={INKS[ink]} transparent opacity={0.8} toneMapped={false} /></mesh>
+        {mousing && !byFinger && <>
+          <mesh ref={square} scale={[width / CELLS * brush, height / CELLS * brush, 1]} visible={false} renderOrder={9}><planeGeometry /><meshBasicMaterial color={INKS[ink]} depthTest={false} transparent opacity={0.8} toneMapped={false} /></mesh>
           <group ref={tip}>
             <mesh renderOrder={10}><circleGeometry args={[0.014, 20]} /><meshBasicMaterial color="#ffffff" depthTest={false} transparent toneMapped={false} /></mesh>
             <mesh renderOrder={11}><circleGeometry args={[0.009, 20]} /><meshBasicMaterial color={COLORS.red} depthTest={false} transparent toneMapped={false} /></mesh>
           </group>
         </>}
       </group>
-      <Words size={0.04} at={[MIDDLE[0], 0.8]} color={GREY}>{`${nameOfShape(shape)}（どの形にもはれます）`}</Words>
-      <Words size={0.036} at={[MIDDLE[0], 0.72]} color={mousing ? COLORS.red : GREY}>{mousing ? '板の外を押しても、とじます' : byMouse ? '絵を押すと、大きく出てマウスで描けます' : '押したまま動かすと、線になります'}</Words>
+      {!upright && <><Words size={0.04} at={[MIDDLE[0], 0.8]} color={GREY}>{`${nameOfShape(shape)}（どの形にもはれます）`}</Words>
+      <Words size={0.036} at={[MIDDLE[0], 0.72]} color={mousing ? COLORS.red : GREY}>{mousing ? '板の外を押しても、とじます' : byMouse ? '絵を押すと、大きく出てマウスで描けます' : byFinger ? '板をタップすると、大きく出て指で描けます' : '押したまま動かすと、線になります'}</Words></>}
 
       {INKS.map((c, i) => {
-        const at = [0.27 + (i % 4) * 0.135, 2.02 - Math.floor(i / 4) * 0.135] as const
+        const at = upright ? [-0.525 + (i % 8) * 0.15, 0.775 - Math.floor(i / 8) * 0.145] as const : [0.27 + (i % 4) * 0.135, 2.02 - Math.floor(i / 4) * 0.135] as const
         return (
           <group key={c} position={[at[0], at[1], 0.02]}>
             {ink === i && <mesh position={[0, 0, -0.012]}><planeGeometry args={[0.135, 0.135]} /><meshBasicMaterial color={COLORS.red} toneMapped={false} /></mesh>}
@@ -244,17 +263,17 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
           </group>
         )
       })}
-      <mesh position={[0.945, 1.89, 0.004]}><boxGeometry args={[0.26, 0.26, 0.012]} /><Surface color="#ebe3cd" kind="paper" glow={0.3} /></mesh>
-      <mesh position={[0.945, 1.89, 0.02]}><planeGeometry args={[0.06 * brush, 0.06 * brush]} /><meshBasicMaterial color={INKS[ink]} toneMapped={false} /></mesh>
+      {!upright && <><mesh position={[0.945, 1.89, 0.004]}><boxGeometry args={[0.26, 0.26, 0.012]} /><Surface color="#ebe3cd" kind="paper" glow={0.3} /></mesh>
+      <mesh position={[0.945, 1.89, 0.02]}><planeGeometry args={[0.06 * brush, 0.06 * brush]} /><meshBasicMaterial color={INKS[ink]} toneMapped={false} /></mesh></>}
       {tool('brush', `太さ ${brush}`, '筆の太さを変える', COLORS.navy, [0.945, 1.675], [0.27, 0.115])}
       {tool('mirror', mirror ? '左右対称' : '片側だけ', '左右いっしょに描くか', mirror ? GREEN : GREY, [0.42, 1.44], [0.44, 0.115])}
       {tool('fill', filling ? 'ぬりつぶし' : '筆', '筆とぬりつぶしを切りかえる', filling ? PURPLE : COLORS.navy, [0.88, 1.44], [0.42, 0.115])}
       {tool('undo', '戻す', 'ひとつ前にもどす', GREY, [0.29, 1.305], [0.27, 0.115])}
       {tool('copy', '元の柄', '凧のもとの柄から始める', GREY, [0.58, 1.305], [0.27, 0.115])}
       {tool('blank', '白紙', 'まっ白にする', GREY, [0.87, 1.305], [0.27, 0.115])}
-      <Words size={0.042} at={[0.17, 1.17]} color={GREY} left>絵は3枚まで残せます</Words>
-      {Array.from({ length: SLOTS }, (_, i) => tool(`slot${i}`, `${i + 1}枚め`, `${i + 1}枚めの絵`, slot === i ? GREEN : GREY, [0.29 + i * 0.29, 1.07], [0.27, 0.115]))}
-      {tool('apply', on ? 'はってあります' : 'この絵を凧にはる', 'いまの凧にはる', on ? GREEN : COLORS.red, [0.58, 0.86], [0.85, 0.18])}
+      {!upright && <Words size={0.042} at={[0.17, 1.17]} color={GREY} left>絵は3枚まで残せます</Words>}
+      {!upright && Array.from({ length: SLOTS }, (_, i) => tool(`slot${i}`, `${i + 1}枚め`, `${i + 1}枚めの絵`, slot === i ? GREEN : GREY, [0.29 + i * 0.29, 1.07], [0.27, 0.115]))}
+      {tool('apply', upright ? (on ? 'はった' : '凧にはる') : on ? 'はってあります' : 'この絵を凧にはる', 'いまの凧にはる', on ? GREEN : COLORS.red, [0.58, 0.86], [0.85, 0.18])}
       {mousing && tool('close', 'とじる', '絵をかくのをおえる', GREY, [0.58, 0.695], [0.85, 0.1])}
     </Frame></group>
   )

@@ -1,6 +1,6 @@
 /**
  * What makes one come back: deeds and what they open, painting, and kite fighting.
- *   tsx tests/e2e/again.ts [paint|deeds|duel]
+ *   tsx tests/e2e/again.ts [paint|finger|deeds|duel]
  */
 import { check, easy, launch, open, out, push, sim } from './common'
 
@@ -38,6 +38,7 @@ if (part === 'paint') {
   await page.waitForTimeout(500)
   check('one can walk up to the easel', there)
   await push(page, 'kitelab-paint-blank')
+  const place = await get<number[]>(one, `${canvas}.getWorldPosition(r.tip.clone()).toArray()`)
   const mode = () => has(one, '板の外を押しても', 5), look = () => get<number[]>(one, `r.root.__r3f.root.getState().camera.getWorldQuaternion(r.active.turn.clone()).toArray()`)
   const move = async (dx: number, dy: number, steps = 10) => { for (let i = 0; i < steps; i += 1) { await turn(dx / steps, dy / steps); await page.waitForTimeout(60) } }
   // The platform tells of a press only when the button is up again: a stroke has to begin before that.
@@ -66,6 +67,11 @@ if (part === 'paint') {
   await page.mouse.down(); await page.waitForTimeout(200)
   await go('kitelab-paint-canvas', 0.3)
   await page.mouse.up()
+  await go('kitelab-paint-canvas', -0.45)
+  await page.waitForTimeout(500)
+  const drift = await one.page.evaluate(`import(performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/src/platform/mouse.ts'))).then(({ freeMouse: m }) => {
+    let t = kitelab.root, dot; while (t.parent) t = t.parent; t.traverse((o) => { if (o.renderOrder === 11) dot = o }); const w = dot.getWorldPosition(kitelab.tip.clone()).project(kitelab.root.__r3f.root.getState().camera); return Math.hypot(w.x - m.at.x, w.y - m.at.y) })`) as number
+  check('the pointer is drawn just where it paints', drift < 0.004, drift)
   await page.screenshot({ path: `${out}/again-mouse.png` })
   for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('1'); i += 1) await page.waitForTimeout(500)
   const dark = [...((await kept(one))?.arts[0] ?? '')].filter((c) => c === '1').length
@@ -74,7 +80,7 @@ if (part === 'paint') {
   await page.mouse.down(); await page.mouse.up()
   const back = await has(one, '絵を押すと、大きく', 10)
   await page.waitForTimeout(600)
-  check('closed it stands in its place, and the view turns again', back && await has(one, '絵を押すと、大きく', 1) && await get(one, `${canvas}.getWorldPosition(r.tip.clone()).distanceTo(r.eye) > 1.2`))
+  check('closed it stands in its place, and the view turns again', back && await has(one, '絵を押すと、大きく', 1) && (await get<number[]>(one, `${canvas}.getWorldPosition(r.tip.clone()).toArray()`)).every((v, i) => Math.abs(v - place[i]!) < 0.001), [back, await has(one, '絵を押すと、大きく', 1), await get(one, `[${canvas}.getWorldPosition(r.tip.clone()).toArray(), r.eye.toArray()]`)])
   await turn(60, 0); await page.waitForTimeout(300)
   check('with the mouse', (await look()).some((v, i) => Math.abs(v - before[i]!) > 0.01))
   await page.screenshot({ path: `${out}/again-paint.png` })
@@ -92,6 +98,45 @@ if (part === 'paint') {
   for (let i = 0; i < 30 && !came; i += 1) { came = await known() as boolean; await third.page.waitForTimeout(500) }
   check('and get it', came)
   check('no errors', one.errors.length + other.errors.length + third.errors.length === 0, [...one.errors, ...other.errors, ...third.errors].slice(0, 5))
+} else if (part === 'finger') {
+  const phone = await browser.newContext({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true })
+  const one = await open(phone, '?login'), { page } = one, cdp = await phone.newCDPSession(page)
+  const spot = (id: string, dx = 0, dy = 0) => get<{ x: number; y: number }>(one, `(() => { let t = r.root, hit; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === '${id}') hit = o }); const st = r.root.__r3f.root.getState(), b = st.gl.domElement.getBoundingClientRect(), w = hit.localToWorld(r.tip.clone().set(${dx}, ${dy}, 0)).project(st.camera); return { x: b.left + (w.x + 1) / 2 * b.width, y: b.top + (1 - w.y) / 2 * b.height } })()`)
+  const touch = (type: string, at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: at ? [at] : [] })
+  const tap = async (id: string) => { const at = await spot(id); const down = touch('touchStart', at); await new Promise((done) => { setTimeout(done, 40) }); await Promise.all([down, touch('touchEnd')]); await page.waitForTimeout(700) }
+  // Up to the easel, with the eyes kept on it.
+  await get(one, `(() => { let t = r.root, c; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === 'kitelab-paint-canvas') c = o }); const to = c.getWorldPosition(r.tip.clone()), cam = r.root.__r3f.root.getState().camera
+    window.hold = setInterval(() => { if (!window.free) cam.lookAt(to) }, 5); window.away = () => Math.hypot(to.x - r.eye.x, to.z - r.eye.z); return 0 })()`)
+  await page.waitForTimeout(300)
+  const away = () => page.evaluate('window.away()') as Promise<number>
+  for (let i = 0; i < 60 && await away() > 2.4; i += 1) { await page.keyboard.down('w'); await page.waitForTimeout(await away() > 5 ? 400 : 100); await page.keyboard.up('w'); await page.waitForTimeout(100) }
+  for (let i = 0; i < 20 && await away() < 1.5; i += 1) { await page.keyboard.down('s'); await page.waitForTimeout(60); await page.keyboard.up('s'); await page.waitForTimeout(200) }
+  check('one can walk up to the easel', await away() <= 3.2, await away())
+  await page.waitForTimeout(500)
+  const look = () => get<number[]>(one, `r.root.__r3f.root.getState().camera.quaternion.toArray()`)
+  check('a phone is told to tap', await has(one, '板をタップすると'))
+  await tap('kitelab-paint-canvas')
+  await get(one, '(window.free = true, 0)')
+  check('a tap brings the picture up as wide as the screen', await (async () => { const a = await spot('kitelab-paint-canvas', -0.5), b = await spot('kitelab-paint-canvas', 0.5); return b.x - a.x > 280 && Math.abs(a.y - b.y) < 2 })(), [await spot('kitelab-paint-canvas', -0.5), await spot('kitelab-paint-canvas', 0.5)])
+  await tap('kitelab-paint-blank'); await tap('kitelab-paint-ink1')
+  await page.screenshot({ path: `${out}/again-finger-0.png` })
+  const before = await look(), from = await spot('kitelab-paint-canvas', -0.3, 0.1), to = await spot('kitelab-paint-canvas', 0.3, 0.1)
+  await touch('touchStart', from); await page.waitForTimeout(150)
+  for (let i = 1; i <= 12; i += 1) { await touch('touchMove', { x: from.x + (to.x - from.x) * i / 12, y: from.y }); await page.waitForTimeout(60) }
+  await touch('touchEnd'); await page.waitForTimeout(500)
+  for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('1'); i += 1) await page.waitForTimeout(500)
+  const art = (await kept(one))?.arts[0] ?? '', row = [...art].findIndex((c) => c === '1'), dark = [...art].filter((c) => c === '1').length
+  check('a finger drawn over it leaves a line, in the colour tapped', dark >= 12 && dark <= 24, [dark, row])
+  check('where the finger went', Math.floor(row / 24) === 14, Math.floor(row / 24))
+  check('and the view does not turn', (await look()).every((v, i) => Math.abs(v - before[i]!) < 1e-4))
+  await page.screenshot({ path: `${out}/again-finger.png` })
+  await tap('kitelab-paint-apply')
+  check('it is on the kite', await until(one, 'r.design.paint !== 0'))
+  await tap('kitelab-paint-close')
+  check('closed, all is as before', await has(one, '板をタップすると'))
+  await touch('touchStart', { x: 200, y: 300 }); await touch('touchMove', { x: 260, y: 300 }); await touch('touchEnd'); await page.waitForTimeout(300)
+  check('and a finger looks round again', (await look()).some((v, i) => Math.abs(v - before[i]!) > 0.01))
+  check('no errors', one.errors.length === 0, one.errors.slice(0, 5))
 } else if (part === 'deeds') {
   const one = await open(context, '?login')
   check('nothing is done at first, and what is closed says how it opens', /0 \/ 18/.test(await words(one)) && /「連なる」を達成/.test(await words(one)))
