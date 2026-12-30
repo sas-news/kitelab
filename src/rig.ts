@@ -6,6 +6,7 @@ import { type Snag, type Tangle, buildKite, lineFor, type CameraMount, usualDesi
 import { EDGE, heightAt, type Land } from './land'
 import { type Place, placeAt, PLACES, rampart, buildings } from './places'
 import type { Knot } from './tangles'
+import { riseAt } from './town/country'
 import { Euler, type Object3D, Vector3, Quaternion, type WebGLRenderTarget } from 'three'
 import { REEL_HEIGHT, WIND_LEVELS } from './constants'
 
@@ -257,6 +258,8 @@ export interface Rig extends OfFlight {
   heft: boolean
   /** Deeds done, for the sound of it. */
   cheers: number
+  /** A kite to set out as soon as whoever has one of the player's too many has put it away: that one's tag, and until when to wait. */
+  want: { design: KiteDesign; tag: number; until: number; asked: boolean } | null
   /** Others' lines cut by the player's. */
   cuts: number
   /** The last few of them, on rolls that are used again in turn; `mapped` tells those in the better graphics. */
@@ -284,8 +287,12 @@ export interface Rig extends OfFlight {
   aimed: Object3D | null
 }
 
-/** Beyond where one can walk the hollow rises: a kite that comes down out there lies on its slope. The country round the town is flat for as far as any line goes. */
-export const groundOf = (land: Land | null, x: number, z: number): number => (land === null || Math.hypot(x, z) < EDGE || placeAt(x) !== PLACES.field ? 0 : Math.max(0, heightAt(land, x, z)))
+/** Beyond where one can walk the hollow rises, and so does the plain some way from the town: a kite that comes down out there lies on its slope. */
+export function groundOf(land: Land | null, x: number, z: number): number {
+  const place = placeAt(x)
+  if (place === PLACES.town) return riseAt(x - place.x, z)
+  return land === null || Math.hypot(x, z) < EDGE ? 0 : Math.max(0, heightAt(land, x, z))
+}
 
 /** The same everywhere, so that a shared clock is all it takes to share the weather. */
 const SEED = 20261
@@ -298,7 +305,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), trial: false, heft: true, cheers: 0, cuts: 0, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), trial: false, heft: true, cheers: 0, cuts: 0, want: null, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: false, lineScale: 1,
   }
@@ -547,4 +554,6 @@ export function easeWeather(rig: Rig, delta: number): void {
   rig.wind.centre.z = rig.others > 0 ? 0 : rig.tip.z
 }
 
-export const DEFAULT_WIND = WIND_LEVELS[1].speed
+export const DEFAULT_WIND = WIND_LEVELS[2].speed
+/** Which of them it is, or is nearest to. */
+export const windLevel = (rig: Rig): number => WIND_LEVELS.reduce((best, l, i) => (Math.abs(l.speed - rig.goal.speed) < Math.abs(WIND_LEVELS[best]!.speed - rig.goal.speed) ? i : best), 0)

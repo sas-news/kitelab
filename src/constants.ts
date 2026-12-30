@@ -7,10 +7,13 @@ export const FONT_PATH = 'fonts/KiteLab-JP-Sans.ttf'
 /** For the letters on kites: broad and sharp, as painted ones are. */
 export const BRUSH_PATH = 'fonts/ReggaeOne-Regular.woff'
 
+/** Only so many, and with names, so that people can tell each other what they fly in. */
 export const WIND_LEVELS = [
-  { label: 'よわい', speed: 3.8 },
+  { label: 'そよ風', speed: 3 },
+  { label: '弱い', speed: 4.2 },
   { label: 'ふつう', speed: 5.5 },
-  { label: 'つよい', speed: 8.5 },
+  { label: '強い', speed: 8.5 },
+  { label: '暴風', speed: 12 },
 ] as const
 
 export const SKY_LEVELS = [

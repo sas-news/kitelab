@@ -148,17 +148,19 @@ const find = (id: string) => page.evaluate(`(() => {
   return { yaw: Math.atan2(local.x, -local.z), pitch: Math.atan2(local.y, Math.hypot(local.x, local.z)),
     at: at.toArray(), eye: eye.toArray(), aimed: r.aimed?.userData.id ?? null }
 })()`) as Promise<{ yaw: number; pitch: number; at: number[]; eye: number[]; aimed: string | null }>
-/** The wind that is written on the track where the crosshair, or the left hand's beam, meets it. */
-const pointedWind = (hand = false) => page.evaluate(`(() => {
+/** The strength of the line that is written on the track where the crosshair, or the left hand's beam, meets it. */
+const pointedAt = (hand = false) => page.evaluate(`(() => {
   const r = window.kitelab; let top = r.root; while (top.parent) top = top.parent
-  let pad; top.traverse((o) => { if (o.userData.id === 'kitelab-wind') pad = o })
+  let pad; top.traverse((o) => { if (o.userData.id === 'kitelab-strength') pad = o })
   pad.updateWorldMatrix(true, false)
   const camera = r.root.__r3f.root.getState().camera, V = r.tip.constructor
   const from = ${hand} ? r.hands.left.ray.origin.clone() : camera.getWorldPosition(new V()), way = ${hand} ? r.hands.left.ray.direction.clone() : camera.getWorldDirection(new V())
   const a = pad.worldToLocal(from.clone()), b = pad.worldToLocal(from.add(way)), k = a.z / (a.z - b.z)
-  return Math.min(15, Math.max(0.5, 0.5 + 14.5 * (0.5 + (a.x + (b.x - a.x) * k) / 0.56)))
+  return Math.min(2.1, Math.max(0.2, 0.2 + 1.9 * (0.5 + (a.x + (b.x - a.x) * k) / 0.7)))
 })()`) as Promise<number>
-const windChoice = () => page.evaluate('window.kitelab.goal.speed') as Promise<number>
+const choice = () => page.evaluate('window.kitelab.unbreakable ? 2.1 : window.kitelab.lineScale') as Promise<number>
+// A slider of the player's own, on the second page.
+if (device !== 'mobile') { await push('kitelab-page'); await page.evaluate('(() => { const r = window.kitelab; r.unbreakable = false; r.lineScale = 0.5; r.revision += 1 })()'); await page.waitForTimeout(800) }
 if (device === 'desktop') {
   // Headless pointer lock reports positions rather than movements, so send the movement itself.
   const turnTo = async (yaw: number, pitch: number) => {
@@ -168,10 +170,10 @@ if (device === 'desktop') {
     await page.evaluate('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))')
   }
   const aim = async () => {
-    let target = await find('kitelab-wind')
-    for (let i = 0; i < 20 && (target.aimed !== 'kitelab-wind' || Math.hypot(target.yaw, target.pitch) > 0.012); i += 1) {
+    let target = await find('kitelab-strength')
+    for (let i = 0; i < 20 && (target.aimed !== 'kitelab-strength' || Math.hypot(target.yaw, target.pitch) > 0.012); i += 1) {
       await turnTo(target.yaw, target.pitch)
-      target = await find('kitelab-wind')
+      target = await find('kitelab-strength')
       if (process.env.VERBOSE) console.log(target.yaw, target.pitch, target.aimed)
     }
     return target
@@ -180,21 +182,21 @@ if (device === 'desktop') {
   await page.mouse.move(400, 230)
   await page.waitForTimeout(200)
   const target = await aim()
-  check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-wind', target)
+  check('a board button can be aimed at with the reel in hand', target.aimed === 'kitelab-strength', target)
   await shot('1b-aiming')
-  const meant = await pointedWind()
+  const meant = await pointedAt()
   await page.mouse.click(400, 230)
   await page.waitForTimeout(600)
-  check('a tap beside the knob brings it there, and does nothing to the reel', Math.abs(meant - 7.75) < 0.8 && Math.abs(await windChoice() - meant) < 0.6 && (await state()).phase === 'ready', [await windChoice(), meant])
+  check('a tap beside the knob brings it there, and does nothing to the reel', Math.abs(meant - 1.15) < 0.11 && Math.abs(await choice() - meant) < 0.08 && (await state()).phase === 'ready', [await choice(), meant])
   // A hand's breadth to the right: where one points is where it goes.
   {
-    const middle = await windChoice()
+    const middle = await choice()
     await aim()
     await turnTo(0.09, 0)
-    const wanted = await pointedWind()
+    const wanted = await pointedAt()
     await page.mouse.click(400, 230)
     await page.waitForTimeout(600)
-    check('and just there', wanted > middle + 1.5 && Math.abs(await windChoice() - wanted) < 0.6, [middle, await windChoice(), wanted])
+    check('and just there', wanted > middle + 0.2 && Math.abs(await choice() - wanted) < 0.08, [middle, await choice(), wanted])
     await aim()
     await page.mouse.click(400, 230)
     await page.waitForTimeout(600)
@@ -202,29 +204,29 @@ if (device === 'desktop') {
   // Held down, the knob goes along with the view, also when that strays off the board; let go, it stays.
   // The click has moved the headless mouse, and with it the view.
   await aim()
-  const was = await windChoice()
+  const was = await choice()
   await page.mouse.down()
   await page.waitForTimeout(500)
-  check('taking hold of it moves nothing', await windChoice() === was, [was, await windChoice()])
+  check('taking hold of it moves nothing', await choice() === was, [was, await choice()])
   await turnTo(0.09, 0.05)
-  const moved = await windChoice()
-  check('held down, the slider comes along', moved > was + 1, [was, moved])
+  const moved = await choice()
+  check('held down, the slider comes along', moved > was + 0.13, [was, moved])
   await turnTo(-0.05, 0.02)
-  const less = await windChoice()
-  check('both ways', less < moved - 0.4, [moved, less])
+  const less = await choice()
+  check('both ways', less < moved - 0.05, [moved, less])
   await page.mouse.up()
   await page.waitForTimeout(300)
   await turnTo(-0.1, 0)
   await page.waitForTimeout(1500)
-  check('and let go it stays', await windChoice() === less, [less, await windChoice()])
+  check('and let go it stays', await choice() === less, [less, await choice()])
   // Empty-handed the platform tells of a press only when the button is up again: the slider may not wait for that.
   await page.keyboard.press('g')
   await page.waitForFunction('!window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)
-  const deaf = (on: boolean) => page.evaluate(`(() => { let t = window.kitelab.root; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === 'kitelab-wind') { window.pressed ??= o.userData.onInteract; o.userData.onInteract = ${on} ? () => {} : window.pressed } }) })()`)
+  const deaf = (on: boolean) => page.evaluate(`(() => { let t = window.kitelab.root; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === 'kitelab-strength') { window.pressed ??= o.userData.onInteract; o.userData.onInteract = ${on} ? () => {} : window.pressed } }) })()`)
   await aim(); await deaf(true)
-  const free = await windChoice()
+  const free = await choice()
   await page.mouse.down(); await page.waitForTimeout(400); await turnTo(0.09, 0.03); await page.waitForTimeout(300)
-  check('with empty hands it is dragged too', await windChoice() > free + 1, [free, await windChoice()])
+  check('with empty hands it is dragged too', await choice() > free + 0.13, [free, await choice()])
   await turnTo(-0.05, 0); await page.mouse.up(); await deaf(false); await page.waitForTimeout(300)
   await page.keyboard.press('g')
   await page.waitForFunction('window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)
@@ -232,11 +234,11 @@ if (device === 'desktop') {
   const kite = await find('kitelab-kite-apply')
   await turnTo(kite.yaw - 0.45, 0.35)
   await page.waitForTimeout(600)
-  check('looking away gives clicks back to the reel', (await find('kitelab-wind')).aimed === null)
+  check('looking away gives clicks back to the reel', (await find('kitelab-strength')).aimed === null)
 }
 if (device === 'vr') {
   // The free hand: put the left controller right in front of the button, facing it.
-  const target = await find('kitelab-wind')
+  const target = await find('kitelab-strength')
   await page.evaluate(`(() => {
     const c = window.headset.controllers.left, h = window.headset.position
     const at = ${JSON.stringify(target.at)}, eye = ${JSON.stringify(target.eye)}
@@ -256,27 +258,31 @@ if (device === 'vr') {
     })()`)
     await page.waitForTimeout(400)
   }
-  const pointed = await pointedWind(true)
-  for (let i = 0; i < 4 && await windChoice() === 5.5; i += 1) {
+  const pointed = await pointedAt(true)
+  for (let i = 0; i < 4 && await choice() === 0.5; i += 1) {
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
     await page.waitForTimeout(700)
     await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
     await page.waitForTimeout(500)
   }
-  check('the free hand works the board while the other holds the reel', Math.abs(await windChoice() - pointed) < 0.8 && (await state()).held, [await windChoice(), pointed])
-  const before = await windChoice()
+  check('the free hand works the board while the other holds the reel', Math.abs(await choice() - pointed) < 0.11 && (await state()).held, [await choice(), pointed])
+  const before = await choice()
   await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 1)")
   await page.waitForTimeout(700)
   await page.evaluate('window.headset.controllers.left.position.x += 0.12')
   await page.waitForTimeout(500)
   await page.evaluate("window.headset.controllers.left.updateButtonValue('trigger', 0)")
   await page.waitForTimeout(500)
-  const dragged = await windChoice()
-  check('with the trigger held, the slider comes along', dragged > before + 1, [before, dragged])
+  const dragged = await choice()
+  check('with the trigger held, the slider comes along', dragged > before + 0.13, [before, dragged])
   await page.evaluate('window.headset.controllers.left.position.x -= 0.2')
   await page.waitForTimeout(500)
-  check('and stays when it is let go', await windChoice() === dragged, [dragged, await windChoice()])
+  check('and stays when it is let go', await choice() === dragged, [dragged, await choice()])
 }
+if (device !== 'mobile') { await push('kitelab-page'); await page.evaluate('(() => { const r = window.kitelab; r.unbreakable = true; r.lineScale = 1 })()'); await page.waitForTimeout(500) }
+await push('kitelab-wind3'); await page.waitForTimeout(300)
+check('the wind is chosen by its name', await page.evaluate('window.kitelab.goal.speed') === 8.5)
+await push('kitelab-wind2'); await page.waitForTimeout(300)
 {
   await fairWeather()
   await page.evaluate('window.kitelab.goal.speed = 5.5')

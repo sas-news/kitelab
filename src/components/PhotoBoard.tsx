@@ -10,6 +10,7 @@ import { PHOTOS } from '../lobby'
 import type { Rig } from '../rig'
 import { Screen } from './KapStudio'
 import { BoardButton } from './SignBoard'
+import { Steady } from './Steady'
 import { Surface } from './Surface'
 
 const GREY = '#59656d', FRAME = '#39464f', WOOD = '#8a5f3b', POST = '#6b472c', ROOF = '#4a5a63', GREEN = '#4d7f52'
@@ -160,11 +161,13 @@ export function PhotoBoard({ rig }: { rig: Rig }) {
     <group position={[side * 1.86, 0, 0]} rotation={[0, side * -0.42, 0]}>
       <group position={[side * 0.93, 0, 0]}>
         <Panel width={1.8} from={0.84} to={2.98} />
+        <Steady>
         {Array.from({ length: ON_WING }, (_, i) => {
           const n = i + (side > 0 ? ON_WING : 0)
           return <Thumb key={n} n={n} photo={list[now * PAGE + n] ?? null} chosen={list[now * PAGE + n]?.seq === seq} at={[i % 2 ? 0.42 : -0.42, 2.66 - Math.floor(i / 2) * 0.575]} onPress={enlarge} />
         })}
         {children}
+        </Steady>
       </group>
     </group>
   )
@@ -177,7 +180,8 @@ export function PhotoBoard({ rig }: { rig: Rig }) {
       {/* A little roof, as over any village notice board. */}
       {[-1, 1].map((side) => <mesh key={side} position={[0, 3.62, side * 0.24 - 0.05]} rotation={[side * 0.5, 0, 0]}><boxGeometry args={[4.3, 0.06, 0.62]} /><Surface color={ROOF} /></mesh>)}
       <mesh position={[0, 3.42, 0.02]}><boxGeometry args={[1.7, 0.27, 0.06]} /><Surface color={COLORS.paper} kind="paper" glow={0.6} /></mesh>
-      <group position={[0, 0, 0.045]}>{text('みんなの写真', 0.17, 0, 3.415, COLORS.red)}</group>
+      <Steady z={0.045}>{text('みんなの写真', 0.17, 0, 3.415, COLORS.red)}</Steady>
+      <Steady>
       <Picture texture={picture} at={[0, 2.35]} width={BIG} />
       {!shown && text(photos === null ? '写真を読みこんでいます…' : 'まだ写真がありません\n凧にカメラをつけて、最初の1枚をどうぞ', 0.11, 0, 2.35, COLORS.paper)}
       {shown && <Name value={`${short(shown.name || 'だれか', 16)}　${day(shown.at)}`} size={0.085} at={[-BIG / 2, 1.31]} left />}
@@ -194,6 +198,7 @@ export function PhotoBoard({ rig }: { rig: Rig }) {
           </Interactable>
         )
       })}
+      </Steady>
       {wing(-1, text('写真を押すと、まんなかに大きく映ります', 0.062, 0, 0.98, GREY))}
       {wing(1, pages > 1 ? <>
         <BoardButton id="kitelab-photos-back" label="まえ" hint="まえの写真" color={GREEN} at={[-0.55, 0.985]} size={[0.5, 0.14]} onPress={turn} />
@@ -212,8 +217,9 @@ function OwnersDown({ me, onPress }: { me: string; onPress: () => void }) {
 
 function Panel({ width, from, to }: { width: number; from: number; to: number }) {
   return <>
-    <mesh position={[0, (from + to) / 2, -0.03]}><boxGeometry args={[width, to - from, 0.05]} /><Surface color={WOOD} kind="wood" /></mesh>
-    <mesh position={[0, (from + to) / 2, -0.02]}><boxGeometry args={[width - 0.1, to - from - 0.1, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.6} /></mesh>
+    <mesh position={[0, (from + to) / 2, -0.05]}><boxGeometry args={[width, to - from, 0.05]} /><Surface color={WOOD} kind="wood" /></mesh>
+    {/* The paper has a front only: from behind it would glitter through the wood. */}
+    <mesh position={[0, (from + to) / 2, 0]}><planeGeometry args={[width - 0.1, to - from - 0.1]} /><Surface color={COLORS.paper} kind="paper" glow={0.6} /></mesh>
     {[-1, 1].map((side) => <mesh key={side} position={[side * (width / 2 - 0.12), from / 2, -0.05]}><boxGeometry args={[0.09, from, 0.09]} /><Surface color={POST} kind="wood" /></mesh>)}
   </>
 }

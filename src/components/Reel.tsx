@@ -12,6 +12,7 @@ import { canTake, gripOf, stepAside, takeOver } from '../together'
 import { useLook } from '../graphics'
 import { InPlace } from './InPlace'
 import { ReelModel } from './ReelModel'
+import { Steady } from './Steady'
 import { Surface } from './Surface'
 import { StatusPanel } from './StatusPanel'
 
@@ -216,6 +217,7 @@ function Label({ rig, waiting, of, owner }: { rig: Rig; waiting: boolean; of: { 
   })
   return (
     <group ref={tag}>
+      <Steady>
       {guides && <mesh>
         <boxGeometry args={[0.4, 0.17, 0.015]} />
         <Surface color={COLORS.paper} kind="paper" glow={0.4} />
@@ -225,6 +227,7 @@ function Label({ rig, waiting, of, owner }: { rig: Rig; waiting: boolean; of: { 
         textAlign="center" anchorY="middle" position={[0, 0, 0.012]}
       >{`${CONTROL_WORDS[vr ? 'vr' : detectFlatDevice()].grab}で\n${owner !== null ? '引きつぐ' : waiting ? '持つと凧が揚がる' : 'リールを持つ'}`}</Text>}
       {title !== '' && <Text fontSize={0.036} color={COLORS.ink} outlineColor={COLORS.paper} outlineWidth="12%" anchorY="bottom" position={[0, 0.095, 0.012]}>{title}</Text>}
+      </Steady>
     </group>
   )
 }

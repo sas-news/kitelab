@@ -28,12 +28,14 @@ import { SignBoard } from './components/SignBoard'
 import { Spare } from './components/Spare'
 import { Whereabouts } from './components/Whereabouts'
 import { Simulate } from './components/Simulate'
+import { Steadier } from './components/Steady'
 import { SPAWN } from './constants'
 import { Keeper } from './deeds'
 import { type Graphics, HOURS, isHour, LookContext, type Look } from './graphics'
 import { sameDesign } from './kites'
 import { placeAt } from './places'
-import { activate, addFlight, createRig, DEFAULT_WIND, type Flight, introduce, markOf, removeFlight, setCamera, setKite, type Rig } from './rig'
+import { setOut } from './together'
+import { activate, announce, createRig, DEFAULT_WIND, type Flight, introduce, markOf, removeFlight, setCamera, setKite, type Rig } from './rig'
 
 export interface WorldProps {
   position?: [number, number, number]
@@ -63,8 +65,8 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
     else setKite(rig.chosen, next)
     refresh()
   }, [rig])
-  const add = useCallback((next: KiteDesign) => { addFlight(rig, next) }, [rig])
-  const remove = useCallback(() => { removeFlight(rig, rig.chosen) }, [rig])
+  const add = useCallback((next: KiteDesign) => { if (!setOut(rig, next, performance.now() / 1000)) announce(rig, 'あなたの凧は3つとも、だれかが手に持っています') }, [rig])
+  const remove = useCallback(() => { if (!removeFlight(rig, rig.chosen)) announce(rig, '手に持っている凧は片づけられません') }, [rig])
   const choose = useCallback(() => {
     const { flights } = rig
     activate(rig, flights[(flights.indexOf(rig.chosen) + 1) % flights.length]!)
@@ -79,6 +81,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <SpawnPoint position={SPAWN} yaw={0} />
       {/* Order matters: the HUD poses the reel, the simulation reads it, the rest draws. */}
       <SharedSky rig={rig} />
+      <Steadier />
       <KiteGrab key={`${rig.tag}${design.shape}${design.size}`} rig={rig} />
       <LineGrab rig={rig} />
       <FlatHud rig={rig} />
@@ -105,7 +108,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}>
         <KiteWorkshop
-          key={chosen.tag} rig={rig} design={chosen.design} number={rig.flights.indexOf(chosen) + 1} count={rig.flights.length}
+          key={chosen.tag} rig={rig} keeper={keeper} design={chosen.design} number={rig.flights.indexOf(chosen) + 1} count={rig.flights.length}
           onApply={apply} onAdd={add} onRemove={remove} onChoose={choose}
         />
       </Suspense>

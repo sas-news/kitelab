@@ -3,10 +3,10 @@ import { useInstanceEvent } from '@xrift/world-components'
 import { memo, useRef } from 'react'
 import type { Group } from 'three'
 import { encode, type Peer, sendRate } from '../net'
-import { MOST_FLIGHTS, type Rig } from '../rig'
+import { addFlight, canAdd, Flight, markOf, MOST_FLIGHTS, removeFlight, type Rig } from '../rig'
 import { placeAt } from '../places'
 import { reportOf } from '../tangles'
-import { Helpers, isPullWord, leave, type PullWord, receive, roll, Tidier, tidy } from '../together'
+import { Helpers, isPullWord, leave, oldest, type PullWord, putAway, receive, roll, Tidier, tidy } from '../together'
 import { Kite } from './Kite'
 import { KapRig } from './KapRig'
 import { InPlace } from './InPlace'
@@ -35,6 +35,7 @@ export function Others({ rig }: { rig: Rig }) {
   const pull = useInstanceEvent<PullWord>('kitelab-pull', ({ payload, senderId }) => {
     if (senderId && isPullWord(payload)) state.current.helpers.hear(rig, payload, senderId, seconds())
   })
+  const askBack = useInstanceEvent<number>('kitelab-put-away', ({ payload, senderId }) => { if (senderId) putAway(rig, payload, markOf(senderId)) })
   useInstanceEvent('user-left', ({ userId }) => {
     let changed = false
     for (const peer of [...peers.values()]) if (peer.owner === userId) { leave(rig, peer); changed = true }
@@ -73,6 +74,13 @@ export function Others({ rig }: { rig: Rig }) {
     for (const [hand, tag] of s.hands) if (rig.pulls.get(hand as 'flat')?.tag !== tag) pull({ tag, hand, along: 1, at: null })
     s.hands = new Map([...rig.pulls].map(([hand, { tag }]) => [hand, tag]))
 
+    if (rig.want) {
+      const { want } = rig
+      if (!want.asked) { want.asked = true; askBack(want.tag) }
+      const more = !peers.has(want.tag) && !canAdd(rig) ? oldest(rig) : null
+      if (more) { want.tag = more.tag; want.asked = false; if (more instanceof Flight) removeFlight(rig, more) }
+      if (canAdd(rig)) { rig.want = null; addFlight(rig, want.design) } else if (now > want.until) rig.want = null
+    }
     if (now - s.checked > 0.25) { s.checked = now; s.tidier.update(rig, now); if (tidy(rig, now)) rig.refresh() }
   })
 

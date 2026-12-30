@@ -3,6 +3,7 @@ import { useXRift } from '@xrift/world-components'
 import { type ReactNode, Suspense } from 'react'
 import { COLORS, FONT_PATH } from '../constants'
 import type { Stand } from '../lobby'
+import { Steady } from './Steady'
 import { Surface } from './Surface'
 
 /** A board on two posts, like all the others in the lobby. */
@@ -13,7 +14,7 @@ export function Frame({ stand, width, from, to, children }: { stand: Stand; widt
         <mesh key={side} position={[side * (width / 2 - 0.05), to / 2, -0.08]}><cylinderGeometry args={[0.03, 0.035, to, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
       ))}
       <mesh position={[0, (from + to) / 2, -0.02]}><boxGeometry args={[width, to - from, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
-      {children}
+      <Steady>{children}</Steady>
     </group>
   )
 }

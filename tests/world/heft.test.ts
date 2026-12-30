@@ -5,6 +5,8 @@ import { ROUND, RINGS, radiusOf } from '../../src/land'
 import { Heft } from '../../src/heft'
 import { DESIGN_SLIDES, warning } from '../../src/kites'
 import { addFlight, createRig, groundOf } from '../../src/rig'
+import { groundAt } from '../../src/town/country'
+import { MIDDLE } from '../../src/town/plan'
 import { partOf, valueAt } from '../../src/settings'
 
 describe('the pull on a flat screen', () => {
@@ -41,7 +43,7 @@ describe('kites far apart on one line', () => {
 describe('land that rises', () => {
   const land = { heights: Float32Array.from({ length: (RINGS + 1) * ROUND }, (_, i) => Math.max(0, radiusOf(Math.floor(i / ROUND)) - 220) * 0.3) } as never
   it('is flat where one can walk, and in the other place', () => {
-    expect(groundOf(land, 0, -200)).toBe(0); expect(groundOf(land, 0, -320)).toBeGreaterThan(20); expect(groundOf(land, 700, -320)).toBe(0); expect(groundOf(null, 0, -320)).toBe(0)
+    expect(groundOf(land, 0, -200)).toBe(0); expect(groundOf(land, 0, -320)).toBeGreaterThan(20); expect(groundOf(land, 700, -100)).toBe(0); expect(groundOf(land, 450, -500)).toBeCloseTo(Math.max(0, groundAt(-250, -500 - MIDDLE)), 0); expect(groundOf(land, 450, -500)).toBeGreaterThan(10); expect(groundOf(null, 0, -320)).toBe(0)
   })
   it('carries a kite that comes down on it', () => {
     const rig = createRig('normal', 6), { sim } = rig.session; rig.land = land

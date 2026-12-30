@@ -9,7 +9,7 @@ import { createLandmarks } from '../landmarks'
 import { Detail } from '../platform/detail'
 import { detectFlatDevice } from '../platform/device'
 import { LONG, LONG_FROM } from '../town/country'
-import { BACK, RADIUS, THICK, WALL } from '../town/plan'
+import { BACK, inside, RADIUS, THICK, WALL } from '../town/plan'
 import { lensOnly } from '../platform/view'
 import { AIR, createUniforms, f, PLACE, type Uniforms } from '../shading'
 import { PLACES, placeAt } from '../places'
@@ -19,6 +19,8 @@ import { createTown } from '../town/build'
 
 /** From this height on, a lens may see over the rim. */
 const ABOVE = 7
+/** From here outward the hollow no longer hides what is beyond it. */
+const RIM = 260
 /** What is drawn first, before the near things and with a depth of its own; the sky goes before that. */
 const FIRST = -8, SKY = { first: -10, last: 5 }
 function landMaterial(uniforms: Uniforms, real: boolean, far: boolean, walled = false): ShaderMaterial {
@@ -323,7 +325,9 @@ export function Landscape({ rig, turf, onReady }: { rig: Rig; /** Given for the 
     const show = (lens: PerspectiveCamera | null) => {
       if (lens) { eye.setFromMatrixPosition(lens.matrixWorld); way.set(0, 0, -1).transformDirection(lens.matrixWorld) }
       const at = lens ? eye : own, here = rig.root ? rig.root.worldToLocal(local.copy(at)) : at, away = placeAt(here.x).id === 'town'
-      const over = lens !== null && eye.y > ABOVE, field = over && !away
+      // A camera that has come down out there is low, and has the land all round it.
+      const out = away ? inside(here.x - PLACES.town.x, here.z) < 0 : Math.hypot(here.x, here.z) > RIM
+      const over = lens !== null && (eye.y > ABOVE || out), field = over && !away
       // Looking steeply down or up, a picture takes in every direction.
       const level = Math.hypot(way.x, way.z), half = lens && level > 0.66 ? Math.atan(Math.tan(lens.fov * Math.PI / 360) * Math.hypot(1, lens.aspect)) / level : Math.PI, bearing = Math.atan2(way.x, -way.z)
       if (field) { outlook.move(eye); marks.move(uniforms.uTime.value) }

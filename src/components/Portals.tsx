@@ -11,6 +11,7 @@ import { PLACE_LIST, type Place, PLACES } from '../places'
 import { forEyesOnly, renderView } from '../platform/view'
 import type { Rig } from '../rig'
 import { InPlace } from './InPlace'
+import { Steady } from './Steady'
 import { Surface } from './Surface'
 
 /** At the same spot in either place, so that one knows where to find the way back: ahead and to the left, over the board. */
@@ -125,8 +126,10 @@ function Portal({ rig, from, to }: { rig: Rig; from: Place; to: Place }) {
       <group ref={pane} position={[0, 0.08, 0.02]}><mesh geometry={state.door}><meshBasicMaterial key={String(real)} color="#5f7f96" toneMapped={real} fog={false} /></mesh></group>
       <mesh position={[0, 0.08, -0.02]} rotation={[0, Math.PI, 0]} geometry={state.door}><Surface color="#6d6557" /></mesh>
       <mesh position={[0, TALL + 0.98, 0.1]}><boxGeometry args={[3.3, NOTES[to.id] && guides ? 0.78 : 0.52, 0.06]} /><Surface color={COLORS.paper} kind="paper" glow={0.3} /></mesh>
-      <Text font={font} fontSize={0.27} color={COLORS.red} position={[0, TALL + (NOTES[to.id] && guides ? 1.1 : 0.98), 0.14]} anchorY="middle">{NAMES[to.id]}</Text>
-      {NOTES[to.id] !== '' && guides && <Text font={font} fontSize={0.135} color={COLORS.ink} position={[0, TALL + 0.79, 0.14]} anchorY="middle">{NOTES[to.id]}</Text>}
+      <Steady z={0.13}>
+      <Text font={font} fontSize={0.27} color={COLORS.red} position={[0, TALL + (NOTES[to.id] && guides ? 1.1 : 0.98), 0.01]} anchorY="middle">{NAMES[to.id]}</Text>
+      {NOTES[to.id] !== '' && guides && <Text font={font} fontSize={0.135} color={COLORS.ink} position={[0, TALL + 0.79, 0.01]} anchorY="middle">{NOTES[to.id]}</Text>}
+      </Steady>
     </group>
   )
 }

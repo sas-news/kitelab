@@ -3,7 +3,7 @@
  *   tsx tests/e2e/tools.ts [glasses|camera|cameras|edge|home|wheel|vr]
  */
 import { readFile } from 'node:fs/promises'
-import { TABLE } from '../../src/lobby'
+import { onTable } from '../../src/lobby'
 import { hang, check, easy, launch, open, out, push, sim, wearHeadset } from './common'
 
 const part = process.argv[2] ?? 'glasses'
@@ -83,7 +83,7 @@ if (part === 'glasses') {
   await page.waitForTimeout(2500)
   const nearer = await wheel(-2000)
   check('the wheel turns them wider and nearer', wider > 8 && wider < 12 && nearer === 20, [wider, nearer])
-  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! - (TABLE.at[0] - 0.02)) < 0.05, await all('glasses'))
+  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! - onTable(-0.3, 0.02).x) < 0.05, await all('glasses'))
   await page.keyboard.press('g')
   await page.waitForTimeout(500)
   check('and lets go of them', await get('r.tool === null'), await get('r.tool'))
@@ -271,7 +271,7 @@ if (part === 'home') {
   await push(page, 'kitelab-recall')
   await sim(page, 1)
   const reel = await get<number[]>('r.reel.getWorldPosition(r.tip.clone()).toArray()'), glasses = await all('glasses')
-  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! - (TABLE.at[0] - 0.02), glasses[0]!.at[2]! - (TABLE.at[2] - 0.22)) < 0.1, [reel, glasses])
+  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! - onTable(-0.3, 0.02).x, glasses[0]!.at[2]! - onTable(-0.3, 0.02).z) < 0.1, [reel, glasses])
 }
 
 if (part === 'vr') {

@@ -169,6 +169,11 @@ if (part === 'paint') {
   await until(later, "r.design.shape === 'giant'")
   await get(later, '(s.launch(), 0)')
   check('the big kite flies', await until(later, "s.phase === 'flying' && s.height > 8", 60), await get(later, '[s.phase, s.height]'))
+  // Somebody else's lettered kite, in the hands of one who cannot write yet.
+  await get(later, "(r.active.design = { ...r.active.design, word: '福' }, r.refresh(), 0)"); await later.page.waitForTimeout(300)
+  await get(later, '(() => { const f = r.active; f.tag = f.tag + 1; r.refresh(); return 0 })()'); await later.page.waitForTimeout(900)
+  await push(later.page, 'kitelab-kite-unword'); await later.page.waitForTimeout(250); await push(later.page, 'kitelab-kite-apply')
+  check('letters one cannot write can still be taken off', await until(later, "r.design.word === ''"), await get(later, 'r.design'))
   const guest = await open(context)
   check('a guest is told what is missing', await has(guest, 'ログインすると、次に来たときも'))
   check('no errors', one.errors.length + later.errors.length + guest.errors.length === 0, [...one.errors, ...later.errors, ...guest.errors].slice(0, 5))

@@ -2,13 +2,14 @@ import { Text } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { Interactable, useUsers, useXRift } from '@xrift/world-components'
 import { Suspense, useCallback, useRef, useState } from 'react'
-import { COLORS, FONT_PATH, SKY_LEVELS } from '../constants'
+import { COLORS, FONT_PATH, SKY_LEVELS, WIND_LEVELS } from '../constants'
 import { HOUR_ORDER, HOURS, type Look } from '../graphics'
 import { CONTROL_WORDS, detectFlatDevice, type Device } from '../platform/device'
 import { SIGN } from '../lobby'
-import { recall, setSky, type Rig } from '../rig'
-import { resetOwn, resetShared, SLIDES, SWITCHES, WIND_SLIDE } from '../settings'
+import { recall, setGoal, setSky, windLevel, type Rig } from '../rig'
+import { resetOwn, resetShared, SLIDES, SWITCHES } from '../settings'
 import { BoardSlider } from './BoardSlider'
+import { Steady } from './Steady'
 import { Surface } from './Surface'
 import { POINT_OUT } from './Whereabouts'
 
@@ -25,9 +26,11 @@ interface ButtonProps {
   ink?: string
   /** For names of people, which our own font has not all the characters for. */
   plainFont?: boolean
+  /** No larger letters than these. */
+  most?: number
 }
 
-export function BoardButton({ id, label, hint, color, at, size, onPress, ink = '#ffffff', plainFont = false }: ButtonProps) {
+export function BoardButton({ id, label, hint, color, at, size, onPress, ink = '#ffffff', plainFont = false, most = 0.058 }: ButtonProps) {
   const { baseUrl } = useXRift()
   return (
     <group position={[at[0], at[1], 0.02]}>
@@ -37,16 +40,18 @@ export function BoardButton({ id, label, hint, color, at, size, onPress, ink = '
           <Surface color={color} glow={0.3} />
         </mesh>
       </Interactable>
-      <Suspense fallback={null}><Text font={plainFont ? undefined : `${baseUrl}${FONT_PATH}`} fontSize={Math.min(0.058, size[1] * 0.6)} color={ink} position={[0, 0, 0.025]} anchorY="middle">{label}</Text></Suspense>
+      <Suspense fallback={null}><Text font={plainFont ? undefined : `${baseUrl}${FONT_PATH}`} fontSize={Math.min(most, size[1] * 0.6)} color={ink} position={[0, 0, 0.025]} anchorY="middle">{label}</Text></Suspense>
     </group>
   )
 }
 
 /** One line of a list, quiet until looked at: what it is about, what is chosen, and that there is more. */
-export function BoardRow({ id, label, value, at, width, onPress, plainFont = false }: {
+export function BoardRow({ id, label, value, at, width, onPress, plainFont = false, fresh = false }: {
   id: string; label: string; value: string; at: [number, number]; width: number; onPress: (id: string) => void
   /** For names of people, which our own font has not all the characters for. */
   plainFont?: boolean
+  /** There is something new to choose. */
+  fresh?: boolean
 }) {
   const { baseUrl } = useXRift()
   const style = { font: `${baseUrl}${FONT_PATH}`, anchorY: 'middle' as const }
@@ -62,8 +67,13 @@ export function BoardRow({ id, label, value, at, width, onPress, plainFont = fal
         </Text>
       </Suspense>
       <Text {...style} fontSize={0.05} color={GREY} position={[width / 2 - 0.035, 0, 0.012]} anchorX="center">›</Text>
+      {fresh && <Dot at={[width / 2, 0.042]} />}
     </group>
   )
+}
+/** On the corner of what has something new in it. */
+export function Dot({ at }: { at: readonly [number, number] }) {
+  return <mesh position={[at[0], at[1], 0.016]}><circleGeometry args={[0.017, 20]} /><meshBasicMaterial color={COLORS.red} toneMapped={false} /></mesh>
 }
 
 /**
@@ -92,6 +102,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     const id = name.replace('kitelab-', '')
     const next = <T,>(list: readonly T[], i: number) => list[(i + 1) % list.length]!
     if (id === 'sky') setSky(rig, rig.custom ? rig.sky : next(SKY_LEVELS, SKY_LEVELS.findIndex((s) => s.id === rig.sky)).id)
+    else if (id.startsWith('wind')) setGoal(rig, 'speed', WIND_LEVELS[Number(id.slice(4))]!.speed)
     else if (id === 'launch') rig.chosen.session.relaunch()
     else if (id === 'graphics') onLook({ ...look, graphics: look.graphics === 'real' ? 'normal' : 'real' })
     else if (id === 'hour') onLook({ ...look, hour: next(HOUR_ORDER, HOUR_ORDER.indexOf(look.hour)) })
@@ -112,6 +123,16 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
   const button = (id: string, label: string, hint: string, color: string, at: [number, number], size: [number, number], ink?: string) => (
     <BoardButton key={id} id={`kitelab-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} ink={ink} />
   )
+  /** Side by side, each to be pressed at once, and the usual one in the middle. */
+  const winds = (x: number, y: number, width: number, tall: number) => {
+    const wide = (width - 0.05) / WIND_LEVELS.length, now = windLevel(rig)
+    return (
+      <group>
+        <Text font={font} fontSize={0.038} color={GREY} position={[x - width / 2 + 0.024, y, 0.01]} anchorY="middle">風</Text>
+        {WIND_LEVELS.map(({ label }, i) => <BoardButton key={label} id={`kitelab-wind${i}`} label={label} hint={`風を「${label}」に`} color={i === now ? COLORS.navy : PALE} ink={i === now ? '#ffffff' : COLORS.ink} at={[x - width / 2 + 0.05 + wide * (i + 0.5), y]} size={[wide - 0.006, tall]} most={0.036} onPress={press} />)}
+      </group>
+    )
+  }
   return (
     <group position={SIGN.at} rotation={[0, SIGN.turn, 0]} scale={SIGN.size}>
       {[-0.72, 0.72].map((x) => (
@@ -125,7 +146,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
         <Surface color={COLORS.paper} kind="paper" glow={0.25} />
       </mesh>
       {page === 'main' ? (
-        <group key="main">
+        <Steady key="main">
           <Text font={font} fontSize={0.12} color={COLORS.red} position={[0, 1.85, 0.01]} anchorY="middle">凧をあげよう</Text>
           {([
             [`${words.grab}`, 'リールを持つ／離す'],
@@ -142,7 +163,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           </Text>
           {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? '空をリセット' : 'むずかしさを変える', PURPLE, [-0.56, 1.18], [0.52, 0.13])}
           {button('hour', `時刻：${HOURS[look.hour].label}`, '時刻を変える', COLORS.navy, [-0.07, 1.18], [0.42, 0.13])}
-          {slide(WIND_SLIDE, 'wind', [0.49, 1.185], 0.66)}
+          {winds(0.49, 1.18, 0.66, 0.13)}
           {button('launch', '凧を揚げなおす', '揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
           {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
@@ -151,9 +172,9 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           {look.guides && <Text font={font} fontSize={0.036} lineHeight={1.4} textAlign="center" color={GREY} position={[0, company ? 0.732 : 0.755, 0.01]} anchorY="middle">
             {`${company ? '足もとを見ると、もどる・人のところへ\n' : ''}糸も凧も手で持てます。空と時刻と風は全員同じです\nこうした説明は「くわしい設定」で消せます`}
           </Text>}
-        </group>
+        </Steady>
       ) : (
-        <group key="settings">
+        <Steady key="settings">
           <Text font={font} fontSize={0.066} color={COLORS.red} position={[0, 1.905, 0.01]} anchorY="middle">くわしい設定</Text>
           {/* On the left what everybody shares, on the right what is the player's own. */}
           {([[-0.42, 'みんなで同じ', PURPLE], [0.42, '自分だけ', GREEN]] as const).map(([x, label, color]) => (
@@ -162,7 +183,8 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
               <Text font={font} fontSize={0.05} color="#ffffff" position={[0, 0, 0.01]} anchorY="middle">{label}</Text>
             </group>
           ))}
-          {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.712 - i * 0.122], 0.8))}
+          {winds(-0.42, 1.712, 0.8, 0.1)}
+          {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.59 - i * 0.122], 0.8))}
           {button('reset', 'リセット', 'みんなの空、風、時刻を初期値に', PURPLE, [-0.42, 0.62], [0.8, 0.088])}
           {SLIDES.filter((s) => !s.shared).map((s, i) => slide(s, s.id, [0.42, 1.712 - i * 0.122], 0.8))}
           {[
@@ -171,7 +193,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           ].map(([id, label, value], i) => <BoardRow key={id} id={`kitelab-${id}`} label={label} value={value} at={[0.42, 1.47 - i * 0.093]} width={0.8} onPress={press} />)}
           {button('reset-own', 'リセット', '自分の設定を初期値に', GREEN, [0.215, 0.62], [0.39, 0.088])}
           {button('page', 'とじる', 'もとの看板にもどる', GREY, [0.625, 0.62], [0.39, 0.088])}
-        </group>
+        </Steady>
       )}
     </group>
   )

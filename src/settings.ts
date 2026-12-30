@@ -29,10 +29,8 @@ const speed = (v: number) => `${v.toFixed(1)}m/s`
 
 const STRONGEST = 2, NEVER = 2.1
 
-export const WIND_SLIDE = knob('speed', '風の強さ', 0.5, 0.5, 15, speed)
 /** Every number behind the skies, within what the simulation can take. */
 export const SLIDES: readonly Slide[] = [
-  WIND_SLIDE,
   knob('gust', '風のムラ', 0.05, 0, 0.6, percent),
   knob('turbulence', '細かい乱れ', 0.05, 0, 0.4, percent),
   knob('calm', '凪の深さ', 0.1, 0, 1, percent),

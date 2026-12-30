@@ -1,5 +1,6 @@
 import { beats, claimOf, isPacket, KEEP, MAX_AWAY, type Packet, Peer, tagOf, tagsIn } from './net'
-import { activate, addFlight, eyeOf, Flight, inUse, makeRoom, MOST_FLIGHTS, MOST_OWNED, removeFlight, type Rig } from './rig'
+import { activate, addFlight, eyeOf, Flight, inUse, makeRoom, MOST_FLIGHTS, MOST_OWNED, removeFlight, type Rig, setKite } from './rig'
+import type { KiteDesign } from '@kitelab/kpe'
 import { Euler, Vector3 } from 'three'
 
 /**
@@ -92,6 +93,33 @@ export function surplus(rig: Rig): Flight[] {
     const before = all.filter((o) => o !== f && o.maker === f.maker && (rank(o) - rank(f) || o.born - f.born || o.tag - f.tag) > 0)
     return before.length >= MOST_FLIGHTS
   })
+}
+
+/** Which of the kites the player has put out is to make room for another: one nobody has in hand, rather one that is not up, and the oldest of those. Null while all are in use. */
+export function oldest(rig: Rig): Flight | Peer | null {
+  const up = (f: Flight | Peer) => ((f instanceof Flight ? f.session.phase : f.phase) === 'flying' ? 1 : 0)
+  return [...rig.flights, ...rig.peers.values()].filter((f) => f.maker === rig.maker && !inHand(rig, f)).sort((a, b) => up(a) - up(b) || a.born - b.born || a.tag - b.tag)[0] ?? null
+}
+/** One more kite, in place of the oldest if there are as many as there may be. Whoever has that one is asked to put it away. */
+export function setOut(rig: Rig, design: KiteDesign, now: number): boolean {
+  if (addFlight(rig, design)) return true
+  const old = oldest(rig)
+  if (!old) return false
+  if (old instanceof Flight) {
+    const only = rig.flights.length === 1
+    removeFlight(rig, old)
+    // There is always one left, and that is to be the new one then.
+    if (only) { setKite(rig.flights[0]!, design); rig.refresh(); return true }
+    return addFlight(rig, design) !== null
+  }
+  rig.want = { design, tag: old.tag, until: now + WAITS, asked: false }
+  return true
+}
+const WAITS = 4
+/** Whoever put a kite out wants it put away; not out of anybody's hand. */
+export function putAway(rig: Rig, tag: unknown, maker: number): boolean {
+  const flight = rig.flights.find((f) => f.tag === tag)
+  return flight !== undefined && flight.maker === maker && removeFlight(rig, flight)
 }
 
 /** Puts them away, once it is certain. */

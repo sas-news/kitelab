@@ -1,4 +1,4 @@
-import { cameraAt, Hanger, type KiteDesign, uprightOf } from '@kitelab/kpe'
+import { cameraAt, type Contact, Hanger, type KiteDesign, uprightOf } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Euler, type Group, Quaternion, Vector3 } from 'three'
@@ -8,6 +8,8 @@ import { useDim } from '../graphics'
 import { Surface } from './Surface'
 
 const UP = new Vector3(0, 1, 0)
+/** So far it is kept off whatever it leans on. */
+const CLEAR = 0.12, touch: Contact = { depth: 0, nx: 0, ny: 0, nz: 0 }
 /** Half the distance between the two pulley blocks on the line, and half the cross's arms. */
 const SPREAD = 0.55, ARM = 0.16
 /** The lens, below the middle of the cross. */
@@ -30,7 +32,7 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     geometry.setAttribute('position', points)
     return {
       geometry, points, hanger: new Hanger(HANGS), at: new Vector3(), a: new Vector3(), b: new Vector3(), c: new Vector3(), along: new Vector3(),
-      swing: new Quaternion(), level: new Quaternion(), yaw: new Quaternion(), aim: new Quaternion(), euler: new Euler(0, 0, 0, 'YXZ'), air: { x: 0, y: 0, z: 0 },
+      spot: new Vector3(), swing: new Quaternion(), level: new Quaternion(), yaw: new Quaternion(), aim: new Quaternion(), euler: new Euler(0, 0, 0, 'YXZ'), air: { x: 0, y: 0, z: 0 },
     }
   }, [])
   useEffect(() => () => state.geometry.dispose(), [state])
@@ -57,7 +59,11 @@ export function KapRig({ view, design }: { view: FlightView; design: KiteDesign 
     const ground = view.wind.ground?.(at.x, at.z) ?? 0
     at.y -= ground
     hanger.update(delta, at, air)
-    const { x, z } = hanger.position, y = Math.max(DROP + 0.08, hanger.position.y)
+    const spot = state.spot.copy(hanger.position as Vector3)
+    spot.y = Math.max(DROP + 0.08, spot.y)
+    // Nor does it sink into a roof or a wall that the line lies on.
+    for (let i = 0; i < 4 && view.wind.solid?.(spot.x, spot.y - DROP + ground, spot.z, touch); i += 1) { spot.x += touch.nx * (touch.depth + CLEAR); spot.y += touch.ny * (touch.depth + CLEAR); spot.z += touch.nz * (touch.depth + CLEAR) }
+    const { x, y, z } = spot
     swing.setFromUnitVectors(UP, uprightOf(c.set(at.x - x, at.y - y, at.z - z), at.y, HANGS, c) as Vector3)
     at.y += ground
     level.identity().slerp(swing, PASSED[mount])

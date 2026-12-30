@@ -78,7 +78,7 @@ describe('what is kept', () => {
     const guest = shelf(async () => null); await guest.load('a', true); guest.change({ height: 3 }); await guest.update(99, true); expect(written).toHaveLength(0)
     const known = shelf(async () => ({ v: 1, done: ['up'], height: 40 })); known.change({ done: ['long'] }); await known.load('a', false); await known.update(99, false)
     expect(written).toHaveLength(1); expect(written[0]).toMatchObject({ done: ['up', 'long'], height: 40, days: 1 })
-    expect(merge({ ...fresh(), cuts: 3 }, { ...fresh(), cuts: 2 }).cuts).toBe(5); expect(readSave({ cuts: 'x' }).cuts).toBe(0)
+    expect(merge({ ...fresh(), cuts: 3 }, { ...fresh(), cuts: 2 }).cuts).toBe(5); expect(readSave({ cuts: 'x' }).cuts).toBe(0); expect(readSave({ seen: ['gold', 'x'] }).seen).toEqual(['gold']); expect(merge({ ...fresh(), seen: ['gold'] }, { ...fresh(), seen: ['word'] }).seen).toEqual(['gold', 'word'])
   })
 })
 

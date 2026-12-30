@@ -9,7 +9,7 @@ import { FONT_PATH } from '../constants'
 import { useLook } from '../graphics'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ZoomInput } from '../platform/zoom'
-import { TABLE } from '../lobby'
+import { onTable, TABLE } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { Surface } from './Surface'
@@ -25,7 +25,7 @@ export const glassesUp = { on: false }
 const NEAR_EYES = 0.3
 /** The picture is this wide for its height, enough for two circles side by side. */
 const WIDE = 1.6
-const HOME = { x: TABLE.at[0] - 0.02, y: 0.785, z: TABLE.at[2] - 0.3 }, REST = new Euler(0, -Math.PI / 2 - 0.3, 0)
+const HOME = { ...onTable(-0.3, 0.02), y: 0.785 }, REST = new Euler(0, TABLE.turn - 0.3, 0)
 /** Held from below, so they turn about the hand and not about their own middle. */
 const ABOVE = [0, 0.025, -0.02] as const
 

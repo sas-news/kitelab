@@ -1,4 +1,4 @@
-import type { CameraMount } from '@kitelab/kpe'
+import type { CameraMount, Contact } from '@kitelab/kpe'
 import { RoundedBox, Text, useFBO } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, LAYERS, useInstanceEvent, useInstanceState, useUsers, useXRift } from '@xrift/world-components'
@@ -13,13 +13,14 @@ import { detectFlatDevice } from '../platform/device'
 import { developPhoto, keepPhoto } from '../platform/photo'
 import { forEyesOnly, renderView } from '../platform/view'
 import { ZoomInput } from '../platform/zoom'
-import { STUDIO, TABLE } from '../lobby'
+import { onTable, STUDIO, TABLE } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
 import { glassesUp } from './Glasses'
 import { InPlace } from './InPlace'
 import { BoardButton, BoardRow } from './SignBoard'
+import { Steady } from './Steady'
 import { Surface } from './Surface'
 import { Supply } from './Tool'
 
@@ -31,8 +32,9 @@ const WATCHED = 9
 const PRINTS = 3
 /** Metres; no less than the nearest that the lens can see. */
 const LOWEST = 0.3
+const touch: Contact = { depth: 0, nx: 0, ny: 0, nz: 0 }
 /** Upright in its stand on the table, with its picture to whoever comes up. */
-const HOME = { x: TABLE.at[0] - 0.02, y: 0.842, z: TABLE.at[2] + 0.16 }, REST = new Euler(-0.2, TABLE.turn, 0, 'YXZ')
+const HOME = { ...onTable(0.16, 0.02), y: 0.842 }, REST = new Euler(-0.2, TABLE.turn, 0, 'YXZ')
 const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', free: 'そのまま' }
 /** Times nearer than the widest angle across the picture, 60°. */
 const ZOOM = { label: 'ズーム', range: [1, 4] as const, step: 0.1, show: (v: number) => `${v.toFixed(1)}倍` }
@@ -291,6 +293,8 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
       // Lying on the ground it would look right through it.
       const { x, z } = lens.position
       lens.position.y = Math.max(LOWEST + Math.max(...[[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([a, b]) => rig.wind.ground?.(x + a!, z + b!) ?? 0)), lens.position.y)
+      // Close to something it has to see closer; from high up, what is far stays the steadier for it.
+      lens.near = of.kap.position.y - (rig.wind.ground?.(x, z) ?? 0) < 2 || rig.wind.solid?.(of.kap.position.x, of.kap.position.y - 1, of.kap.position.z, touch) ? 0.08 : 0.25
       lens.quaternion.copy(of.kap.quaternion)
       lens.position.applyMatrix4(rig.root!.matrixWorld)
       lens.quaternion.premultiply(rig.root!.getWorldQuaternion(q))
@@ -344,6 +348,7 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
           <mesh key={x} position={[x, 1.05, -0.08]}><cylinderGeometry args={[0.03, 0.035, 2.1, 8]} /><Surface color="#7a5232" kind="wood" /></mesh>
         ))}
         <mesh position={[0, 1.42, -0.02]}><boxGeometry args={[1.92, 1.52, 0.04]} /><Surface color={COLORS.paper} kind="paper" glow={0.25} /></mesh>
+        <Steady>
         {text('凧から写真をとる', 0.08, 0, 2.105, COLORS.red)}
         {count > 0
           ? row('whose', count > 1 ? '映っているカメラ（押すと次へ）' : '映っているカメラ', whose, [0, 1.995], 1.8, true)
@@ -370,6 +375,7 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
         {busy && text('ほかの人が操作中', 0.044, 0.46, 0.9, COLORS.red)}
         {!busy && holding && button('cast', '送信機の映像をここに映す', '全員に見せる', '#8a3b7a', [0.46, 0.895], [0.84, 0.1])}
         {guides && text('手前の送信機でも動かせます', 0.038, -0.5, 0.735, GREY)}
+        </Steady>
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>
@@ -466,9 +472,11 @@ function Table() {
       <mesh position={[0.16, 0.775, 0.02]}><boxGeometry args={[0.13, 0.036, 0.09]} /><Surface color="#7a5232" kind="wood" glow={0.1} /></mesh>
       {([[0.16, '送信機', 'カメラを手元で動かす'], [-0.3, '双眼鏡', '遠くを見る']] as const).map(([x, what, use]) => (
         <group key={what} position={[x, 0.735, 0.222]}>
+          <Steady>
           <mesh><boxGeometry args={[0.36, 0.1, 0.01]} /><Surface color={COLORS.paper} kind="paper" glow={0.3} /></mesh>
           <Text font={`${baseUrl}${FONT_PATH}`} fontSize={0.036} color={COLORS.red} position={[0, 0.021, 0.008]} anchorY="middle">{what}</Text>
           <Text font={`${baseUrl}${FONT_PATH}`} fontSize={0.027} color={COLORS.ink} position={[0, -0.024, 0.008]} anchorY="middle">{use}</Text>
+          </Steady>
         </group>
       ))}
       <mesh position={[0, 0.74, 0]}><boxGeometry args={[0.95, 0.035, 0.42]} /><Surface color="#b98a55" kind="wood" glow={0.1} /></mesh>

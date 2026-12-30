@@ -12,7 +12,7 @@ import { buildings, PLACES } from '../../src/places'
 import { adoptSky, addFlight, canAdd, createRig, easeWeather, HOMES, isSharedSky, makeRoom, MOST_FLIGHTS, MOST_OWNED, neverSnaps, removeFlight, setGoal, setKite, setSky, type SharedSky } from '../../src/rig'
 import { resetOwn, resetShared, SLIDES, SWITCHES, valueAt } from '../../src/settings'
 import { BOWL, createLand, heightAt, type Land, Outlook, radiusOf, sightEnd, spotsOf } from '../../src/land'
-import { canTake, Helpers, isPullWord, nearestLine, receive, stepAside, takeOver, tidy, touch, leave, Tidier } from '../../src/together'
+import { canTake, Helpers, isPullWord, nearestLine, receive, stepAside, takeOver, tidy, touch, leave, Tidier, oldest, setOut, putAway } from '../../src/together'
 import { reportOf, updateTangles } from '../../src/tangles'
 import { LineHaptics } from '../../src/platform/haptics'
 
@@ -112,7 +112,7 @@ describe('the kite workshop', () => {
     expect(warning({ ...usualDesign('rokkaku'), size: 1.4 })).not.toBeNull()
     expect(warning({ ...usualDesign('rokkaku'), size: 1.4, tail: 5 })).toBeNull()
     expect(warning({ ...usualDesign('diamond'), size: 1.8 })).toContain('5m以上')
-    expect(warning({ ...usualDesign('diamond'), size: 1.8, tail: 14 })).toContain('強い風')
+    expect(warning({ ...usualDesign('diamond'), size: 1.8, tail: 14 })).toContain('強い')
     expect(warning({ ...usualDesign('diamond'), train: 2 })).toContain('太い糸')
     expect(warning({ ...usualDesign('diamond'), train: 2, line: 2 })).toBeNull()
   })
@@ -467,6 +467,22 @@ describe('a reel that several reach for', () => {
     expect(one.flights).toHaveLength(1)
     expect(canAdd(one)).toBe(false)
     expect(canAdd(two)).toBe(true)
+  })
+
+  it('leaves nobody without a way to a new kite, however many others have of theirs', () => {
+    const { one, two, run, put, lift } = pair()
+    for (let i = 0; i < 3; i += 1) { const f = one.active; lift(f); run(6); put(f); run(0.5); const got = takeOver(two, f.tag)!; lift(got); run(0.3); if (i > 0) put(got); run(0.3) }
+    expect(canAdd(one)).toBe(false); expect(one.flights).toHaveLength(1)
+    // The one that merely waits is made into the new one.
+    expect(oldest(one)).toBe(one.flights[0]); expect(setOut(one, usualDesign('box'), 0)).toBe(true); expect(one.flights).toHaveLength(1); expect(one.active.design.shape).toBe('box')
+    // With that in hand somebody else has to put one away, and not the one they hold.
+    one.active.held = true
+    const old = oldest(one)!; expect(old).toBeInstanceOf(Peer); expect((old as Peer).held).toBe(false)
+    expect(setOut(one, usualDesign('delta'), 0)).toBe(true); expect(one.want?.tag).toBe(old.tag)
+    expect(putAway(two, old.tag, two.maker)).toBe(false); expect(putAway(two, old.tag, one.maker)).toBe(true)
+    const held = two.flights.find((f) => f.held)!; expect(putAway(two, held.tag, one.maker)).toBe(false)
+    for (const p of one.peers.values()) p.held = true
+    expect(oldest(one)).toBeNull(); expect(setOut(one, usualDesign('delta'), 0)).toBe(false)
   })
 
   it('goes back to whoever put it out when the one who has it leaves', () => {

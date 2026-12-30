@@ -5,7 +5,7 @@
  * scripts/country.ts paints it, the world builds it, and both ask here how high it is.
  */
 import { random, REACH } from '../land'
-import { BACK, RADIUS, THICK } from './plan'
+import { BACK, RADIUS, THICK, MIDDLE } from './plan'
 
 export const SEA_LEVEL = -34
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
@@ -94,3 +94,29 @@ export function growth(): { trees: Stand[]; giants: Stand[]; houses: Stand[] } {
 export const OUTER = { first: 300, round: 256, rings: 92, near: 24 } as const
 /** Rings that widen outward, from just beyond the wall to where nothing can be seen any more. */
 export const ringAt = (i: number) => OUTER.first * (REACH / OUTER.first) ** (i / OUTER.rings)
+const corners = new Map<number, number>()
+function cornerAt(ring: number, j: number): number {
+  if (ring < 1) return 0
+  const key = ring * OUTER.round + j
+  let y = corners.get(key)
+  if (y === undefined) { const a = j / OUTER.round * Math.PI * 2, r = ringAt(ring); y = groundAt(Math.sin(a) * r, -Math.cos(a) * r); corners.set(key, y) }
+  return y
+}
+/**
+ * How far the plain rises above the town, where a kite that has torn itself loose may come down: as
+ * it is drawn, in triangles between the rings, for that is what is seen, and what a camera must not get below.
+ */
+export function riseAt(x: number, south: number): number {
+  // All of it is laid out round the middle of the town, not round the square.
+  const z = south - MIDDLE
+  // Between two slices the rings go straight, and so nearer to the middle.
+  const turn = OUTER.round / (Math.PI * 2), f = ((Math.atan2(x, -z) * turn) + OUTER.round) % OUTER.round, j = Math.floor(f) % OUTER.round, half = Math.PI / OUTER.round
+  const off = (f - Math.floor(f) - 0.5) * half * 2, r = Math.hypot(x, z) * Math.cos(off) / Math.cos(half)
+  if (r <= OUTER.first) return 0
+  const i = Math.floor(Math.log(r / OUTER.first) / Math.log(REACH / OUTER.first) * OUTER.rings)
+  if (i >= OUTER.rings) return 0
+  const u = 0.5 + Math.tan(off) / Math.tan(half) / 2, v = (r - ringAt(i)) / (ringAt(i + 1) - ringAt(i)), k = (j + 1) % OUTER.round
+  // `u` across, `v` outward; cut from (0, 0) to (1, 1) as the faces are.
+  const a = cornerAt(i, j), c = cornerAt(i + 1, k), w = v
+  return Math.max(0, w >= u ? a + (cornerAt(i + 1, j) - a) * (w - u) + (c - a) * u : a + (cornerAt(i, k) - a) * (u - w) + (c - a) * w)
+}

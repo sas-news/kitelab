@@ -340,15 +340,15 @@ export const sameDesign = (a: KiteDesign, b: KiteDesign) => (Object.keys(a) as (
 export function warning(design: KiteDesign): string | null {
   const { shape, size, tail, train, line } = design
   if (train > 0 && cameraAt(design) + 4 > LONGEST_LINE) return '糸が足りません。連か間隔をへらす'
-  if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '強い風（8m/s〜）で揚がります'
+  if (shape === 'box') return size > 1.5 ? '大きすぎて揚がりません' : '風を「強い」にすると揚がります'
   if (tail === 0) return 'しっぽなしは暴れて落ちます'
   if (shape === 'giant') return tail < 5 ? 'しっぽを5m以上に' : LINE_WEIGHTS[line]! < 2 ? 'ふつうの糸では切れます。太い糸に' : null
   if (shape === 'dragon') return tail < 4 ? '胴を4m以上に' : null
   if (shape === 'yakko' && size > 1.5) return '大きすぎて落ちやすい凧です'
   if (shape !== 'delta' && size > 1.3 && tail < 5) return '大きい分、しっぽを5m以上に'
   if ((shape === 'yakko' || shape === 'delta') && tail > 6) return 'しっぽが重くて揚がりにくい'
-  if (tail > (size > 1.5 ? 7 : 10)) return 'しっぽが重い分、強い風（8m/s〜）で'
-  if (train >= 3) return '4連から先は強い風（8m/s〜）で'
+  if (tail > (size > 1.5 ? 7 : 10)) return 'しっぽが重い。風は「強い」で'
+  if (train >= 3) return '4連から先は、風を「強い」に'
   if (LINE_WEIGHTS[line]! < (train >= 3 ? 4 : train >= 1 ? 2 : 0)) return '引きが強い。もっと太い糸に'
   return null
 }

@@ -25,7 +25,7 @@ export const DEEDS: readonly Deed[] = [
   { id: 'paint', name: '自分の絵', how: '自分で描いた凧を20mまで揚げる' },
   { id: 'gift', name: '引きつぎ', how: 'ほかの人のリールを受け取る' },
   { id: 'knot', name: 'ほどく', how: 'からんだ糸を、落とさずにほどく' },
-  { id: 'duel', name: '切り合い', how: 'からんだ相手の糸を切る' },
+  { id: 'duel', name: 'けんか凧', how: '糸をからめて、相手の糸を切る' },
   { id: 'giant', name: '力くらべ', how: '大凧を1分揚げる' },
   { id: 'dragon', name: '龍、天へ', how: '龍を50mまで揚げる' },
   { id: 'days', name: 'また来た', how: '別の日に3回来る' },
@@ -48,10 +48,13 @@ export const OPEN = DEEDS.filter((d) => !d.hidden), HIDDEN = DEEDS.filter((d) =>
 export const canUse = (rig: Rig, id: string): boolean => rig.trial || isOpen(rig.deeds, id)
 export const isOpen = (done: ReadonlySet<string>, id: string): boolean => REWARDS.find((r) => r.id === id)?.open(done) ?? true
 
+/** Earned, and not tried yet: to be pointed out where it is to be had. */
+export const isNew = (rig: Rig, save: Save, id: Reward): boolean => isOpen(rig.deeds, id) && !save.seen.includes(id)
+
 /** What is kept of a player from one visit to the next. */
-export interface Save { v: 1; done: string[]; /** Days on which they have been here, and the last of them. */ days: number; last: string; /** Highest, metres, and longest, seconds. */ height: number; time: number; /** Others' lines cut. */ cuts: number; arts: (Art | null)[] }
+export interface Save { v: 1; done: string[]; /** Days on which they have been here, and the last of them. */ days: number; last: string; /** Highest, metres, and longest, seconds. */ height: number; time: number; /** Others' lines cut. */ cuts: number; /** Rewards that have been tried. */ seen: string[]; arts: (Art | null)[] }
 export const SLOTS = 3
-export const fresh = (): Save => ({ v: 1, done: [], days: 0, last: '', height: 0, time: 0, cuts: 0, arts: Array.from({ length: SLOTS }, () => null) })
+export const fresh = (): Save => ({ v: 1, done: [], days: 0, last: '', height: 0, time: 0, cuts: 0, seen: [], arts: Array.from({ length: SLOTS }, () => null) })
 const KEY = 'save', known = new Set(DEEDS.map((d) => d.id))
 const number = (v: unknown, most: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, most) : 0)
 export function readSave(value: unknown): Save {
@@ -59,13 +62,14 @@ export function readSave(value: unknown): Save {
   return {
     v: 1, done: Array.isArray(v.done) ? [...new Set(v.done.filter((d): d is string => typeof d === 'string' && known.has(d)))] : [],
     days: Math.floor(number(v.days, 1e5)), last: typeof v.last === 'string' ? v.last.slice(0, 10) : '', height: number(v.height, 1000), time: number(v.time, 1e6), cuts: Math.floor(number(v.cuts, 1e5)),
+    seen: Array.isArray(v.seen) ? REWARDS.map((r) => r.id).filter((id) => (v.seen as unknown[]).includes(id)) : [],
     arts: Array.from({ length: SLOTS }, (_, i) => (isArt(arts[i]) ? arts[i] : null)),
   }
 }
 /** Both what was kept and what has been done before that had been read. */
 export const merge = (kept: Save, now: Save): Save => ({
   v: 1, done: [...new Set([...kept.done, ...now.done])], days: Math.max(kept.days, now.days), last: kept.last > now.last ? kept.last : now.last,
-  height: Math.max(kept.height, now.height), time: Math.max(kept.time, now.time), cuts: kept.cuts + now.cuts, arts: now.arts.map((a, i) => a ?? kept.arts[i] ?? null),
+  height: Math.max(kept.height, now.height), time: Math.max(kept.time, now.time), cuts: kept.cuts + now.cuts, seen: [...new Set([...kept.seen, ...now.seen])], arts: now.arts.map((a, i) => a ?? kept.arts[i] ?? null),
 })
 /** One more day, if it is another than the last. */
 export const visit = (save: Save, today: string): Save => (save.last === today ? save : { ...save, days: save.days + 1, last: today })
