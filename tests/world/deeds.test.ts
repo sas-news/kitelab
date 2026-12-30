@@ -1,6 +1,6 @@
 import { usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
-import { artOf, BLANK, CELLS, copyOf, flood, INKS, isArt, keepArt, markOfArt, onSail, stroke } from '../../src/art'
+import { artOf, BLANK, CELLS, copyOf, flood, INKS, isArt, keepArt, markOfArt, onSail, stroke, TINTS } from '../../src/art'
 import { DEEDS, HIDDEN, OPEN, canUse, fresh, isOpen, Keeper, merge, readSave, REWARDS, visit, Witness } from '../../src/deeds'
 import { fight, readScores, wearing } from '../../src/duel'
 import { changeDesign, KITE_ORDER } from '../../src/kites'
@@ -90,9 +90,14 @@ describe('paintings', () => {
     expect(stroke(BLANK, [-4, 0], [CELLS + 3, 0], 1, 3, true)).toHaveLength(BLANK.length)
   })
   it('go by a mark that tells them apart', () => {
-    const a = copyOf('diamond', 0); expect(isArt(a)).toBe(true); expect(isArt(a.slice(1))).toBe(false); expect(isArt(a.replace(/.$/, 'g'))).toBe(false)
+    const a = copyOf('diamond', 0); expect(isArt(a)).toBe(true); expect(isArt(a.slice(1))).toBe(false); expect(isArt(a.replace(/.$/, '"'))).toBe(false)
     const mark = keepArt(a); expect(mark).toBe(markOfArt(a)); expect(artOf(mark)).toBe(a); expect(markOfArt(BLANK)).not.toBe(mark); expect(INKS).toHaveLength(16)
     for (const shape of KITE_ORDER) { let n = 0; for (let i = 0; i < CELLS * CELLS; i += 1) n += Number(onSail(shape, i % CELLS, Math.floor(i / CELLS))); expect(n).toBeGreaterThan(CELLS * CELLS * 0.3) }
+  })
+  it('have five shades of every ink, one sign to a cell, and those from before still hold', () => {
+    expect(new Set(TINTS).size).toBeGreaterThan(75); expect(TINTS.slice(0, 16)).toEqual([...INKS]); expect(isArt('0123456789abcdef'.repeat(36))).toBe(true)
+    const all = TINTS.map((_, n) => stroke(BLANK, [0, 0], [0, 0], n, 1, false)); expect(all.every((a) => isArt(a) && JSON.stringify(a).length === CELLS * CELLS + 2)).toBe(true); expect(new Set(all).size).toBe(80)
+    expect(readSave({ arts: [all[79]] }).arts[0]).toBe(all[79])
   })
   it('letters and the mark travel along', () => {
     const rig = createRig('normal', 6), design = { ...rig.design, train: 3, word: '謹賀新年', paint: markOfArt(BLANK) }; rig.active.design = design

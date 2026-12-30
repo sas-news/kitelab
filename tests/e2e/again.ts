@@ -118,14 +118,14 @@ if (part === 'paint') {
   await tap('kitelab-paint-canvas')
   await get(one, '(window.free = true, 0)')
   check('a tap brings the picture up as wide as the screen', await (async () => { const a = await spot('kitelab-paint-canvas', -0.5), b = await spot('kitelab-paint-canvas', 0.5); return b.x - a.x > 280 && Math.abs(a.y - b.y) < 2 })(), [await spot('kitelab-paint-canvas', -0.5), await spot('kitelab-paint-canvas', 0.5)])
-  await tap('kitelab-paint-blank'); await tap('kitelab-paint-ink1')
+  await tap('kitelab-paint-blank'); await tap('kitelab-paint-ink3'); await tap('kitelab-paint-shade2')
   await page.screenshot({ path: `${out}/again-finger-0.png` })
   const before = await look(), from = await spot('kitelab-paint-canvas', -0.3, 0.1), to = await spot('kitelab-paint-canvas', 0.3, 0.1)
   await touch('touchStart', from); await page.waitForTimeout(150)
   for (let i = 1; i <= 12; i += 1) { await touch('touchMove', { x: from.x + (to.x - from.x) * i / 12, y: from.y }); await page.waitForTimeout(60) }
   await touch('touchEnd'); await page.waitForTimeout(500)
-  for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('1'); i += 1) await page.waitForTimeout(500)
-  const art = (await kept(one))?.arts[0] ?? '', row = [...art].findIndex((c) => c === '1'), dark = [...art].filter((c) => c === '1').length
+  for (let i = 0; i < 30 && !(await kept(one))?.arts[0]?.includes('z'); i += 1) await page.waitForTimeout(500)
+  const art = (await kept(one))?.arts[0] ?? '', row = [...art].findIndex((c) => c === 'z'), dark = [...art].filter((c) => c === 'z').length
   check('a finger drawn over it leaves a line, in the colour tapped', dark >= 12 && dark <= 24, [dark, row])
   check('where the finger went', Math.floor(row / 24) === 14, Math.floor(row / 24))
   check('and the view does not turn', (await look()).every((v, i) => Math.abs(v - before[i]!) < 1e-4))

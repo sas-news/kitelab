@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Interactable, useInstanceEvent } from '@xrift/world-components'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { type Group, Matrix4, type Mesh, type Object3D, type PerspectiveCamera, Plane, type Ray, Raycaster, Vector3 } from 'three'
-import { type Art, artOf, BLANK, CELLS, copyOf, createArtTexture, fill, flood, INKS, isArt, keepArt, markOfArt, nameOfShape, onSail, stroke } from '../art'
+import { type Art, artOf, BLANK, CELLS, copyOf, createArtTexture, fill, flood, FROM_DARK, INKS, isArt, keepArt, markOfArt, nameOfShape, onSail, stroke, TINTS } from '../art'
 import { COLORS } from '../constants'
 import { type Keeper, SLOTS } from '../deeds'
 import { EASEL } from '../lobby'
@@ -27,10 +27,11 @@ const BOARD = { width: 2.3, from: 0.62, to: 2.2 } as const, STROLL = 0.8
 /** So far before the eyes it is held then, metres, and fills this much of the picture. */
 const AWAY = 0.6, FILL = 0.96
 /** On a phone held upright: the picture as wide as the screen, and the paints below it, clear of the platform's buttons along the top (pixels). */
-const UPRIGHT = { width: 1.24, from: 0.22, to: 2.02 } as const, TOP = 84
+const UPRIGHT = { width: 1.24, from: 0.165, to: 2.02 } as const, TOP = 84
 const BELOW: Readonly<Record<string, readonly [number, number, number]>> = {
-  brush: [-0.47, 0.475, 0.26], mirror: [-0.18, 0.475, 0.28], fill: [0.16, 0.475, 0.36], undo: [0.48, 0.475, 0.24],
-  copy: [-0.47, 0.32, 0.26], blank: [-0.22, 0.32, 0.2], close: [0.04, 0.32, 0.28], apply: [0.4, 0.32, 0.4],
+  brush: [-0.47, 0.375, 0.26], mirror: [-0.18, 0.375, 0.28], fill: [0.16, 0.375, 0.36], undo: [0.48, 0.375, 0.24],
+  // Nothing at the right of the last row: the platform's own buttons lie there.
+  copy: [-0.49, 0.245, 0.22], blank: [-0.275, 0.245, 0.18], apply: [-0.01, 0.245, 0.32], close: [0.265, 0.245, 0.2],
 }
 type Cell = readonly [number, number]
 
@@ -215,6 +216,7 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
     const id = name.replace('kitelab-paint-', '')
     if (id === 'close') lend(null)
     else if (id.startsWith('ink')) setInk(Number(id.slice(3)))
+    else if (id.startsWith('shade')) setInk((n) => Number(id.slice(5)) * INKS.length + n % INKS.length)
     else if (id.startsWith('slot')) { const n = Number(id.slice(4)); if (s.touched) keep(); s.touched = false; s.before.length = 0; setSlot(n) }
     else if (id === 'brush') setBrush((b) => (b % 3) + 1)
     else if (id === 'mirror') setMirror((m) => !m)
@@ -231,7 +233,7 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
       rig.refresh(); redraw()
     }
   }, [keep, lend, remember, rig, s, show])
-  const tool = (id: string, label: string, hint: string, tint: string, at: [number, number], size: [number, number] = [0.4, 0.115]) => { const [x, y, wide] = (upright && BELOW[id]) || [at[0], at[1], size[0]]; return <BoardButton key={id} id={`kitelab-paint-${id}`} label={label} hint={hint} color={tint} at={[x, y]} size={[wide, upright ? 0.135 : size[1]]} onPress={act} /> }
+  const tool = (id: string, label: string, hint: string, tint: string, at: [number, number], size: [number, number] = [0.4, 0.115]) => { const [x, y, wide] = (upright && BELOW[id]) || [at[0], at[1], size[0]]; return <BoardButton key={id} id={`kitelab-paint-${id}`} label={label} hint={hint} color={tint} at={[x, y]} size={[wide, upright ? 0.12 : size[1]]} onPress={act} /> }
   const byFinger = !rig.inVR && detectFlatDevice() === 'mobile'
   const byMouse = !rig.inVR && detectFlatDevice() === 'desktop'
   const on = rig.chosen.design.paint !== 0 && rig.chosen.design.paint === markOfArt(art)
@@ -244,7 +246,7 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
         </Interactable>
         <mesh position={[0, 0, -0.012]} scale={[width + 0.03, height + 0.03, 1]}><planeGeometry /><meshBasicMaterial color="#8a8f94" /></mesh>
         {mousing && !byFinger && <>
-          <mesh ref={square} scale={[width / CELLS * brush, height / CELLS * brush, 1]} visible={false} renderOrder={9}><planeGeometry /><meshBasicMaterial color={INKS[ink]} depthTest={false} transparent opacity={0.8} toneMapped={false} /></mesh>
+          <mesh ref={square} scale={[width / CELLS * brush, height / CELLS * brush, 1]} visible={false} renderOrder={9}><planeGeometry /><meshBasicMaterial color={TINTS[ink]} depthTest={false} transparent opacity={0.8} toneMapped={false} /></mesh>
           <group ref={tip}>
             <mesh renderOrder={10}><circleGeometry args={[0.014, 20]} /><meshBasicMaterial color="#ffffff" depthTest={false} transparent toneMapped={false} /></mesh>
             <mesh renderOrder={11}><circleGeometry args={[0.009, 20]} /><meshBasicMaterial color={COLORS.red} depthTest={false} transparent toneMapped={false} /></mesh>
@@ -255,17 +257,27 @@ export function Easel({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
       <Words size={0.036} at={[MIDDLE[0], 0.72]} color={mousing ? COLORS.red : GREY}>{mousing ? '板の外を押しても、とじます' : byMouse ? '絵を押すと、大きく出てマウスで描けます' : byFinger ? '板をタップすると、大きく出て指で描けます' : '押したまま動かすと、線になります'}</Words></>}
 
       {INKS.map((c, i) => {
-        const at = upright ? [-0.525 + (i % 8) * 0.15, 0.775 - Math.floor(i / 8) * 0.145] as const : [0.27 + (i % 4) * 0.135, 2.02 - Math.floor(i / 4) * 0.135] as const
+        const at = upright ? [-0.525 + (i % 8) * 0.15, 0.775 - Math.floor(i / 8) * 0.135] as const : [0.27 + (i % 4) * 0.135, 2.085 - Math.floor(i / 4) * 0.125] as const
         return (
-          <group key={c} position={[at[0], at[1], 0.02]}>
-            {ink === i && <mesh position={[0, 0, -0.012]}><planeGeometry args={[0.135, 0.135]} /><meshBasicMaterial color={COLORS.red} toneMapped={false} /></mesh>}
+          <group key={c} position={[at[0], at[1], 0.02]} scale={upright ? 1 : 0.92}>
+            {ink % INKS.length === i && <mesh position={[0, 0, -0.012]}><planeGeometry args={[0.135, 0.135]} /><meshBasicMaterial color={COLORS.red} toneMapped={false} /></mesh>}
             <Interactable id={`kitelab-paint-ink${i}`} onInteract={act} interactionText="この色で描く"><mesh><boxGeometry args={[0.112, 0.112, 0.02]} /><meshBasicMaterial color={c} toneMapped={false} /></mesh></Interactable>
           </group>
         )
       })}
-      {!upright && <><mesh position={[0.945, 1.89, 0.004]}><boxGeometry args={[0.26, 0.26, 0.012]} /><Surface color="#ebe3cd" kind="paper" glow={0.3} /></mesh>
-      <mesh position={[0.945, 1.89, 0.02]}><planeGeometry args={[0.06 * brush, 0.06 * brush]} /><meshBasicMaterial color={INKS[ink]} toneMapped={false} /></mesh></>}
-      {tool('brush', `太さ ${brush}`, '筆の太さを変える', COLORS.navy, [0.945, 1.675], [0.27, 0.115])}
+      <Words size={0.042} at={[upright ? -0.56 : 0.21, upright ? 0.505 : 1.578]} color={GREY} left>明るさ</Words>
+      {FROM_DARK.map((shade, i) => {
+        const n = shade * INKS.length + ink % INKS.length
+        return (
+          <group key={shade} position={[(upright ? -0.3 : 0.425) + i * (upright ? 0.18 : 0.145), upright ? 0.505 : 1.578, 0.02]} scale={upright ? 1 : 0.92}>
+            {ink === n && <mesh position={[0, 0, -0.012]}><planeGeometry args={[upright ? 0.165 : 0.15, 0.135]} /><meshBasicMaterial color={COLORS.red} toneMapped={false} /></mesh>}
+            <Interactable id={`kitelab-paint-shade${shade}`} onInteract={act} interactionText="この明るさで描く"><mesh><boxGeometry args={[upright ? 0.142 : 0.127, 0.112, 0.02]} /><meshBasicMaterial color={TINTS[n]} toneMapped={false} /></mesh></Interactable>
+          </group>
+        )
+      })}
+      {!upright && <><mesh position={[0.945, 1.955, 0.004]}><boxGeometry args={[0.26, 0.26, 0.012]} /><Surface color="#ebe3cd" kind="paper" glow={0.3} /></mesh>
+      <mesh position={[0.945, 1.955, 0.02]}><planeGeometry args={[0.06 * brush, 0.06 * brush]} /><meshBasicMaterial color={TINTS[ink]} toneMapped={false} /></mesh></>}
+      {tool('brush', `太さ ${brush}`, '筆の太さを変える', COLORS.navy, [0.945, 1.735], [0.27, 0.115])}
       {tool('mirror', mirror ? '左右対称' : '片側だけ', '左右いっしょに描くか', mirror ? GREEN : GREY, [0.42, 1.44], [0.44, 0.115])}
       {tool('fill', filling ? 'ぬりつぶし' : '筆', '筆とぬりつぶしを切りかえる', filling ? PURPLE : COLORS.navy, [0.88, 1.44], [0.42, 0.115])}
       {tool('undo', '戻す', 'ひとつ前にもどす', GREY, [0.29, 1.305], [0.27, 0.115])}

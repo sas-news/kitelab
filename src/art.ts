@@ -13,11 +13,16 @@ export const INKS = [
   '#fdf8ec', '#1d2226', '#8a8f94', '#e0432f', '#e8743a', '#f7b733', '#fff08a', '#6bbf59',
   '#2e7d4f', '#7fd6e8', '#2f7fd1', '#24457a', '#8a3b7a', '#f19ab5', '#f6d7b0', '#7a5232',
 ] as const
-const DIGITS = '0123456789abcdef', LONG = CELLS * CELLS
-/** One hexadecimal digit for each cell, row by row from the lower left. */
+/** Each ink as it is, then darker and lighter: how far towards black (below nought) or white. */
+const SHADES = [0, -0.3, -0.56, 0.36, 0.66] as const
+/** The same from dark to light, as they lie on the board. */
+export const FROM_DARK = [2, 1, 0, 3, 4] as const
+// The first sixteen are the inks as they are, so that pictures kept before there were shades are still good.
+const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!#$%&()*+,-./:;<=>', LONG = CELLS * CELLS
+/** One sign for each cell, colour and shade together, row by row from the lower left. */
 export type Art = string
 export const BLANK: Art = '0'.repeat(LONG)
-export const isArt = (v: unknown): v is Art => typeof v === 'string' && v.length === LONG && /^[0-9a-f]+$/.test(v)
+export const isArt = (v: unknown): v is Art => typeof v === 'string' && v.length === LONG && [...v].every((c) => DIGITS.includes(c))
 export const markOfArt = (art: Art): number => { let h = 2166136261; for (let i = 0; i < art.length; i += 1) h = Math.imul(h ^ art.charCodeAt(i), 16777619) >>> 0; return h || 1 }
 
 const arts = new Map<number, Art>(), textures = new Map<number, DataTexture>(), listeners = new Set<() => void>()
@@ -32,7 +37,9 @@ const subscribe = (tell: () => void) => { listeners.add(tell); return () => { li
 /** Draws anew when a picture arrives. */
 export const useArts = (): number => useSyncExternalStore(subscribe, () => version)
 
-const rgb = INKS.map((c) => { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] as const })
+const rgb = SHADES.flatMap((s) => INKS.map((c) => { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(s < 0 ? v * (1 + s) : v + (255 - v) * s)) as [number, number, number] }))
+/** Every colour there is: an ink's number, and sixteen more for each shade. */
+export const TINTS: readonly string[] = rgb.map((c) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`)
 export function fill(data: Uint8Array, art: Art): void {
   for (let i = 0; i < LONG; i += 1) { const c = rgb[DIGITS.indexOf(art[i]!)]!; data[i * 4] = c[0]; data[i * 4 + 1] = c[1]; data[i * 4 + 2] = c[2]; data[i * 4 + 3] = 255 }
 }
