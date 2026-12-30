@@ -121,4 +121,20 @@ describe('things tied into the line', () => {
     uprightOf({ x: 0.35, y: 0.6, z: 0 }, 30, 0.7, up);
     expect(up.x / up.y).toBeCloseTo(0.35 / 0.6);
   });
+
+  it('bears being snatched away in somebody\'s hand, and a line that has come to grief is laid out anew', () => {
+    for (const leap of [9, 60, 700]) {
+      const { s } = fly({ train: 5, line: 3, camera: 'picavet' }, 10), p = { ...s.sim.position }, q = { ...s.sim.quaternion };
+      for (let i = 0; i < 240; i += 1) {
+        s.carryKite(i < 3 ? p : { x: p.x, y: 1.8, z: p.z + leap }, q); s.update(1 / 60);
+        expect(Array.from(s.sim.getRenderState().nodes).every(Number.isFinite)).toBe(true);
+      }
+      s.sim.lineAt(3, p, { x: 0, y: 0, z: 0 });
+      (s.sim as unknown as { p: Float64Array }).p.fill(NaN, 3);
+      s.moveHand({ x: NaN, y: 1, z: 0 }); s.update(1 / 60); s.update(1 / 60);
+      expect(Array.from(s.sim.getRenderState().nodes).every(Number.isFinite)).toBe(true);
+      s.throwKite(); for (let i = 0; i < 300; i += 1) s.update(1 / 60);
+      expect(Number.isFinite(s.sim.position.x + s.sim.position.y + s.sim.position.z)).toBe(true);
+    }
+  });
 });

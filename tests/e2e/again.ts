@@ -180,19 +180,15 @@ if (part === 'paint') {
   // Nothing counts on a line that never snaps.
   await get(one, '(r.unbreakable = false, 0)')
   for (const p of [one, two]) { await get(p, '(r.active.used = true, s.launch(), 0)'); await until(p, "s.phase === 'flying'", 30) }
-  await push(one.page, 'kitelab-duel')
-  check('who takes part is seen by the other', await has(two, 'ほかに1人が参加中'))
   // Two kites do not cross by themselves in a test: here they are said to.
   const cross = (p: Player) => get(p, `(() => { const [t] = r.tangles.values(); if (!t) return false; Object.defineProperty(t, 'tangled', { get: () => true }); return true })()`)
   for (const p of [one, two]) for (let i = 0; i < 40 && !await cross(p); i += 1) await p.page.waitForTimeout(250)
-  await sim(two.page, 3)
-  check('nobody is harmed who does not take part', await get(two, 'r.active.wear === 0 && !s.sim.cut'))
-  await push(two.page, 'kitelab-duel')
-  check('then lines wear', await until(two, 'r.active.wear > 0.01'), await get(two, '[r.active.wear, r.tangles.size, [...r.peers.values()].map((p) => [p.fights, p.catches])]'))
+  await get(one, '(r.cuts = 4, 0)')
+  check('lines that are caught wear', await until(two, 'r.active.wear > 0.01'), await get(two, '[r.active.wear, r.tangles.size, [...r.peers.values()].map((p) => p.catches)]'))
   await get(two, '(r.active.wear = 0.98, 0)')
   check('until one is cut', await until(two, "s.phase === 'lost' || s.sim.cut", 30))
-  check('and whoever did it has the point, for both to see', await has(one, '1勝') && await has(two, '1勝'))
-  check('and the deed', await has(one, '1 / 18') || (await kept(one))?.done.includes('duel') === true, await kept(one))
+  check('and whoever did it is told', await until(one, 'r.cuts === 5'), await get(one, 'r.news'))
+  check('with the deed, and the hidden one of the fifth', await has(one, '1 / 18') && await has(one, 'けんか凧の名人'), await kept(one))
   await one.page.screenshot({ path: `${out}/again-duel.png` })
   check('no errors', one.errors.length + two.errors.length === 0, [...one.errors, ...two.errors].slice(0, 5))
 }

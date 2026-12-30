@@ -5,7 +5,7 @@ import {
   BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, Quaternion,
   ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
-import { TABLE } from '../lobby'
+import { WHEELS_AT } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { useDim } from '../graphics'
@@ -17,7 +17,7 @@ export function Props({ rig }: { rig: Rig }) {
   return <><Pinwheels rig={rig} /><Bubbles rig={rig} /></>
 }
 
-/** In a row between the table and the first board, in sight from where one arrives. */
+/** In a row beside the first board, in sight from where one arrives. */
 const WHEELS = [
   { at: [-1.86, -0.62], tall: 0.8, colors: ['#e0432f', '#fdf8ec'] },
   { at: [-2.1, -0.5], tall: 0.98, colors: ['#f7b733', '#24457a'] },
@@ -27,7 +27,7 @@ const WHEELS = [
 /** Where the hand holds the stick, above its foot. */
 const HOLD = 0.38
 
-const HOMES = WHEELS.map(({ at: [x, z] }) => ({ x: x + TABLE.at[0] + 1.98, y: HOLD, z: z + TABLE.at[2] - 0.64 }))
+const HOMES = WHEELS.map(({ at: [x, z] }) => ({ x: x + WHEELS_AT[0] + 1.98, y: HOLD, z: z + WHEELS_AT[1] - 0.64 }))
 
 /** Four folded sails, each with a corner bent to the hub. */
 function createWheel([front, back]: readonly [string, string]): BufferGeometry {

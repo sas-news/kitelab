@@ -1,9 +1,9 @@
 import { SpawnPoint, useInstanceState, useUsers, useWorldStorage } from '@xrift/world-components'
 import type { KiteDesign } from '@kitelab/kpe'
 import { memo, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react'
-import { Arena } from './components/Arena'
 import { DeedBoard } from './components/DeedBoard'
 import { Easel } from './components/Easel'
+import { Fight } from './components/Fight'
 import { FlatHud } from './components/FlatHud'
 import { FootMat } from './components/FootMat'
 import { Kite } from './components/Kite'
@@ -94,13 +94,13 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Suspense fallback={null}><FootMat rig={rig} /></Suspense>
       <OffHandGuide rig={rig} />
       <Others rig={rig} />
+      <Fight rig={rig} />
       <Whereabouts rig={rig} />
       <Suspense fallback={null}><Portals rig={rig} /></Suspense>
       {/* The boards are each player's own, and wherever they are. */}
       <group position={[rig.place.x, 0, 0]}>
       <Spare><Suspense fallback={null}><PhotoBoard rig={rig} /></Suspense></Spare>
       <Spare><DeedBoard rig={rig} keeper={keeper} /></Spare>
-      <Spare><Arena rig={rig} /></Spare>
       <Spare><Easel rig={rig} keeper={keeper} /></Spare>
       <Suspense fallback={null}><SignBoard rig={rig} look={look} onLook={setLook} /></Suspense>
       <Suspense fallback={null}>

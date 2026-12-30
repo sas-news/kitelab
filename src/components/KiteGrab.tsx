@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Grabbable, useViewpoint, type GrabbableProps } from '@xrift/world-components'
 import { useMemo, useRef, useState } from 'react'
 import { type Group, Matrix4, Quaternion, Vector3 } from 'three'
-import type { Rig } from '../rig'
+import type { Flight, Rig } from '../rig'
 
 type Transform = GrabbableProps['transform']
 /** Within an arm's length the kite stays where it was taken; from afar it comes to the hand. */
@@ -25,7 +25,7 @@ export function KiteGrab({ rig }: { rig: Rig }) {
     since: 0, m: new Matrix4(), root: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), one: new Vector3(1, 1, 1),
     turn: new Quaternion(), hold: new Vector3(),
     /** The kite seen from the hand, settled when it is taken. */
-    frames: 0, grip: new Quaternion(), offset: new Vector3(), taken: new Quaternion(),
+    frames: 0, whose: null as Flight | null, grip: new Quaternion(), offset: new Vector3(), taken: new Quaternion(),
   }), [])
   const k = useMemo(() => buildKite(rig.design), [rig.design])
   const span = Math.max(...k.wings.map((w) => w.x[1])) * 1.6, tall = (k.noseY - k.tailY) * 0.8
@@ -82,8 +82,9 @@ export function KiteGrab({ rig }: { rig: Rig }) {
   return (
     <Grabbable
       id="kitelab-kite" sync={false} transform={home} enabled={near}
-      onGrab={({ isMine }) => { if (isMine) rig.carrying = true }}
-      onRelease={({ isMine }) => { if (isMine) { rig.carrying = false; rig.session.throwKite() } }}
+      onGrab={({ isMine }) => { if (isMine) { t.whose = rig.active; t.whose.carrying = true } }}
+      // Of the very kite that was taken, whichever the player is concerned with by now.
+      onRelease={({ isMine }) => { if (isMine && t.whose) { t.whose.carrying = false; t.whose.session.throwKite(); t.whose = null } }}
     >
       <group ref={inner}>
         <mesh position={[0, (k.noseY + k.tailY) / 2, 0]}>

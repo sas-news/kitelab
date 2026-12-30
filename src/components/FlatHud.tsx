@@ -113,6 +113,9 @@ export function FlatHud({ rig }: { rig: Rig }) {
     if (reel.current && rig.viewModel) {
       const n = rig.render.nodes
       t.dir.set(n[3]!, n[4]!, n[5]!)
+      // Nothing that is not a place may come into the hand: it would stay there for good.
+      if (!Number.isFinite(t.dir.x + t.dir.y + t.dir.z)) t.dir.copy(rig.tip).z -= 1
+      if (!Number.isFinite(reel.current.quaternion.w)) reel.current.quaternion.identity()
       rig.root.localToWorld(t.dir).applyMatrix4(camera.matrixWorldInverse).sub(reel.current.position)
       // Lean toward the line, as a wrist would; the last bend happens at the eye.
       t.dir.z = -Math.max(Math.hypot(t.dir.x, t.dir.y, t.dir.z), 0.01)
@@ -166,9 +169,9 @@ export function FlatHud({ rig }: { rig: Rig }) {
     const doing = rig.pulls.has('flat') ? 'pull' : rig.tool ?? (rig.lineHold ? 'line' : '')
     if (doing !== t.doing) { t.doing = doing; t.since = 0 }
     t.since += delta
-    const how = doing === 'pull' ? `${words.drop}：はなす` : doing === 'glasses' ? `${words.use}：倍率　${words.drop}：はなす`
+    const how = doing === 'pull' ? `${words.drop}：はなす` : doing === 'glasses' ? `${detectFlatDevice() === 'mobile' ? '2本の指' : 'ホイール'}か${words.use}：倍率　${words.drop}：はなす`
       : doing === 'wheel' ? `${words.drop}：はなす`
-      : sending ? `${words.use}：写真　長押し：見ている方を写す${rig.cameras > 1 ? '　2回押す：カメラ切りかえ' : ''}`
+      : sending ? `${words.use}：写真　長押し：見ている方を写す　${detectFlatDevice() === 'mobile' ? '2本の指' : 'ホイール'}：ズーム${rig.cameras > 1 ? '　2回押す：カメラ切りかえ' : ''}`
       : doing === 'line' && held === '' ? `${words.use}を長押し：たぐる　${words.drop}：はなす` : null
     // What the thing in hand is for need be said only once, when it has been taken up.
     const tool = how === null || t.since < READ ? how : doing === 'line' ? held : ''

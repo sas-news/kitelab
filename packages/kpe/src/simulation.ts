@@ -340,6 +340,10 @@ export class KiteSimulation {
     this.time += FIXED_DT;
     const check = this.position.x + this.position.y + this.position.z + this.quaternion.w + this.omega.x;
     if (!Number.isFinite(check)) throw new Error('Kite simulation diverged');
+    // While somebody carries the kite, the line can come to grief by itself: it is laid out anew.
+    let line = this.tension;
+    for (let i = 0; i < this.p.length; i += 1) line += this.p[i]! + this.v[i]!;
+    if (!Number.isFinite(line)) { this.tension = 0; this.layLine(); this.savePrevious(); }
   }
 
   private substep(h: number): void {
@@ -494,7 +498,10 @@ export class KiteSimulation {
       const w = light[i]!, k = i * 4, fall = GRAVITY * h * (weight + hung[k]!) * w;
       if (hung[k + 2]! + hung[k + 3]! > 0) {
         loadForce(hung[k + 2]!, hung[k + 3]!, nodeAir[j]! - v[j]!, nodeAir[j + 1]! - v[j + 1]!, nodeAir[j + 2]! - v[j + 2]!, pull);
-        v[j] = v[j]! + h * w * pull.x; v[j + 1] = v[j + 1]! + h * w * pull.y; v[j + 2] = v[j + 2]! + h * w * pull.z;
+        // The air can bring a thing along with it, and never throw it past: jerked hard, it would else swing wider with every step.
+        const push = h * w * Math.hypot(pull.x, pull.y, pull.z), most = 0.5 * Math.hypot(nodeAir[j]! - v[j]!, nodeAir[j + 1]! - v[j + 1]!, nodeAir[j + 2]! - v[j + 2]!);
+        const g = push > most ? h * w * most / push : h * w;
+        v[j] = v[j]! + g * pull.x; v[j + 1] = v[j + 1]! + g * pull.y; v[j + 2] = v[j + 2]! + g * pull.z;
       }
       const rate = drag * w * Math.sqrt(ux * ux + uy * uy + uz * uz);
       // Implicit in the drag rate so a very light line stays stable in strong wind.

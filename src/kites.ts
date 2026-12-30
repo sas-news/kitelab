@@ -164,14 +164,19 @@ export const PAINTS: readonly { label: string; turn: number; fade: number }[] = 
 ]
 /** For those who keep coming back. */
 export const GOLDEN = 6
+/** The same for a cloth that shines by itself (`goldCloth`): only how much of it the drawing lets through. */
+export const ON_GOLD = 7
+/** Cloth of gold, without a picture of the player's on it. */
+export const isGold = ({ color, paint }: Pick<KiteDesign, 'color' | 'paint'>): boolean => color === GOLDEN && paint === 0
 const mixed = new Color(), hsl = { h: 0, s: 0, l: 0 }
 export function repaint(color: number, scheme: number): number {
+  if (scheme === ON_GOLD) { mixed.setHex(color).getHSL(hsl, SRGBColorSpace); return mixed.setHSL(0.09, hsl.l > 0.8 ? 0 : 0.42, 0.42 + 0.58 * Math.min(1, hsl.l * 1.05), SRGBColorSpace).getHex() }
   const { turn, fade } = PAINTS[scheme] ?? PAINTS[0]!
   // Faces keep their colour, and plain paper has none to change.
   if ((turn === 0 && fade === 1) || color === SKIN || (color === PAPER && scheme !== GOLDEN)) return color
   mixed.setHex(color).getHSL(hsl)
   // Gold leaf, darker where the painting is dark.
-  if (scheme === GOLDEN) return mixed.setHSL(0.115 - (1 - hsl.l) * 0.045, 0.85, 0.12 + hsl.l * 0.55).getHex()
+  if (scheme === GOLDEN) return mixed.setHSL(0.13 - (1 - hsl.l) * 0.02, 0.85, 0.3 + hsl.l * 0.4, SRGBColorSpace).getHex()
   return mixed.setHSL((hsl.h + turn) % 1, hsl.s * fade, hsl.l).getHex()
 }
 
@@ -246,7 +251,7 @@ const paintings = new Map<string, DataTexture>()
 export function paintingOf(id: KiteId, scheme: number): DataTexture {
   const key = `${id}${scheme}`
   let texture = paintings.get(key)
-  if (!texture) { texture = createPainting(id, 256, scheme); paintings.set(key, texture) }
+  if (!texture) { texture = createPainting(id, 256, scheme === GOLDEN ? ON_GOLD : scheme); paintings.set(key, texture) }
   return texture
 }
 

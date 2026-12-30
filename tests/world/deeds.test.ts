@@ -2,10 +2,9 @@ import { usualDesign } from '@kitelab/kpe'
 import { describe, expect, it } from 'vitest'
 import { artOf, BLANK, CELLS, copyOf, flood, INKS, isArt, keepArt, markOfArt, onSail, stroke, TINTS } from '../../src/art'
 import { DEEDS, HIDDEN, OPEN, canUse, fresh, isOpen, Keeper, merge, readSave, REWARDS, visit, Witness } from '../../src/deeds'
-import { fight, readScores, wearing } from '../../src/duel'
+import { fight, fightHint, wearing } from '../../src/duel'
 import { changeDesign, KITE_ORDER } from '../../src/kites'
 import { encode, isPacket, Peer } from '../../src/net'
-import { enter, readRecords } from '../../src/records'
 import { addFlight, createRig, isFair, isPlain, setGoal, setSky } from '../../src/rig'
 
 type Up = { phase: string; airTime: number }
@@ -24,10 +23,10 @@ describe('deeds', () => {
     setGoal(rig, 'gust', 0); expect(isFair(rig)).toBe(false)
     s.airTime = 200
     for (let i = 0; i < 200; i += 1) w.watch(rig, 0.5, () => false).forEach((d) => seen.add(d))
-    expect([...seen]).toEqual(expect.arrayContaining(['up', 'long'])); expect(seen.has('wild')).toBe(false); expect(rig.runs.wild).toBe(0)
+    expect([...seen]).toEqual(expect.arrayContaining(['up', 'long'])); expect(seen.has('wild')).toBe(false)
     setSky(rig, 'wild'); rig.active.held = true
     for (let i = 0; i < 125; i += 1) w.watch(rig, 0.5, () => false).forEach((d) => seen.add(d))
-    expect(seen.has('wild')).toBe(true); expect(rig.runs.wild).toBeGreaterThan(60)
+    expect(seen.has('wild')).toBe(true)
   })
   it('nothing counts on a line of another strength, nor for the rest of that flight', () => {
     for (const change of [(r: ReturnType<typeof createRig>) => { r.lineScale = 1.5 }, (r: ReturnType<typeof createRig>) => { r.lineScale = 0.5 }, (r: ReturnType<typeof createRig>) => { r.unbreakable = true }]) {
@@ -46,7 +45,7 @@ describe('deeds', () => {
     for (const r of REWARDS) expect(isOpen(alone, r.id)).toBe(true)
   })
   it('some are not told of, and the board has room for the rest', () => {
-    expect(OPEN).toHaveLength(18); expect(HIDDEN.length + OPEN.length).toBe(DEEDS.length)
+    expect(OPEN).toHaveLength(18); expect(HIDDEN).toHaveLength(OPEN.length / 2 - 1); expect(HIDDEN.length + OPEN.length).toBe(DEEDS.length)
     const rig = createRig('normal', 6); expect(canUse(rig, 'giant')).toBe(false); rig.trial = true; expect(canUse(rig, 'giant')).toBe(true); expect(rig.deeds.size).toBe(0)
   })
   it('the hidden ones can be done', () => {
@@ -79,6 +78,7 @@ describe('what is kept', () => {
     const guest = shelf(async () => null); await guest.load('a', true); guest.change({ height: 3 }); await guest.update(99, true); expect(written).toHaveLength(0)
     const known = shelf(async () => ({ v: 1, done: ['up'], height: 40 })); known.change({ done: ['long'] }); await known.load('a', false); await known.update(99, false)
     expect(written).toHaveLength(1); expect(written[0]).toMatchObject({ done: ['up', 'long'], height: 40, days: 1 })
+    expect(merge({ ...fresh(), cuts: 3 }, { ...fresh(), cuts: 2 }).cuts).toBe(5); expect(readSave({ cuts: 'x' }).cuts).toBe(0)
   })
 })
 
@@ -111,18 +111,13 @@ describe('kite fighting', () => {
   it('the line that runs cuts the one that stands', () => {
     expect(wearing(3, 0)).toBeGreaterThan(wearing(3, 3)); expect(1 / wearing(3, 0)).toBeLessThan(8); expect(1 / wearing(0, 3)).toBeGreaterThan(30)
   })
-  it('nobody is cut who does not take part', () => {
+  it('anybody can be cut whose lines catch in others and can snap', () => {
     const { rig } = flying(), f = rig.active, peer = new Peer(rig.wind, 5, 'x', rig)
-    Object.assign(peer, { ready: true, catches: true, fights: true }); rig.peers.set(5, peer)
+    Object.assign(peer, { ready: true, catches: true }); rig.peers.set(5, peer)
     rig.tangles.set([f.tag, 5].sort((a, b) => a - b).join('/'), { tangled: true } as never)
     const run = (n: number) => { for (let i = 0; i < n; i += 1) { peer.out += 3 / 60; if (fight(rig, 1 / 60)) return true } return false }
-    expect(run(1200)).toBe(false); rig.duel = true; expect(run(60)).toBe(false); expect(f.wear).toBeGreaterThan(0); peer.fights = false; expect(run(1200)).toBe(false)
-    peer.fights = true; expect(run(900)).toBe(true); expect(f.cut).toBe(true)
-  })
-  it('scores and records take nothing that is not one', () => {
-    expect(readScores({ a: { name: 'A', wins: 2 }, b: { wins: 'x' }, c: null })).toEqual({ a: { name: 'A', wins: 2 } }); expect(readRecords('x')).toEqual([])
-    const list = enter([], { id: 'a', name: 'A', time: 30 })!; expect(enter(list, { id: 'a', name: 'A', time: 20 })).toBeNull(); expect(enter(list, { id: 'b', name: 'B', time: 5 })).toBeNull()
-    expect(enter(list, { id: 'b', name: 'B', time: 45 })!.map((r) => r.id)).toEqual(['b', 'a'])
-    const full = Array.from({ length: 5 }, (_, i) => ({ id: `${i}`, name: 'x', time: 100 + i })); expect(enter(full, { id: 'z', name: 'z', time: 50 })).toBeNull()
+    rig.tangling = false; expect(run(1200)).toBe(false); expect(f.wear).toBe(0); rig.tangling = true; rig.unbreakable = true; expect(run(1200)).toBe(false); rig.unbreakable = false
+    expect(run(60)).toBe(false); expect(f.wear).toBeGreaterThan(0); expect(fightHint(rig)).toBe(''); f.wear = 0.8; expect(fightHint(rig)).not.toMatch(/[0-9%]/); peer.catches = false; expect(run(1200)).toBe(false)
+    peer.catches = true; expect(run(900)).toBe(true); expect(f.cut).toBe(true)
   })
 })

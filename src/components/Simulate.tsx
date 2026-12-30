@@ -81,6 +81,7 @@ export function Simulate({ rig }: { rig: Rig }) {
         flight.tip.copy(rig.root.worldToLocal(reel.localToWorld(eyeOf(flight.lean, temp.tip))))
         reel.getWorldQuaternion(flight.turn).premultiply(rig.root.getWorldQuaternion(temp.q).invert())
       } else if (flight.hudPose) flight.turn.copy(flight.hudPose.quaternion)
+      if (!Number.isFinite(flight.tip.x + flight.tip.y + flight.tip.z)) flight.tip.copy(flight.last)
       // Taken along in one leap over the field, the kite and its line come as they are; no line would stand being pulled so far.
       if (placeAt(flight.tip.x) === there && flight.held && flight.last.distanceTo(flight.tip) > LEAP) flight.bring()
       flight.last.copy(flight.tip)

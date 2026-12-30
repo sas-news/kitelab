@@ -25,7 +25,7 @@ export const DEEDS: readonly Deed[] = [
   { id: 'paint', name: '自分の絵', how: '自分で描いた凧を20mまで揚げる' },
   { id: 'gift', name: '引きつぎ', how: 'ほかの人のリールを受け取る' },
   { id: 'knot', name: 'ほどく', how: 'からんだ糸を、落とさずにほどく' },
-  { id: 'duel', name: '切り合い', how: 'けんか凧で相手の糸を切る' },
+  { id: 'duel', name: '切り合い', how: 'からんだ相手の糸を切る' },
   { id: 'giant', name: '力くらべ', how: '大凧を1分揚げる' },
   { id: 'dragon', name: '龍、天へ', how: '龍を50mまで揚げる' },
   { id: 'days', name: 'また来た', how: '別の日に3回来る' },
@@ -36,6 +36,7 @@ export const DEEDS: readonly Deed[] = [
   { id: 'river', name: '天の川', how: '夜に、あかりをつけた6連凧を1分揚げる', hidden: true },
   { id: 'far', name: 'はなればなれ', how: '40m以上あけた連凧を3つとも揚げる', hidden: true },
   { id: 'two', name: '二刀流', how: '凧を2つ同時に1分揚げる', hidden: true },
+  { id: 'cuts', name: 'けんか凧の名人', how: '相手の糸を5回切る', hidden: true },
 ]
 export const REWARDS: readonly { id: Reward; name: string; how: string; open: (done: ReadonlySet<string>) => boolean }[] = [
   { id: 'word', name: '文字入りの凧', how: '「連なる」を達成', open: (d) => d.has('train') },
@@ -48,26 +49,29 @@ export const canUse = (rig: Rig, id: string): boolean => rig.trial || isOpen(rig
 export const isOpen = (done: ReadonlySet<string>, id: string): boolean => REWARDS.find((r) => r.id === id)?.open(done) ?? true
 
 /** What is kept of a player from one visit to the next. */
-export interface Save { v: 1; done: string[]; /** Days on which they have been here, and the last of them. */ days: number; last: string; /** Highest, metres, and longest, seconds. */ height: number; time: number; arts: (Art | null)[] }
+export interface Save { v: 1; done: string[]; /** Days on which they have been here, and the last of them. */ days: number; last: string; /** Highest, metres, and longest, seconds. */ height: number; time: number; /** Others' lines cut. */ cuts: number; arts: (Art | null)[] }
 export const SLOTS = 3
-export const fresh = (): Save => ({ v: 1, done: [], days: 0, last: '', height: 0, time: 0, arts: Array.from({ length: SLOTS }, () => null) })
+export const fresh = (): Save => ({ v: 1, done: [], days: 0, last: '', height: 0, time: 0, cuts: 0, arts: Array.from({ length: SLOTS }, () => null) })
 const KEY = 'save', known = new Set(DEEDS.map((d) => d.id))
 const number = (v: unknown, most: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, most) : 0)
 export function readSave(value: unknown): Save {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>, arts = Array.isArray(v.arts) ? v.arts : []
   return {
     v: 1, done: Array.isArray(v.done) ? [...new Set(v.done.filter((d): d is string => typeof d === 'string' && known.has(d)))] : [],
-    days: Math.floor(number(v.days, 1e5)), last: typeof v.last === 'string' ? v.last.slice(0, 10) : '', height: number(v.height, 1000), time: number(v.time, 1e6),
+    days: Math.floor(number(v.days, 1e5)), last: typeof v.last === 'string' ? v.last.slice(0, 10) : '', height: number(v.height, 1000), time: number(v.time, 1e6), cuts: Math.floor(number(v.cuts, 1e5)),
     arts: Array.from({ length: SLOTS }, (_, i) => (isArt(arts[i]) ? arts[i] : null)),
   }
 }
 /** Both what was kept and what has been done before that had been read. */
 export const merge = (kept: Save, now: Save): Save => ({
   v: 1, done: [...new Set([...kept.done, ...now.done])], days: Math.max(kept.days, now.days), last: kept.last > now.last ? kept.last : now.last,
-  height: Math.max(kept.height, now.height), time: Math.max(kept.time, now.time), arts: now.arts.map((a, i) => a ?? kept.arts[i] ?? null),
+  height: Math.max(kept.height, now.height), time: Math.max(kept.time, now.time), cuts: kept.cuts + now.cuts, arts: now.arts.map((a, i) => a ?? kept.arts[i] ?? null),
 })
 /** One more day, if it is another than the last. */
 export const visit = (save: Save, today: string): Save => (save.last === today ? save : { ...save, days: save.days + 1, last: today })
+
+/** So many make a master of it. */
+export const MASTER = 5
 
 /** Reads and writes it; whoever is not logged in has it only for as long as they stay. */
 export class Keeper {
@@ -97,7 +101,7 @@ export class Keeper {
 
 const STEP = 0.25
 /** How long each flight has been up under some condition, seconds. */
-interface Clock { night: number; hard: number; wild: number; knot: number; thrown: boolean; /** The line has been stronger or weaker than it comes at some time in this flight. */ eased: boolean; /** In hand under the one sky it is about. */ run: number; sky: string }
+interface Clock { night: number; hard: number; wild: number; knot: number; thrown: boolean; /** The line has been stronger or weaker than it comes at some time in this flight. */ eased: boolean }
 /** Looks a few times a second at what the player's flights are doing. */
 export class Witness {
   private readonly clocks = new Map<number, Clock>()
@@ -117,7 +121,7 @@ export class Witness {
     for (const tag of this.clocks.keys()) if (!rig.flights.some((f) => f.tag === tag)) this.clocks.delete(tag)
     for (const f of rig.flights) {
       let clock = this.clocks.get(f.tag)
-      if (!clock) { clock = { night: 0, hard: 0, wild: 0, knot: 0, thrown: false, eased: false, run: 0, sky: rig.sky }; this.clocks.set(f.tag, clock) }
+      if (!clock) { clock = { night: 0, hard: 0, wild: 0, knot: 0, thrown: false, eased: false }; this.clocks.set(f.tag, clock) }
       const { session, design } = f, { phase, airTime, height } = session, up = phase === 'flying' && !f.cut && height > 3
       if (!line) clock.eased = true
       else if (phase === 'ready' || phase === 'returning' || phase === 'carried') clock.eased = false
@@ -125,14 +129,11 @@ export class Witness {
       if (phase === 'carried') clock.thrown = true
       else if (phase !== 'flying') clock.thrown = false
       if (line && f.maker !== rig.maker && f.held) done.push('gift')
-      if (!up) { Object.assign(clock, { night: 0, hard: 0, wild: 0, knot: 0, run: 0 }); continue }
+      if (!up) { Object.assign(clock, { night: 0, hard: 0, wild: 0, knot: 0 }); continue }
       // Not until it has been brought back, and goes up on a line as it comes.
-      if (clock.eased) { Object.assign(clock, { night: 0, hard: 0, wild: 0, knot: 0, run: 0 }); continue }
+      if (clock.eased) { Object.assign(clock, { night: 0, hard: 0, wild: 0, knot: 0 }); continue }
       const plain = isFair(rig)
       clock.night = rig.night ? clock.night + step : 0
-      const run = plain && f.held && (rig.sky === 'hard' || rig.sky === 'wild') ? rig.sky : null
-      if (run) { clock.run += step; rig.runs[run] = Math.max(rig.runs[run], clock.run) }
-      if (!plain || clock.sky !== rig.sky) { clock.run = 0; clock.sky = rig.sky }
       clock.hard = plain && rig.sky === 'hard' ? clock.hard + step : 0
       clock.wild = plain && rig.sky === 'wild' ? clock.wild + step : 0
       // Wound round another line for a moment, and then free again with both kites still up.

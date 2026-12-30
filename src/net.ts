@@ -18,7 +18,7 @@ const MAKER = 51, BORN = 52, GAP = 53, PAINT = 54, WORD = 55
 const PHASES: readonly FlightPhase[] = ['ready', 'carried', 'flying', 'fallen', 'lost', 'returning']
 /** Three points of the line between hand and kite; whose line it is reckoned against, and the turn. */
 const QUARTERS = [25, 36, 39] as const, OTHER = 42, ROUND = 43
-const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256, FIGHTS = 512
+const HELD = 1, CUT = 2, LEFT = 4, CARRIED = 8, HUMMER = 16, LIGHTS = 32, CATCHES = 64, STEERED = 128, LEANS = 256
 const NODES = 25
 /** Far enough for either place, see places.ts. */
 export const MAX_AWAY = 4000
@@ -30,7 +30,7 @@ const spell = (word: string): number[] => { const all = [...word]; return Array.
 const isLetter = (n: number) => n === 0 || (n >= 0x20 && n < 0x20000 && (n < 0x7f || n > 0xa0) && (n < 0xd800 || n > 0xf8ff) && (n < 0x2000 || n > 0x206f))
 const readWord = (data: Packet): string => String.fromCodePoint(...data.slice(WORD, WORD + LONGEST_WORD).filter((n) => n > 0))
 
-export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0, fights = false): number[] {
+export function encode(rig: Flight, tangling = true, report: { tag: number; turn: number } | null = null, by = 0): number[] {
   const { position: p, quaternion: q } = rig.render
   const { tip, kap, design } = rig, { nodes } = rig.render, last = nodes.length / 3 - 1
   const at = (part: number) => { const j = Math.round(last * part) * 3; return [nodes[j]!, nodes[j + 1]!, nodes[j + 2]!] }
@@ -39,7 +39,7 @@ export function encode(rig: Flight, tangling = true, report: { tag: number; turn
   const kite = KITE_ORDER.indexOf(rig.design.shape)
   const flags = (rig.held ? HELD : 0) | (rig.cut ? CUT : 0) | (rig.hand === 'left' ? LEFT : 0) | (rig.carrying ? CARRIED : 0)
     | (rig.design.hummer ? HUMMER : 0) | (rig.design.lights ? LIGHTS : 0)
-    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0) | (rig.lean > 0 ? LEANS : 0) | (fights ? FIGHTS : 0)
+    | (tangling && rig.session.phase === 'flying' && !rig.cut ? CATCHES : 0) | (kap.steering ? STEERED : 0) | (rig.lean > 0 ? LEANS : 0)
   return [
     VERSION, kite, flags, tip.x, tip.y, tip.z, sx!, sy!, sz!, p.x, p.y, p.z, q.x, q.y, q.z, q.w,
     rig.flying, rig.out, rig.tension, rig.strain, rig.max,
@@ -131,7 +131,6 @@ export class Peer implements FlightView {
   /** Its line is up and can be caught in ours. */
   catches = false
   /** Whoever has it takes part in kite fighting. */
-  fights = false
   /** Somebody is steering its camera. */
   steered = false
   /** The last word on how far its line is round one of ours. */
@@ -205,7 +204,6 @@ export class Peer implements FlightView {
     this.carrying = (flags & CARRIED) !== 0
     this.catches = (flags & CATCHES) !== 0
     this.steered = (flags & STEERED) !== 0
-    this.fights = (flags & FIGHTS) !== 0
     this.hand = flags & LEFT ? 'left' : 'right'
     this.tip.set(mix(3), mix(4), mix(5))
     this.start.set(mix(6), mix(7), mix(8))

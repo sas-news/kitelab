@@ -55,6 +55,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     const seen = rig.inVR ? null : flight.hudPose
     const { x, y, z } = seen?.position ?? next.position
     const turn = seen ? new Euler().setFromQuaternion(seen.quaternion) : next.rotation
+    if (!Number.isFinite(x + y + z + turn.x + turn.y + turn.z)) { setTransform({ ...flight.home }); return }
     const middle = placeAt(x).x, scale = Math.min(1, FIELD_RADIUS / Math.max(1, Math.hypot(x - middle, z)))
     setTransform({
       position: { x: middle + (x - middle) * scale, y: MathUtils.clamp(y, 0.2, 6), z: z * scale }, rotation: { x: turn.x, y: turn.y, z: turn.z },

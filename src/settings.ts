@@ -68,7 +68,7 @@ export const SWITCHES: readonly Switch[] = [
       for (const f of rig.flights) f.session.recover = recover
     },
   },
-  { id: 'tangling', label: '糸のからみ', show: (rig) => (rig.tangling ? 'あり' : 'なし'), flip: (rig) => { rig.tangling = !rig.tangling } },
+  { id: 'tangling', label: '糸のからみ・けんか凧', show: (rig) => (rig.tangling ? 'あり' : 'なし'), flip: (rig) => { rig.tangling = !rig.tangling } },
   {
     id: 'night-lights', label: '夜は凧にあかり', show: (rig) => (rig.nightLights ? 'つける' : 'つけない'),
     // Asked for again, they are for every kite, also one that had been without.

@@ -27,12 +27,12 @@ export async function open(context: BrowserContext, query = ''): Promise<{ page:
   return { page, errors }
 }
 
-/** Press a board button through the handler the platform calls. */
-export const push = (page: Page, id: string) => page.evaluate(`(() => {
-  let top = window.kitelab.root; while (top.parent) top = top.parent
-  let hit; top.traverse((o) => { if (o.userData.id === '${id}') hit = o })
-  hit.userData.onInteract('${id}')
-})()`)
+/** Press a board button through the handler the platform calls; a board that has just changed takes a moment to be there again. */
+export async function push(page: Page, id: string): Promise<void> {
+  const find = `(() => { let top = window.kitelab.root; while (top.parent) top = top.parent; let hit; top.traverse((o) => { if (o.userData.id === '${id}') hit = o }); return hit })()`
+  await page.waitForFunction(`${find} !== undefined`, undefined, { timeout: 8000 })
+  await page.evaluate(`${find}.userData.onInteract('${id}')`)
+}
 
 /** Kites go up by themselves and their lines hold, for tests that are about something else. */
 export const easy = (page: Page) => page.evaluate('(() => { const r = window.kitelab; r.unbreakable = true; r.flights.forEach((f) => { f.session.assist = true }) })()')

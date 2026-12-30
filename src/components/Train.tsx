@@ -6,13 +6,14 @@ import {
   MeshBasicMaterial, MeshLambertMaterial, Quaternion, SphereGeometry, TorusGeometry, Vector3,
 } from 'three'
 import { faceOf } from '../art'
-import { createSail, KITE_LOOKS } from '../kites'
+import { goldCloth } from '../gold'
+import { createSail, isGold, KITE_LOOKS } from '../kites'
 import { pointBelow } from '../line'
 import type { FlightView } from '../rig'
 import { useDim, useNight } from '../graphics'
 import { createThread } from './KiteLine'
 import { Letter } from './Letters'
-import { GLOW, LANTERN, lightSpots, twinkle } from './KiteModel'
+import { GLOW, GOLD_LIT, LANTERN, lightSpots, twinkle } from './KiteModel'
 import { BOW, BOW_EVERY, bowSize, tailsOf, tailWidth } from '../tails'
 
 /** Length of a lead, for a kite of the usual size. */
@@ -96,7 +97,9 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   // Whoever puts this up gives it the design as its key, so it is the same one all along.
   const state = useMemo(() => {
     const { shape, line, train, hummer, lights } = design
-    const sails = new InstancedMesh(createSail(shape), new MeshBasicMaterial({ map: faceOf(design), vertexColors: true, side: DoubleSide, toneMapped: false }), train)
+    const sails = isGold(design)
+      ? new InstancedMesh(createSail(shape, 10), goldCloth(faceOf(design)), train)
+      : new InstancedMesh(createSail(shape), new MeshBasicMaterial({ map: faceOf(design), vertexColors: true, side: DoubleSide, toneMapped: false }), train)
     const frames = new InstancedMesh(createFrame(shape, hummer), new MeshLambertMaterial({ vertexColors: true }), train)
     const cords = new InstancedMesh(new CylinderGeometry(1, 1, 1, 4, 1, true), createThread(line), train * strings(shape))
     const tails = createTails(design), lamps = lights ? createLights(design) : null
@@ -117,7 +120,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   const dim = useDim(), night = useNight(), letters = useRef<(Group | null)[]>([])
   useEffect(() => {
     const cloth = (state.sails.material as MeshBasicMaterial).color
-    if (night && design.lights) cloth.copy(LANTERN)
+    if (night && design.lights) cloth.copy(isGold(design) ? GOLD_LIT : LANTERN)
     else cloth.setScalar(dim)
     if (state.tails?.bows) (state.tails.bows.material as MeshBasicMaterial).color.setScalar(dim)
   }, [state, design, dim, night])
@@ -197,7 +200,7 @@ export function Train({ view, design }: { view: FlightView; design: KiteDesign }
   })
   return (
     <>
-      {[...design.word].slice(1, 1 + design.train).map((letter, i) => <group key={i} ref={(node) => { letters.current[i] = node }}><Letter design={design} letter={letter} belly={false} /></group>)}
+      {[...design.word].slice(1, 1 + design.train).map((letter, i) => <group key={i} ref={(node) => { letters.current[i] = node }}><Letter design={design} letter={letter} belly={isGold(design)} /></group>)}
       {state.meshes.map((mesh) => <primitive key={mesh.uuid} object={mesh} />)}
       {state.tails && <mesh geometry={state.tails.geometry} frustumCulled={false}><meshBasicMaterial vertexColors color={new Color(dim, dim, dim)} side={DoubleSide} /></mesh>}
     </>

@@ -1,9 +1,9 @@
 import { useFrame } from '@react-three/fiber'
 import { useUsers } from '@xrift/world-components'
-import { useEffect, useMemo, useReducer, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { markOfArt } from '../art'
 import { COLORS } from '../constants'
-import { DEEDS, HIDDEN, type Keeper, OPEN, REWARDS, Witness } from '../deeds'
+import { DEEDS, HIDDEN, type Keeper, MASTER, OPEN, REWARDS, Witness } from '../deeds'
 import { DEED_BOARD } from '../lobby'
 import { announce, isFair, isPlain, type Rig } from '../rig'
 import { clock, Frame, Words } from './Frame'
@@ -52,11 +52,17 @@ export function DeedBoard({ rig, keeper }: { rig: Rig; keeper: Keeper }) {
     }).catch(() => {})
   }, [id, guest, keeper, rig])
 
+  const cuts = useRef(0)
   const [state, setState] = useState<'plain' | 'sky' | 'line'>('plain')
   useFrame((_, delta) => {
     const now = !isPlain(rig) ? 'line' : isFair(rig) ? 'plain' : 'sky'
     if (now !== state) setState(now)
-    const found = witness.watch(rig, delta, (mark) => rig.painted.has(mark)), { save } = keeper, fresh = [...new Set(found)].filter((d) => !save.done.includes(d))
+    const more = rig.cuts - cuts.current
+    cuts.current = rig.cuts
+    if (more > 0 && isPlain(rig)) keeper.change({ cuts: keeper.save.cuts + more })
+    const found = witness.watch(rig, delta, (mark) => rig.painted.has(mark)), { save } = keeper
+    if (save.cuts >= MASTER) found.push('cuts')
+    const fresh = [...new Set(found)].filter((d) => !save.done.includes(d))
     let height = save.height, time = save.time
     for (const f of rig.flights) if (f.session.phase === 'flying' && !f.cut) { height = Math.max(height, Math.floor(f.session.height)); time = Math.max(time, Math.floor(f.session.airTime)) }
     if (fresh.length > 0) { keeper.change({ done: [...save.done, ...fresh], height, time }); settle(true) }

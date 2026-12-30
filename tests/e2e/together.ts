@@ -169,6 +169,10 @@ await lock(two)
 const gaze = () => get<number>(two, `${lying}.sub(${camera}.getWorldPosition(r.tip.clone())).normalize().dot(${camera}.getWorldDirection(r.tip.clone()))`)
 await two.page.waitForTimeout(500)
 for (let i = 0; i < 12 && await gaze() < 0.95; i += 1) { await lock(two); await face(two, lying); await two.page.waitForTimeout(1000) }
+// Near enough to look at something in somebody's hand.
+const farOff = () => get<number>(two, `${lying}.distanceTo(${camera}.getWorldPosition(r.tip.clone()))`)
+for (let i = 0; i < 30 && await farOff() > 3; i += 1) { await two.page.keyboard.down('w'); await two.page.waitForTimeout(120); await two.page.keyboard.up('w'); await two.page.waitForTimeout(150) }
+for (let i = 0; i < 12 && await gaze() < 0.95; i += 1) { await lock(two); await face(two, lying); await two.page.waitForTimeout(1000) }
 const aside = await settles(two, shown)
 // Tabs do not pass on who holds what, as XRift does: say so by hand.
 await get(two, "r.toolsHeld.add('kitelab-camera-0')")

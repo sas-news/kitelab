@@ -1,10 +1,10 @@
-import type { Flight, Rig } from './rig'
+import { type Flight, neverSnaps, type Rig } from './rig'
 import type { Peer } from './net'
 import { between } from './tangles'
 
 /**
- * けんか凧: where two lines are caught in each other, the one that runs saws at the other. Only
- * among those who take part. Everybody reckons the harm to their own lines, so nobody's kite is
+ * けんか凧: where two lines are caught in each other, the one that runs saws at the other. It can
+ * happen to anybody whose lines catch in others at all. Everybody reckons the harm to their own lines, so nobody's kite is
  * ever cut down by what somebody else's device says.
  */
 /** A share of the line each second: just by touching, and for each metre a second by which the other's line runs faster. */
@@ -27,8 +27,8 @@ function running(of: Flight | Peer, delta: number): number {
 /** One frame of it. Whose line has cut one of ours, if any has. */
 export function fight(rig: Rig, delta: number): { flight: Flight; by: Peer } | null {
   let lost: { flight: Flight; by: Peer } | null = null
-  if (!rig.duel) { for (const f of rig.flights) f.wear = 0; return null }
-  const rivals = [...rig.peers.values()].filter((p) => p.fights && p.catches && !p.cut).map((peer) => ({ peer, speed: running(peer, delta) }))
+  if (!rig.tangling || neverSnaps(rig)) { for (const f of rig.flights) f.wear = 0; return null }
+  const rivals = [...rig.peers.values()].filter((p) => p.catches && !p.cut).map((peer) => ({ peer, speed: running(peer, delta) }))
   for (const flight of rig.flights) {
     const own = running(flight, delta)
     if (flight.session.phase !== 'flying' || flight.cut) { flight.wear = 0; continue }
@@ -41,19 +41,6 @@ export function fight(rig: Rig, delta: number): { flight: Flight; by: Peer } | n
   return lost
 }
 
-export function fightHint(rig: Rig): string {
-  const { active } = rig
-  if (!rig.duel || active.wear <= 0) return ''
-  const left = Math.ceil((1 - active.wear) * 100)
-  return active.knot !== 0 ? `糸の残り ${left}%　糸を出し入れして相手を切れ！` : `糸の残り ${left}%`
-}
-
-/** Who has cut how many. */
-export interface Score { name: string; wins: number }
-export function readScores(value: unknown): Record<string, Score> {
-  if (typeof value !== 'object' || value === null) return {}
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 50).flatMap(([id, v]) => {
-    const { name, wins } = (v ?? {}) as Record<string, unknown>
-    return typeof name === 'string' && Number.isInteger(wins) && (wins as number) > 0 ? [[id, { name: name.slice(0, 40), wins: wins as number }]] : []
-  }))
-}
+/** How far it has gone nobody is told in figures: only when it is nearly too late. */
+const FRAYED = 0.6
+export const fightHint = (rig: Rig): string => (rig.active.wear < FRAYED ? '' : rig.active.knot !== 0 ? '糸が切れそう！ 糸を出し入れして、先に切れ！' : '糸がすり切れそう！')

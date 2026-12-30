@@ -12,10 +12,12 @@ import { useLook } from '../graphics'
 import { detectFlatDevice } from '../platform/device'
 import { developPhoto, keepPhoto } from '../platform/photo'
 import { forEyesOnly, renderView } from '../platform/view'
+import { ZoomInput } from '../platform/zoom'
 import { STUDIO, TABLE } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { BoardSlider } from './BoardSlider'
+import { glassesUp } from './Glasses'
 import { InPlace } from './InPlace'
 import { BoardButton, BoardRow } from './SignBoard'
 import { Surface } from './Surface'
@@ -29,8 +31,8 @@ const WATCHED = 9
 const PRINTS = 3
 /** Metres; no less than the nearest that the lens can see. */
 const LOWEST = 0.3
-/** On its back on the table, screen up. */
-const HOME = { x: TABLE.at[0] + 0.04, y: 0.777, z: TABLE.at[2] + 0.29 }, REST = new Euler(-Math.PI / 2, 0, Math.PI / 2 - 0.25)
+/** Upright in its stand on the table, with its picture to whoever comes up. */
+const HOME = { x: TABLE.at[0] - 0.02, y: 0.842, z: TABLE.at[2] + 0.16 }, REST = new Euler(-0.2, TABLE.turn, 0, 'YXZ')
 const MODE_LABELS: Readonly<Record<AimMode, string>> = { follow: '人を追う', free: 'そのまま' }
 /** Times nearer than the widest angle across the picture, 60°. */
 const ZOOM = { label: 'ズーム', range: [1, 4] as const, step: 0.1, show: (v: number) => `${v.toFixed(1)}倍` }
@@ -80,11 +82,13 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
   /** How the last picture that was to be kept has fared. */
   const [kept, setKept] = useState<'' | 'done' | 'failed'>('')
   const station = useRef<Group>(null), hud = useRef<Group>(null)
+  const nearer = useMemo(() => new ZoomInput(), [])
+  useEffect(() => () => nearer.listen(false), [nearer])
   const senders = useMemo(() => new Map<string, Group>(), [])
   const state = useMemo(() => ({
     lens: createLens(), m: new Matrix4(), p: new Vector3(), q: new Quaternion(), s: new Vector3(), euler: new Euler(0, 0, 0, 'YXZ'), m2: new Vector3(), told: '',
     slow: 0.016, whole: false,
-    choice: null as number | null, frame: 0, turn: 0, shoot: null as 'board' | 'hand' | null, taken: 0, /** Whether each picture was taken in the better graphics. */ mapped: [false, false, false], rolls, steering: '', sent: 0, tapped: -1, idle: 9,
+    choice: null as number | null, frame: 0, turn: 0, shoot: null as 'board' | 'hand' | null, taken: 0, /** Whether each picture was taken in the better graphics. */ mapped: [false, false, false], rolls, steering: '', sent: 0, /** Times nearer that is still to be told, and how long ago it was told last. */ near: 1, told2: 0, tapped: -1, idle: 9,
     /** What has last been asked of somebody else's camera. */
     wish: null as (Omit<AimOrder, 'to' | 'steer'> & { tag: number }) | null,
   }), [rolls])
@@ -231,6 +235,15 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
     // A photograph waits to see whether a second tap makes it something else.
     if (state.tapped >= 0 && (state.tapped += Math.min(delta, 0.1)) > TWICE) { state.tapped = -1; shoot() }
     state.sent += delta
+    // From the hand: wheel, two fingers or the right stick, whatever else is being done with it.
+    nearer.listen(held && !rig.inVR)
+    state.near *= held && !glassesUp.on ? nearer.take(delta, rig.inVR ? rig.hands.right.stick : undefined) : 1
+    if (Math.abs(Math.log(state.near)) > 0.004 && at && (at.own || state.told2 > 0.12)) {
+      const fov = at.own ? at.kap.goal.fov : state.wish?.tag === at.tag ? state.wish.fov : at.fov, now = WIDEST / Math.tan(MathUtils.degToRad(fov / 2))
+      order(at, { fov: fovAt(MathUtils.clamp(now * state.near, ZOOM.range[0], ZOOM.range[1])) })
+      state.near = 1; state.told2 = 0
+    }
+    state.told2 += delta
     // Held up to the eyes, the transmitter's picture is all one sees, and the camera turns with the head.
     let worn = false
     if (rig.inVR && held) {
@@ -356,7 +369,7 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
         {button('shoot', '写真をとる', 'シャッターを切る', COLORS.red, [0.46, 1.045], [0.84, 0.16])}
         {busy && text('ほかの人が操作中', 0.044, 0.46, 0.9, COLORS.red)}
         {!busy && holding && button('cast', '送信機の映像をここに映す', '全員に見せる', '#8a3b7a', [0.46, 0.895], [0.84, 0.1])}
-        {guides && text(`送信機　押す：写真　長押し：向けた方を写す${count > 1 ? '　2回押す：カメラ切りかえ' : ''}`, 0.034, 0, 0.735, GREY)}
+        {guides && text('手前の送信機でも動かせます', 0.038, -0.5, 0.735, GREY)}
       </group>
       <group ref={hud} matrixAutoUpdate={false} visible={false}>
         <group>
@@ -365,22 +378,28 @@ export function KapStudio({ rig, camera: mount }: { rig: Rig; camera: CameraMoun
           <group>
             {!inHand.on && <Text font={font} fontSize={0.05} color="#fdf8ec" renderOrder={998} material-depthTest={false} material-fog={false}>カメラはまだ揚がっていません</Text>}
             {count > 1 && <Suspense fallback={null}><Text fontSize={0.04} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="left" anchorY="top" position={[-0.48, 0.265, 0]} renderOrder={998} material-depthTest={false} material-fog={false}>{title(inHand)}</Text></Suspense>}
+            {inHand.on && <Text font={font} fontSize={0.04} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="right" anchorY="top" position={[0.48, 0.265, 0]} renderOrder={998} material-depthTest={false} material-fog={false}>{ZOOM.show(inHand.zoom)}</Text>}
           </group>
         </group>
       </group>
       {PLACE_LIST.map(({ id: place, x }) => <Supply key={place} name={place === 'field' ? 'camera' : `camera-${place}`} rig={rig} kind="camera" home={{ ...HOME, x: HOME.x + x }} rest={REST} onTap={tap} onHold={hold}>{(id) => (
-        <Transmitter rig={rig} id={id} senders={senders} texture={film.texture} on={inHand.on} name={count > 1 ? title(inHand) : ''} />
+        <Transmitter rig={rig} id={id} senders={senders} texture={film.texture} on={inHand.on} name={count > 1 ? title(inHand) : ''} zoom={inHand.on ? ZOOM.show(inHand.zoom) : ''} many={count > 1} />
       )}</Supply>)}
       {PLACE_LIST.map((place) => <InPlace key={place.id} rig={rig} at={() => place}><group position={[place.x, 0, 0]}><Table /></group></InPlace>)}
     </>
   )
 }
 
-function Transmitter({ rig, id, senders, texture, on, name }: { rig: Rig; id: string; senders: Map<string, Group>; texture: Texture; on: boolean; name: string }) {
+function Transmitter({ rig, id, senders, texture, on, name, zoom, many }: { rig: Rig; id: string; senders: Map<string, Group>; texture: Texture; on: boolean; name: string; zoom: string; many: boolean }) {
+  const { baseUrl } = useXRift(), { guides } = useLook(), help = useRef<Group>(null)
   const grip = useRef<Group>(null), panel = useRef<Group>(null)
   useEffect(() => forEyesOnly(panel.current), [])
   // The grip lies along the fingers of a fist, as the reel's does.
-  useFrame(() => { if (grip.current) grip.current.rotation.x = rig.inVR && rig.inHand.some((t) => t.id === id) ? -Math.PI / 4 : 0 })
+  useFrame(() => {
+    const worn = rig.inVR && rig.inHand.some((t) => t.id === id)
+    if (grip.current) grip.current.rotation.x = worn ? -Math.PI / 4 : 0
+    if (help.current) help.current.visible = worn && guides
+  })
   return (
     <group ref={(node) => { if (node) senders.set(id, node); else senders.delete(id) }}>
       <group ref={grip}>
@@ -392,6 +411,8 @@ function Transmitter({ rig, id, senders, texture, on, name }: { rig: Rig; id: st
             <RoundedBox args={[0.27, 0.172, 0.014]} radius={0.0065} smoothness={3}><Surface color={DARK} glow={0.15} /></RoundedBox>
             <group ref={panel} position={[0, 0, 0.0075]}><Screen texture={texture} on={on} at={[0, 0]} width={0.25} bare /></group>
             {name !== '' && <Suspense fallback={null}><Text fontSize={0.012} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="left" anchorY="top" position={[-0.12, 0.066, 0.013]}>{name}</Text></Suspense>}
+            {zoom !== '' && <Suspense fallback={null}><Text font={`${baseUrl}${FONT_PATH}`} fontSize={0.012} color="#fdf8ec" outlineColor={DARK} outlineWidth="8%" anchorX="right" anchorY="top" position={[0.12, 0.066, 0.013]}>{zoom}</Text></Suspense>}
+            <group ref={help} visible={false}><Suspense fallback={null}><Text font={`${baseUrl}${FONT_PATH}`} fontSize={0.0105} lineHeight={1.45} color="#fdf8ec" outlineColor={DARK} outlineWidth="12%" textAlign="center" anchorY="bottom" position={[0, 0.093, 0]}>{`トリガー：写真　引いたまま：向けた方を写す\n右スティック上下：ズーム${many ? '　2回引く：切りかえ' : ''}`}</Text></Suspense></group>
             {/* The lens on its back tells which way it is pointed. */}
             <mesh position={[0, 0, -0.012]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.02, 0.024, 0.012, 24]} /><Surface color={COLORS.red} glow={0.25} /></mesh>
             <mesh position={[0, 0, -0.0185]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.014, 0.014, 0.002, 24]} /><Surface color="#6fb7d8" glow={0.4} /></mesh>
@@ -438,8 +459,18 @@ export function Screen({ texture, on, at, width, bare = false }: { texture: Text
 
 /** Where the transmitter and the binoculars lie. */
 function Table() {
+  const { baseUrl } = useXRift()
   return (
     <group position={TABLE.at} rotation={[0, TABLE.turn, 0]}>
+      {/* The stand of the transmitter, and what each thing is for. */}
+      <mesh position={[0.16, 0.775, 0.02]}><boxGeometry args={[0.13, 0.036, 0.09]} /><Surface color="#7a5232" kind="wood" glow={0.1} /></mesh>
+      {([[0.16, '送信機', 'カメラを手元で動かす'], [-0.3, '双眼鏡', '遠くを見る']] as const).map(([x, what, use]) => (
+        <group key={what} position={[x, 0.735, 0.222]}>
+          <mesh><boxGeometry args={[0.36, 0.1, 0.01]} /><Surface color={COLORS.paper} kind="paper" glow={0.3} /></mesh>
+          <Text font={`${baseUrl}${FONT_PATH}`} fontSize={0.036} color={COLORS.red} position={[0, 0.021, 0.008]} anchorY="middle">{what}</Text>
+          <Text font={`${baseUrl}${FONT_PATH}`} fontSize={0.027} color={COLORS.ink} position={[0, -0.024, 0.008]} anchorY="middle">{use}</Text>
+        </group>
+      ))}
       <mesh position={[0, 0.74, 0]}><boxGeometry args={[0.95, 0.035, 0.42]} /><Surface color="#b98a55" kind="wood" glow={0.1} /></mesh>
       {[[-0.42, -0.16], [0.42, -0.16], [-0.42, 0.16], [0.42, 0.16]].map(([x, z]) => (
         <mesh key={`${x}${z}`} position={[x!, 0.37, z!]}><boxGeometry args={[0.04, 0.74, 0.04]} /><Surface color="#7a5232" kind="wood" /></mesh>

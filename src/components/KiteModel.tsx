@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type Group, Quaternion, Vector3 } from 'three'
 import { faceOf, useArts } from '../art'
-import { createSail, KITE_LOOKS } from '../kites'
+import { goldCloth, goldMetal } from '../gold'
+import { createSail, GOLDEN, isGold, KITE_LOOKS } from '../kites'
 import { useDim, useLook, useNight } from '../graphics'
 import { createHead } from './Dragon'
 import { Letter } from './Letters'
@@ -12,12 +13,18 @@ import { Surface } from './Surface'
 const UP = new Vector3(0, 1, 0)
 /** Paper with a light behind it. */
 export const LANTERN = new Color(0.85, 0.62, 0.38)
+/** And gold among its own lamps. */
+export const GOLD_LIT = new Color(0.8, 0.72, 0.6)
+const DIMMED = new Color()
 
 /** A kite in its own body axes, without its tail; used in flight and in the workshop. */
 export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDesign; strings?: boolean; /** Which kite of a train, for its letter. */ nth?: number }) {
   const { shape: id, color, paint } = design, arts = useArts(), painting = useMemo(() => faceOf({ shape: id, color, paint }), [id, color, paint, arts])
   const look = KITE_LOOKS[id]
   const real = useLook().graphics === 'real', dim = useDim(), lit = useNight() && design.lights
+  const gold = isGold(design), leaf = useMemo(() => (gold ? goldCloth(painting) : null), [gold, painting])
+  useEffect(() => () => leaf?.dispose(), [leaf])
+  useEffect(() => { leaf?.color.copy(lit ? GOLD_LIT : DIMMED.setScalar(dim)) }, [leaf, lit, dim])
   const parts = useMemo(() => {
     const { bridle: b } = KITES[id]
     const cords = new BufferGeometry()
@@ -30,14 +37,14 @@ export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDes
         quaternion: new Quaternion().setFromUnitVectors(UP, d.normalize()),
       }
     })
-    return { sail: createSail(id, real ? 10 : 1), cords, sticks }
-  }, [id, real])
+    return { sail: createSail(id, real || gold ? 10 : 1), cords, sticks }
+  }, [id, real, gold])
   useEffect(() => () => { parts.sail.dispose(); parts.cords.dispose() }, [parts])
   return (
     <group scale={design.size}>
       <mesh geometry={parts.sail}>
         {/* Thin cloth glows with the sky behind it, or at night with its own lights, like a paper lantern. */}
-        {real
+        {leaf ? <primitive key={leaf.uuid} object={leaf} attach="material" /> : real
           ? <meshStandardMaterial
               key={`${painting.uuid}real`} map={painting} emissiveMap={painting} emissive={lit ? '#ffc98a' : '#ffffff'}
               emissiveIntensity={lit ? 0.4 : 0.16 * dim} roughness={0.75} side={DoubleSide}
@@ -54,7 +61,7 @@ export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDes
         </mesh>
       ))}
       {id === 'dragon' && <Head color={color} lit={lit} />}
-      <Letter design={design} letter={[...design.word][nth] ?? ''} belly={real} />
+      <Letter design={design} letter={[...design.word][nth] ?? ''} belly={real || gold} />
       {design.hummer && <Hummer y={KITES[id].noseY} />}
       {design.lights && <Lights design={design} />}
     </group>
@@ -64,6 +71,10 @@ export function KiteModel({ design, strings = true, nth = 0 }: { design: KiteDes
 function Head({ color, lit }: { color: number; lit: boolean }) {
   const shape = useMemo(() => createHead(color), [color])
   useEffect(() => () => shape.dispose(), [shape])
+  const dim = useDim(), metal = useMemo(() => (color === GOLDEN ? goldMetal() : null), [color])
+  useEffect(() => () => metal?.dispose(), [metal])
+  useEffect(() => { metal?.color.setScalar(lit ? 0.75 : dim) }, [metal, lit, dim])
+  if (metal) return <mesh geometry={shape} material={metal} />
   return <mesh geometry={shape}><meshLambertMaterial vertexColors side={DoubleSide} emissive={lit ? '#6b4520' : '#000000'} /></mesh>
 }
 

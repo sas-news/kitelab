@@ -17,6 +17,8 @@ export interface Hand {
   /** Fist closed, with the platform's own thresholds. */
   grip: boolean
   trigger: number
+  /** Its stick, up and to the right positive. */
+  readonly stick: { x: number; y: number }
   gamepad: HapticGamepad | null
 }
 
@@ -64,14 +66,15 @@ export class Hands {
         const squeeze = source.gamepad?.buttons[1]?.value ?? 0
         hand.grip = squeeze > (hand.grip ? RELEASE : PRESS)
         hand.trigger = source.gamepad?.buttons[0]?.value ?? 0
+        hand.stick.x = source.gamepad?.axes[2] ?? 0
+        hand.stick.y = -(source.gamepad?.axes[3] ?? 0)
         hand.gamepad = (source.gamepad as HapticGamepad | undefined) ?? null
       }
     }
-    if (!this.left.tracked) this.left.grip = false
-    if (!this.right.tracked) this.right.grip = false
+    for (const hand of [this.left, this.right]) if (!hand.tracked) { hand.grip = false; hand.stick.x = 0; hand.stick.y = 0 }
   }
 }
 
 function createHand(): Hand {
-  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), ray: new Ray(), aim: new Quaternion(), grip: false, trigger: 0, gamepad: null }
+  return { tracked: false, position: new Vector3(), quaternion: new Quaternion(), ray: new Ray(), aim: new Quaternion(), grip: false, trigger: 0, stick: { x: 0, y: 0 }, gamepad: null }
 }

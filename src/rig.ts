@@ -251,16 +251,14 @@ export interface Rig extends OfFlight {
   readonly feats: Set<string>
   /** Marks of the pictures the player has painted. */
   readonly painted: Set<number>
-  /** The longest flight of this visit under each of the hard skies, seconds. */
-  readonly runs: { hard: number; wild: number }
   /** Everything can be used without having been earned, see TRIAL. */
   trial: boolean
   /** On a flat screen the pull is to be seen in the picture, and felt where the phone can shake. */
   heft: boolean
   /** Deeds done, for the sound of it. */
   cheers: number
-  /** The player takes part in kite fighting. */
-  duel: boolean
+  /** Others' lines cut by the player's. */
+  cuts: number
   /** The last few of them, on rolls that are used again in turn; `mapped` tells those in the better graphics. */
   film: { readonly rolls: readonly WebGLRenderTarget[]; readonly mapped: readonly boolean[]; readonly taken: number } | null
   /** Names this player to the others. */
@@ -300,7 +298,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), runs: { hard: 0, wild: 0 }, trial: false, heft: true, cheers: 0, duel: false, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), trial: false, heft: true, cheers: 0, cuts: 0, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: false, lineScale: 1,
   }

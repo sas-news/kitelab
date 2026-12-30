@@ -2,11 +2,12 @@ import type { KiteDesign } from '@kitelab/kpe'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, MeshLambertMaterial,
+  BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, type Material, MeshLambertMaterial, type MeshMatcapMaterial,
   Quaternion, RingGeometry, SphereGeometry, TubeGeometry, Vector3,
 } from 'three'
 import { useDim, useNight } from '../graphics'
-import { repaint } from '../kites'
+import { goldMetal } from '../gold'
+import { GOLDEN, ON_GOLD, repaint } from '../kites'
 import type { FlightView } from '../rig'
 import { createStrand, type Strand, stepStrand } from '../strand'
 import { inOne } from './Train'
@@ -15,7 +16,7 @@ type Part = { shape: BufferGeometry; color: string }
 const GREEN = '#1f9e95', DEEP = '#14606e', GOLD = '#f7b733', RED = '#e0432f', PAPER = '#fdf8ec', INK = '#1d2226'
 /** Metres between two discs of the body, for the usual size; how large the first is, and how small the last. */
 const EVERY = 0.42, WIDE = 0.27, LAST = 0.5
-const inks = (scheme: number) => (color: string) => `#${repaint(parseInt(color.slice(1), 16), scheme).toString(16).padStart(6, '0')}`
+const inks = (scheme: number) => (color: string) => `#${repaint(parseInt(color.slice(1), 16), scheme === GOLDEN ? ON_GOLD : scheme).toString(16).padStart(6, '0')}`
 const cone = (r: number, h: number, sides = 6) => new ConeGeometry(r, h, sides).translate(0, h / 2, 0)
 
 /** The head in the kite's axes, looking the way the line comes from; the sail is its mane. */
@@ -64,7 +65,7 @@ const across = new Vector3(), up = new Vector3(), along = new Vector3(), axes = 
 /** Discs on their strings, wherever the strand has them. */
 function createBody(design: KiteDesign) {
   const segment = EVERY * design.size, count = Math.max(2, Math.round(design.tail * design.size / segment))
-  const discs = new InstancedMesh(createDisc(design.color), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), count)
+  const discs = new InstancedMesh(createDisc(design.color), design.color === GOLDEN ? goldMetal() : new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), count)
   discs.instanceMatrix.setUsage(DynamicDrawUsage); discs.frustumCulled = false
   const cords = new BufferGeometry(), ends = new BufferAttribute(new Float32Array(count * 3 * 6), 3).setUsage(DynamicDrawUsage)
   cords.setAttribute('position', ends)
@@ -95,10 +96,14 @@ function lay({ count, discs, ends, strand }: Body, { points }: Strand, scale: nu
 }
 
 function useBody(design: KiteDesign): Body {
-  const body = useMemo(() => createBody(design), [design]), lit = useNight() && design.lights
-  useEffect(() => () => { body.discs.geometry.dispose(); (body.discs.material as MeshLambertMaterial).dispose(); body.discs.dispose(); body.cords.dispose() }, [body])
+  const body = useMemo(() => createBody(design), [design]), lit = useNight() && design.lights, dim = useDim()
+  useEffect(() => () => { body.discs.geometry.dispose(); (body.discs.material as Material).dispose(); body.discs.dispose(); body.cords.dispose() }, [body])
   // At night the lamps in its head shine through all of it.
-  useEffect(() => { (body.discs.material as MeshLambertMaterial).emissive.set(lit ? '#5a3a1c' : '#000000') }, [body, lit])
+  useEffect(() => {
+    const { material } = body.discs
+    if (material instanceof MeshLambertMaterial) material.emissive.set(lit ? '#5a3a1c' : '#000000')
+    else (material as MeshMatcapMaterial).color.setScalar(lit ? 0.75 : dim)
+  }, [body, dim, lit])
   return body
 }
 function Drawn({ body }: { body: Body }) {

@@ -76,7 +76,14 @@ if (part === 'glasses') {
   await page.mouse.click(320, 180)
   await page.waitForTimeout(1200)
   await page.screenshot({ path: `${out}/tools-2-nearer.png` })
-  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! - (TABLE.at[0] - 0.04)) < 0.05, await all('glasses'))
+  const power = () => get<number>(`(() => { let hit = 0; r.root.traverse((o) => { if (typeof o.text === 'string' && /^[0-9.]+倍$/.test(o.text)) hit = Math.max(hit, parseFloat(o.text)) }); return hit })()`)
+  /** Shown for a moment only, so it is looked for all the while. */
+  const wheel = async (by: number) => { await page.mouse.wheel(0, by); let seen = 0; for (let k = 0; k < 40 && seen < 2; k += 1) { seen = await power(); await page.waitForTimeout(40) } return seen }
+  const wider = await wheel(300)
+  await page.waitForTimeout(2500)
+  const nearer = await wheel(-2000)
+  check('the wheel turns them wider and nearer', wider > 8 && wider < 12 && nearer === 20, [wider, nearer])
+  check('another pair lies where they were', (await all('glasses')).length === 2 && Math.abs((await waiting('glasses')).at[0]! - (TABLE.at[0] - 0.02)) < 0.05, await all('glasses'))
   await page.keyboard.press('g')
   await page.waitForTimeout(500)
   check('and lets go of them', await get('r.tool === null'), await get('r.tool'))
@@ -144,6 +151,11 @@ if (part === 'camera') {
   await push(page, 'kitelab-kap-mode')
   await sim(page, 4)
   check('and follows again when told to', await off() < 0.15 && await get('r.kap.goal.mode') === 'follow', await off())
+  const across = await get<number>('r.kap.goal.fov')
+  await page.mouse.wheel(0, -300); await sim(page, 1.5)
+  const near = await get<number>('r.kap.goal.fov')
+  await page.mouse.wheel(0, 3000); await sim(page, 1.5)
+  check('the wheel brings it nearer, and back as wide as it goes', near < across - 8 && Math.abs(await get<number>('r.kap.goal.fov') - 60) < 0.5, [across, near, await get('r.kap.goal.fov')])
   const shots = await get<number>('r.shots'), wide = await get<number>('r.kap.fov')
   check('and that took no photograph', shots === 0, shots)
   // Down and up in one go; see play.ts.
@@ -259,7 +271,7 @@ if (part === 'home') {
   await push(page, 'kitelab-recall')
   await sim(page, 1)
   const reel = await get<number[]>('r.reel.getWorldPosition(r.tip.clone()).toArray()'), glasses = await all('glasses')
-  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! - (TABLE.at[0] - 0.04), glasses[0]!.at[2]! - (TABLE.at[2] - 0.22)) < 0.1, [reel, glasses])
+  check('the reel goes back to its place, and tools left about are cleared away', Math.hypot(reel[0]!, reel[2]!) < 0.1 && glasses.length === 1 && Math.hypot(glasses[0]!.at[0]! - (TABLE.at[0] - 0.02), glasses[0]!.at[2]! - (TABLE.at[2] - 0.22)) < 0.1, [reel, glasses])
 }
 
 if (part === 'vr') {
@@ -312,6 +324,11 @@ if (part === 'vr') {
   const aside = await get<number>(`(() => { const o = ${find((await all('camera'))[0]!.id)}, V = r.tip.constructor, d = new V(0, 0, -1).applyQuaternion(o.getWorldQuaternion(r.hudPose?.quaternion.clone() ?? o.quaternion.clone())), a = Math.atan2(-d.x, -d.z) - r.kap.pan; return Math.atan2(Math.sin(a), Math.cos(a)) })()`)
   check('with the trigger held, the camera looks where it points', Math.abs(aside) < 0.2, [aside, turned])
   await button('trigger', 0)
+  const was = await get<number>('r.kap.goal.fov'), stick = (x: number, y: number) => page.evaluate(`window.headset.controllers.right.updateAxes('thumbstick', ${x}, ${y})`)
+  await stick(0, -1); await sim(page, 0.7); await stick(0, 0); await sim(page, 0.3)
+  const near = await get<number>('r.kap.goal.fov')
+  await stick(0, 1); await sim(page, 2); await stick(0, 0)
+  check('the right stick zooms, both ways', near < was - 8 && await get<number>('r.kap.goal.fov') > near + 8, [was, near, await get('r.kap.goal.fov')])
   // Held up before the face, as one would to look at it.
   await page.evaluate(`(() => { const h = window.headset, c = h.controllers.right, q = h.quaternion, a = 0.3
     c.position.set(h.position.x + 0.05, h.position.y - 0.12, h.position.z - 0.42); c.quaternion.set(Math.sin(a), 0, 0, Math.cos(a)) })()`)

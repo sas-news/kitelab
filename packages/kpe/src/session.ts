@@ -194,6 +194,7 @@ export class FlightSession {
 
   /** Where the reel gives out the line. Call every frame. */
   moveHand(position: Vec3): void {
+    if (!Number.isFinite(position.x + position.y + position.z)) return;
     this.hand.x = position.x;
     this.hand.y = position.y;
     this.hand.z = position.z;
@@ -410,6 +411,9 @@ export class FlightSession {
   /** Let go of the carried kite: it flies off with the speed of the hand. */
   throwKite(): void {
     if (this.phase !== 'carried') return;
+    const a = this.sim.getAnchor(), p = this.carriedAt;
+    // Taken farther than the line goes: no line bears that, so it is brought back.
+    if (Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z) > this.sim.line.maxLength + 1) { this.beginReturn(); return; }
     this.airTime = 0;
     this.throwCount += 1;
     this.setPhase('flying');
@@ -525,7 +529,7 @@ export class FlightSession {
   private watchWind(dt: number): void {
     const h = this.hand;
     this.sim.wind.sample(h.x, h.y + 3, h.z, this.sim.time, this.air);
-    if (Math.hypot(this.air.x, this.air.z) < 1) return;
+    if (!(Math.hypot(this.air.x, this.air.z) >= 1)) return;
     const off = Math.atan2(-this.air.x, -this.air.z) - this.yaw;
     this.yaw += Math.atan2(Math.sin(off), Math.cos(off)) * (1 - Math.exp(-dt / 4));
   }

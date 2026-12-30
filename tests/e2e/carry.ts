@@ -1,7 +1,7 @@
 /**
  * On a PC, without the reel in hand: walk to the waiting kite, take it with G and let it fly;
  * take the line itself and haul it in. The two can run side by side.
- *   tsx tests/e2e/carry.ts [kite|line]
+ *   tsx tests/e2e/carry.ts [kite|line|mend]
  */
 import { check, easy, launch, open, out, push, sim } from './common'
 
@@ -27,7 +27,22 @@ const aim = () => get<{ x: number; y: number; away: number }>(`(() => {
   const w = r.root.localToWorld(r.tip.clone().set(p.x, p.y, p.z)), away = w.distanceTo(cam.getWorldPosition(r.tip.clone()))
   w.project(cam); return { x: w.x, y: w.y, away } })()`)
 const turn = (dx: number, dy: number) => page.evaluate(`document.dispatchEvent(new MouseEvent('mousemove', { movementX: ${dx}, movementY: ${dy}, bubbles: true }))`)
-if (part !== 'line') {
+if (part === 'mend') {
+  // Should the reckoning of a line ever fail with the reel in hand, nothing of it may stay behind.
+  for (let i = 0; i < 8 && !(await get('r.held')); i += 1) {
+    const at = await get<{ x: number; y: number }>('(() => { const cam = r.root.__r3f.root.getState().camera, w = r.root.localToWorld(r.tip.clone()).project(cam); return { x: w.x, y: w.y } })()')
+    await turn(Math.round(at.x * 180), Math.round(-at.y * 110)); await page.waitForTimeout(250); await page.keyboard.press('g'); await page.waitForTimeout(500)
+  }
+  check('the reel is taken', await get('r.held'))
+  const sound = `[...r.tip.toArray(), ...r.hudPose.quaternion.toArray(), ...r.render.nodes, r.render.position.x, ...r.reel.matrixWorld.elements].every(Number.isFinite)`
+  for (const phase of ['returning', 'ready', 'flying']) {
+    await get(`(s.phase === '${phase}' || ${phase === 'returning' ? 's.beginReturn()' : phase === 'flying' ? 's.letGo()' : '0'}, s.sim.p.fill(NaN, 3), 0)`)
+    await sim(page, 1.5)
+    check(`it is mended while ${phase}`, await get(sound), await get('[r.tip.toArray(), r.render.position.x, s.phase]'))
+  }
+  await page.keyboard.press('g'); await page.waitForTimeout(800)
+  check('and the reel stays where it is let go', await get(`!r.held && ${sound}`))
+} else if (part !== 'line') {
   // Around the reel, then on toward the kite.
   // (wide of the boards, which would stop us)
   const aside = () => get<number>('r.root.__r3f.root.getState().camera.getWorldPosition(r.tip.clone()).x')
@@ -58,7 +73,7 @@ if (part !== 'line') {
   check('let go, it flies', await get('s.phase === "flying" && s.height > 3'), await get('[s.phase, s.height]'))
 }
 
-if (part !== 'kite') {
+if (part !== 'kite' && part !== 'mend') {
   await get('s.launch()')
   await page.waitForFunction('window.kitelab.session.height > 9 && window.kitelab.session.reel === "hold"', undefined, { timeout: 60_000 })
   const point = (at: string) => get<{ x: number; y: number; behind: boolean }>(`(() => {
