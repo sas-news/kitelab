@@ -1,15 +1,15 @@
 import { Text, useFBO } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { LAYERS, useXRift } from '@xrift/world-components'
+import { useXRift } from '@xrift/world-components'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { KITES } from '@kitelab/kpe'
 import {
-  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, type Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3,
+  type Group, HalfFloatType, MathUtils, Matrix4, type Mesh, PerspectiveCamera, Quaternion, Raycaster, Vector3,
 } from 'three'
 import { FONT_PATH } from '../constants'
 import { HintHolder, hintFor } from '../hints'
 import { Heft } from '../heft'
-import { aimRay, centreOnCrosshair } from '../platform/crosshair'
+import { aimAt, centreOnCrosshair } from '../platform/crosshair'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
 import { fightHint } from '../duel'
 import { knotHint } from '../tangles'
@@ -28,20 +28,8 @@ const HIDE_AT = 0.82
 
 /** Seconds that a word on how to use something stays. */
 const READ = 7
-/** Same reach as the platform's own crosshair. */
-const REACH = 3.5
 /** XRift's own buttons (back, menu) lie along the top, this many CSS pixels deep whatever the screen. */
 const BUTTONS = 80
-
-function aimAt(ray: Raycaster, camera: PerspectiveCamera, objects: Iterable<Object3D>): Object3D | null {
-  ray.layers.set(LAYERS.INTERACTABLE)
-  ray.far = REACH
-  aimRay(camera, ray.ray)
-  ray.camera = camera
-  let node: Object3D | null = ray.intersectObjects([...objects], true)[0]?.object ?? null
-  while (node && typeof node.userData.onInteract !== 'function') node = node.parent
-  return node && node.userData.enabled !== false ? node : null
-}
 
 /**
  * Flat-screen first person only (VR players just look up):

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FlightSession, GustyWind, KITES, KiteSimulation, SKIES, Weather, type KiteId, type SkyId } from '../src/index.js';
+import { FIRST_LENGTH, FlightSession, GustyWind, KITES, KiteSimulation, SKIES, Weather, type KiteId, type SkyId } from '../src/index.js';
 
 const LIMIT = 100;
 
@@ -105,7 +105,11 @@ describe('line and launch', () => {
     expect(s.phase).toBe('ready');
     tap();
     expect(s.phase).toBe('flying');
-    expect(s.reel).toBe('hold');
+    // The first line comes by itself: a kite let go needs it to climb.
+    expect(s.reel).toBe('out');
+    for (let i = 0; i < 60 * 60 && s.reel === 'out'; i += 1) s.update(1 / 60);
+    expect(s.phase).toBe('flying');
+    expect(s.sim.lineLength).toBeCloseTo(FIRST_LENGTH, 0);
     wind.config.speed = 0;
     for (let i = 0; i < 60 * 60 && s.phase === 'flying'; i += 1) s.update(1 / 60);
     expect(s.phase).toBe('fallen');

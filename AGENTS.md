@@ -107,6 +107,8 @@ xrift logout       # ログアウト
 
 風を読んで凧を揚げる XRift のワールド
 
-- 状態: 公開に向けて作業中
+- 状態: 2027-01-02 のリリースに向けた直しが `feat/finger` に入った（凧の文字の書体、太い糸の重さ、風のスライダー、シャボン玉の削除、置いたリールの操作）。XRift への upload はまだ。次の一手は、公開前に `src/rig.ts` の `TRIAL` を false にするか決めて `main` に入れ、upload する
+- 決めたこと: 凧の文字は Potta One（太くて遠くから読め、漢字がそろう）。太い糸の重さは太さの1.5乗（太い糸ばかりが得にならないように）。置いたリールの長押しは `src/standing.ts` で自前で測る（XRift は押した時間を教えない）
+- 既知: `tests/e2e/play.ts desktop board` の「with empty hands it is dragged too」は以前から落ちる
 - ポート: 5212
 - 動かす `just dev` / 検査 `just check`

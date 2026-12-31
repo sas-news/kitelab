@@ -8,8 +8,10 @@ export type TailStyle = typeof TAIL_STYLES[number];
 export const CAMERA_MOUNTS = ['none', 'picavet', 'rod'] as const;
 export type CameraMount = typeof CAMERA_MOUNTS[number];
 
-/** Cross-section of the line against the usual one. Strength and weight both grow with it. */
+/** Cross-section of the line against the usual one, and its strength. */
 export const LINE_WEIGHTS = [0.5, 1, 2, 4] as const;
+/** What it weighs against the usual one: a thick line is paid for with more than its share. */
+export const lineBurden = (thickness: number): number => (thickness > 1 ? thickness ** 1.5 : thickness);
 export const USUAL_LINE = 1;
 
 /** A kite as put together by the player. */
@@ -106,6 +108,6 @@ export function buildKite(design: KiteDesign): KiteConfig {
     tailMass: tail.mass,
     loads: loadsOf(design),
     lineStrength: base.lineStrength * k * k * line,
-    lineWeight: line,
+    lineWeight: lineBurden(line),
   };
 }

@@ -124,12 +124,12 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
     <BoardButton key={id} id={`kitelab-${id}`} label={label} hint={hint} color={color} at={at} size={size} onPress={press} ink={ink} />
   )
   /** Side by side, each to be pressed at once, and the usual one in the middle. */
-  const winds = (x: number, y: number, width: number, tall: number) => {
-    const wide = (width - 0.05) / WIND_LEVELS.length, now = windLevel(rig)
+  const winds = () => {
+    const x = 0.49, y = 1.18, width = 0.66, wide = (width - 0.05) / WIND_LEVELS.length, now = windLevel(rig)
     return (
       <group>
         <Text font={font} fontSize={0.038} color={GREY} position={[x - width / 2 + 0.024, y, 0.01]} anchorY="middle">風</Text>
-        {WIND_LEVELS.map(({ label }, i) => <BoardButton key={label} id={`kitelab-wind${i}`} label={label} hint={`風を「${label}」に`} color={i === now ? COLORS.navy : PALE} ink={i === now ? '#ffffff' : COLORS.ink} at={[x - width / 2 + 0.05 + wide * (i + 0.5), y]} size={[wide - 0.006, tall]} most={0.036} onPress={press} />)}
+        {WIND_LEVELS.map(({ label }, i) => <BoardButton key={label} id={`kitelab-wind${i}`} label={label} hint={`風を「${label}」に`} color={i === now ? COLORS.navy : PALE} ink={i === now ? '#ffffff' : COLORS.ink} at={[x - width / 2 + 0.05 + wide * (i + 0.5), y]} size={[wide - 0.006, 0.13]} most={0.036} onPress={press} />)}
       </group>
     )
   }
@@ -163,7 +163,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
           </Text>
           {button('sky', `空：${rig.custom ? 'カスタム' : sky.label}`, rig.custom ? '空をリセット' : 'むずかしさを変える', PURPLE, [-0.56, 1.18], [0.52, 0.13])}
           {button('hour', `時刻：${HOURS[look.hour].label}`, '時刻を変える', COLORS.navy, [-0.07, 1.18], [0.42, 0.13])}
-          {winds(0.49, 1.18, 0.66, 0.13)}
+          {winds()}
           {button('launch', '凧を揚げなおす', '揚げなおす', COLORS.red, [-0.55, 1.01], [0.54, 0.13])}
           {button('recall', '道具をリセット', 'リール、双眼鏡、送信機を元の場所へ', GREEN, [0.02, 1.01], [0.52, 0.13])}
           {button('page', 'くわしい設定', 'くわしい設定をひらく', GREY, [0.56, 1.01], [0.52, 0.13])}
@@ -183,8 +183,7 @@ export function SignBoard({ rig, look, onLook }: { rig: Rig; look: Look; onLook:
               <Text font={font} fontSize={0.05} color="#ffffff" position={[0, 0, 0.01]} anchorY="middle">{label}</Text>
             </group>
           ))}
-          {winds(-0.42, 1.712, 0.8, 0.1)}
-          {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.59 - i * 0.122], 0.8))}
+          {SLIDES.filter((s) => s.shared).map((s, i) => slide(s, s.id, [-0.42, 1.712 - i * 0.122], 0.8))}
           {button('reset', 'リセット', 'みんなの空、風、時刻を初期値に', PURPLE, [-0.42, 0.62], [0.8, 0.088])}
           {SLIDES.filter((s) => !s.shared).map((s, i) => slide(s, s.id, [0.42, 1.712 - i * 0.122], 0.8))}
           {[

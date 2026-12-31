@@ -46,6 +46,8 @@ describe('hints', () => {
     expect(hintFor(s, CONTROL_WORDS.vr)).toContain('放す')
     s.press(); s.release()
     run(s, 5)
+    // Giving line is what helps against it, so while it does nothing is said.
+    s.letOut(false)
     s.strength = 0.01
     expect(hintFor(s, CONTROL_WORDS.vr)).toContain('引きが強い')
   })

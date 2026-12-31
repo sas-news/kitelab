@@ -20,7 +20,7 @@ import { Others } from './components/Others'
 import { PhotoBoard } from './components/PhotoBoard'
 import { Pace } from './components/Pace'
 import { Portals } from './components/Portals'
-import { Props } from './components/Props'
+import { Pinwheels } from './components/Pinwheels'
 import { Reel } from './components/Reel'
 import { Scenery } from './components/Scenery'
 import { SharedSky } from './components/SharedSky'
@@ -88,7 +88,7 @@ export const World: React.FC<WorldProps> = ({ position = [0, 0, 0], scale = 1, o
       <Simulate rig={rig} />
       {asked === null && able && <Pace rig={rig} onSlow={slow} />}
       <Scenery rig={rig} />
-      <Props rig={rig} />
+      <Pinwheels rig={rig} />
       {rig.flights.map((flight) => <InPlace key={flight.tag} rig={rig} at={() => placeAt(flight.tip.x)}><OwnFlight flight={flight} design={flight.design} /></InPlace>)}
       {/* In one list, own and others': a reel stays the same object when it changes hands. */}
       {[...rig.flights, ...rig.peers.values()].map((view) => <Reel key={view.tag} rig={rig} view={view} />)}

@@ -1,4 +1,8 @@
-import type { PerspectiveCamera, Ray } from 'three'
+import { LAYERS } from '@xrift/world-components'
+import type { Object3D, PerspectiveCamera, Ray, Raycaster } from 'three'
+
+/** Same reach as the platform's own crosshair. */
+const REACH = 3.5
 
 /** Off by more than this share of the screen, it is something else: an open keyboard, or a picture of another shape. */
 const MOST = 0.15
@@ -34,4 +38,15 @@ export function centreOnCrosshair(camera: PerspectiveCamera, canvas: HTMLCanvasE
   if (x === 0 && y === 0) { if (view?.enabled) camera.clearViewOffset(); return 0 }
   if (!view?.enabled || view.offsetY !== y || view.offsetX !== x || view.fullHeight !== height || view.fullWidth !== wide) camera.setViewOffset(wide, height, x, y, wide, height)
   return off === 0 ? 0 : -2 * off / height
+}
+
+/** The button of the world that a press would go to now, if any. */
+export function aimAt(ray: Raycaster, camera: PerspectiveCamera, objects: Iterable<Object3D>): Object3D | null {
+  ray.layers.set(LAYERS.INTERACTABLE)
+  ray.far = REACH
+  aimRay(camera, ray.ray)
+  ray.camera = camera
+  let node: Object3D | null = ray.intersectObjects([...objects], true)[0]?.object ?? null
+  while (node && typeof node.userData.onInteract !== 'function') node = node.parent
+  return node && node.userData.enabled !== false ? node : null
 }

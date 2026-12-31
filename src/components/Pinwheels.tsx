@@ -1,21 +1,12 @@
 import { useFrame } from '@react-three/fiber'
-import { Interactable } from '@xrift/world-components'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, type Group, InstancedMesh, Matrix4, type MeshBasicMaterial, Quaternion,
-  ShaderMaterial, SphereGeometry, Vector3,
-} from 'three'
+import { useEffect, useMemo, useRef } from 'react'
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type Group, Matrix4, Vector3 } from 'three'
 import { WHEELS_AT } from '../lobby'
 import { PLACE_LIST } from '../places'
 import type { Rig } from '../rig'
 import { useDim } from '../graphics'
 import { Surface } from './Surface'
 import { Supply } from './Tool'
-
-/** Small things that show the wind where the player stands: pinwheels and soap bubbles. */
-export function Props({ rig }: { rig: Rig }) {
-  return <><Pinwheels rig={rig} /><Bubbles rig={rig} /></>
-}
 
 /** In a row beside the first board, in sight from where one arrives. */
 const WHEELS = [
@@ -47,7 +38,7 @@ function createWheel([front, back]: readonly [string, string]): BufferGeometry {
 }
 
 /** Stuck in the ground they turn to the wind by themselves. Take one along, and it is the wind of running that turns it. */
-function Pinwheels({ rig }: { rig: Rig }) {
+export function Pinwheels({ rig }: { rig: Rig }) {
   return PLACE_LIST.flatMap(({ id: place, x }) => WHEELS.map(({ tall, colors }, i) => (
     <Supply key={`${place}${i}`} name={place === 'field' ? `wheel${i}` : `wheel${i}-${place}`} single rig={rig} kind="wheel" home={{ ...HOMES[i]!, x: HOMES[i]!.x + x }}>
       {(id) => <Pinwheel rig={rig} id={id} tall={tall} colors={colors} />}
@@ -96,99 +87,5 @@ function Pinwheel({ rig, id, tall, colors }: { rig: Rig; id: string; tall: numbe
       </group>
       <mesh position={[0, tall / 2 - HOLD + 0.05, 0]}><cylinderGeometry args={[0.11, 0.11, tall + 0.1, 8]} /><meshBasicMaterial visible={false} /></mesh>
     </group>
-  )
-}
-
-const COUNT = 60, LIFE = 11
-const MACHINE = new Vector3(0.72, 0, -2.7)
-
-/** A bubble machine to switch on, downwind of the boards in the gap between them: the bubbles go exactly where the air does, up and away over the open field. */
-function Bubbles({ rig }: { rig: Rig }) {
-  const [on, setOn] = useState(false), dim = useDim()
-  const state = useMemo(() => {
-    const material = new ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uDim: { value: 1 } },
-      vertexShader: /* glsl */`
-        varying vec3 vN; varying vec3 vV; varying float vI;
-        void main() {
-          vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-          vN = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal); vV = normalize(-p.xyz); vI = float(gl_InstanceID);
-          gl_Position = projectionMatrix * p;
-        }`,
-      fragmentShader: /* glsl */`
-        uniform float uDim; varying vec3 vN; varying vec3 vV; varying float vI;
-        void main() {
-          vec3 n = normalize(vN);
-          float edge = 1.0 - abs(dot(n, normalize(vV)));
-          // Colours of a thin film, wandering over the skin.
-          vec3 film = 0.6 + 0.4 * cos(6.2832 * (edge * 1.6 + n.y * 0.5 + vI * 0.17 + vec3(0.0, 0.33, 0.67)));
-          float shine = smoothstep(0.93, 0.98, dot(n, normalize(vec3(-0.4, 0.7, 0.6))));
-          gl_FragColor = vec4(mix(film, vec3(1.0), shine) * uDim, 0.06 + 0.5 * edge * edge + shine * 0.8);
-        }`,
-    })
-    const mesh = new InstancedMesh(new SphereGeometry(1, 16, 12), material as never, COUNT)
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-    mesh.frustumCulled = false
-    return {
-      mesh, next: 0, since: 0,
-      list: Array.from({ length: COUNT }, () => ({ p: new Vector3(), v: new Vector3(), age: Infinity, size: 0 })),
-      air: { x: 0, y: 0, z: 0 }, m: new Matrix4(), q: new Quaternion(), s: new Vector3(),
-    }
-  }, [])
-  useEffect(() => () => { state.mesh.geometry.dispose(); (state.mesh.material as MeshBasicMaterial).dispose(); state.mesh.dispose() }, [state])
-  useEffect(() => { (state.mesh.material as unknown as ShaderMaterial).uniforms.uDim!.value = dim }, [state, dim])
-  useFrame((_, frame) => {
-    const { mesh, list, air, m, q, s } = state, delta = Math.min(frame, 0.05)
-    state.since += delta
-    if (on && state.since > 0.16) {
-      state.since = 0
-      const bubble = list[state.next]!
-      state.next = (state.next + 1) % COUNT
-      bubble.p.copy(MACHINE).add(s.set((Math.random() - 0.5) * 0.1, 0.62, 0))
-      bubble.v.set((Math.random() - 0.5) * 0.6, 0.9, (Math.random() - 0.5) * 0.6)
-      bubble.age = 0
-      bubble.size = 0.035 + Math.random() * 0.075
-    }
-    let any = false
-    list.forEach((bubble, i) => {
-      bubble.age += delta
-      const alive = bubble.age < LIFE && bubble.p.y > 0.03
-      if (alive) {
-        any = true
-        rig.wind.sample(bubble.p.x, bubble.p.y, bubble.p.z, rig.session.sim.time, air)
-        // Next to no mass: it takes up the speed of the air at once, and hardly sinks.
-        const take = 1 - Math.exp(-delta * 4)
-        bubble.v.x += (air.x - bubble.v.x) * take
-        bubble.v.y += (air.y + 0.3 - bubble.v.y) * take
-        bubble.v.z += (air.z - bubble.v.z) * take
-        bubble.p.addScaledVector(bubble.v, delta)
-      } else bubble.age = Infinity
-      const size = alive ? bubble.size * Math.min(1, bubble.age * 5) : 0
-      mesh.setMatrixAt(i, m.compose(bubble.p, q, s.setScalar(size)))
-    })
-    mesh.visible = any
-    mesh.instanceMatrix.needsUpdate = true
-  })
-  const toggle = useCallback(() => setOn((v) => !v), [])
-  return (
-    <>
-      <primitive object={state.mesh} />
-      <group position={MACHINE}>
-        <Interactable id="kitelab-bubbles" onInteract={toggle} interactionText={on ? 'シャボン玉を止める' : 'シャボン玉をとばす'}>
-          <mesh position={[0, 0.22, 0]}>
-            <cylinderGeometry args={[0.15, 0.18, 0.44, 16]} />
-            <Surface color="#3f9fd0" glow={0.2} />
-          </mesh>
-          <mesh position={[0, 0.5, 0]}>
-            <cylinderGeometry args={[0.1, 0.05, 0.14, 16, 1, true]} />
-            <Surface color="#f7b733" glow={0.2} side={DoubleSide} />
-          </mesh>
-          <mesh position={[0, 0.27, 0.155]}>
-            <sphereGeometry args={[0.035, 12, 8]} />
-            <meshBasicMaterial color={on ? '#8dff9a' : '#24457a'} />
-          </mesh>
-        </Interactable>
-      </group>
-    </>
   )
 }

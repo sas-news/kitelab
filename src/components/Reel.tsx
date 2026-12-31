@@ -1,21 +1,28 @@
 import { Text } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { Grabbable, Interactable, useUsers, useXRift, type GrabbableProps } from '@xrift/world-components'
-import { memo, Suspense, useCallback, useMemo, useRef, useState } from 'react'
-import { Euler, type Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Euler, type Group, MathUtils, Matrix4, type PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three'
 import { COLORS, FIELD_RADIUS, FONT_PATH } from '../constants'
+import { aimAt } from '../platform/crosshair'
 import { CONTROL_WORDS, detectFlatDevice } from '../platform/device'
+import type { Side } from '../platform/hands'
+import { pointers } from '../platform/pointer'
 import type { Peer } from '../net'
 import { placeAt } from '../places'
 import { activate, Flight, markOf, type Rig } from '../rig'
 import { canTake, gripOf, stepAside, takeOver } from '../together'
 import { useLook } from '../graphics'
+import { StandingReel } from '../standing'
 import { InPlace } from './InPlace'
 import { ReelModel } from './ReelModel'
 import { Steady } from './Steady'
 import { Surface } from './Surface'
 import { StatusPanel } from './StatusPanel'
 
+const SIDES = ['left', 'right'] as const
+/** A trigger pulled at all: the headset tells of a press before it is all the way in. */
+const PULLED = 0.1
 const UP = new Vector3(0, 1, 0), MOVE = new Matrix4()
 type Transform = GrabbableProps['transform']
 
@@ -45,8 +52,13 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
   const [waiting, setWaiting] = useState(flight?.session.assist ?? false)
   const [loose, setLoose] = useState(true)
   const [windable, setWindable] = useState(false)
+  const [winding, setWinding] = useState(false)
   const [free, setFree] = useState(true)
   const t = useMemo(() => ({ seen: rig.recall.count, settle: 0, since: 0, inHand: false, m: new Matrix4(), at: new Vector3(), q: new Quaternion(), one: new Vector3(1, 1, 1), here: new Vector3() }), [rig])
+  /** The button on it while it stands, and what holds that down: a controller, or this press of a mouse or finger. */
+  const b = useMemo(() => ({ standing: new StandingReel(), by: null as Side | number | null, presses: pointers.count, ray: new Raycaster() }), [])
+  const { interactableObjects } = useXRift()
+  useEffect(() => pointers.watch(), [])
   const own = useCallback(() => rig.flights.find((f) => f.tag === tag) ?? null, [rig, tag])
 
   const onMove = useCallback((next: Transform) => {
@@ -64,13 +76,22 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
   }, [own, rig])
   // `enabled` only hides the prompt in the preview, so the rule is repeated here.
   const launch = useCallback(() => { const f = own(); if (f?.session.assist && !f.held) f.session.launch() }, [own])
-  // Each click: wind in, give line, stop. For anyone who cannot take the reel (tracked hands).
-  const wind = useCallback(() => {
-    const f = own()
-    if (!f || f.held) return
-    if (f.session.reel === 'in') f.session.letOut(true)
-    else f.session.windIn(f.session.reel === 'hold')
-  }, [own])
+  const wind = useCallback(() => b.standing.press(), [b])
+  /** The button of a reel that nobody holds, with the kite up. */
+  const work = (flight: Flight, camera: PerspectiveCamera, delta: number) => {
+    const { standing } = b, before = b.by, fresh = pointers.count !== b.presses
+    b.presses = pointers.count
+    const isDown = () => (typeof b.by === 'string' ? rig.inVR && rig.hands[b.by].trigger > PULLED : b.by !== null && !rig.inVR && pointers.id !== null && pointers.count === b.by)
+    if (!isDown()) b.by = null
+    if (b.by === null && rig.inVR) {
+      if (standing.waiting) b.by = SIDES.filter((side) => rig.hands[side].tracked && rig.hands[side].trigger > PULLED).sort((x, y) => rig.hands[y].trigger - rig.hands[x].trigger)[0] ?? null
+    } else if (b.by === null && pointers.id !== null) {
+      // The platform tells of a mouse's click only once it is over: that it goes down here has to be seen.
+      const aimed = () => fresh && pointers.locked && !rig.held && !rig.tool && !rig.carrying && aimAt(b.ray, camera, interactableObjects)?.userData.id === `kitelab-reel-launch-${tag}`
+      if (standing.waiting || aimed()) b.by = pointers.count
+    }
+    standing.update(flight.session, delta, b.by !== null, before !== null && b.by !== before)
+  }
   const handlers = useMemo(() => ({
     onGrab: ({ isMine }: { isMine: boolean }) => {
       if (!isMine) return
@@ -127,7 +148,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     if (!t.inHand && t.here.set(transform.position.x, transform.position.y, transform.position.z).distanceTo(t.at) > 0.05) setTransform(placeOf(peer))
   }
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     if (peer) { follow(peer, delta); return }
     if (!flight || !shift.current) return
     shift.current.position.set(0, 0, 0)
@@ -150,6 +171,10 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
     if (idle !== waiting) setWaiting(idle)
     const turns = session.phase === 'flying' && !flight.held
     if (turns !== windable) setWindable(turns)
+    if (turns) work(flight, camera as PerspectiveCamera, delta)
+    else { b.by = null; b.presses = pointers.count; if (windable) b.standing = new StandingReel() }
+    const goes = turns && session.reel === 'in'
+    if (goes !== winding) setWinding(goes)
     const busy = rig.busy && flight === rig.active
     if (free === busy) setFree(!busy)
     if (loose === flight.held) setLoose(!flight.held)
@@ -178,7 +203,7 @@ function ReelBody({ rig, tag, flight, peer }: { rig: Rig; tag: number; flight: F
             click launches too, for anyone who has not found the grab control yet. */}
         <Interactable
           id={`kitelab-reel-launch-${tag}`} onInteract={windable ? wind : launch} enabled={flight !== null && (waiting || windable)}
-          interactionText={windable ? '糸を巻く→出す→止める' : '凧を揚げる'}
+          interactionText={windable ? (winding ? '巻くのを止める' : '糸を出す／止める　長押し：巻く') : '凧を揚げる'}
         >
           {/* Slimmer once the kite is up, so that the line beside it can be aimed at. */}
           <mesh position={[0, -0.4, 0]} scale={[windable || peer ? 0.5 : 1, 1, windable || peer ? 0.5 : 1]}>
