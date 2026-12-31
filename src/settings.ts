@@ -1,5 +1,5 @@
 import { lineFor, LONGEST_LINE } from '@kitelab/kpe'
-import { ASSIST, DEFAULT_WIND, neverSnaps, setGoal, setSky, TRIAL, type Rig } from './rig'
+import { ASSIST, DEFAULT_WIND, neverSnaps, setGoal, setSky, type Rig } from './rig'
 
 /** A number to slide between two ends. */
 export interface Slide {
@@ -76,7 +76,6 @@ export const SWITCHES: readonly Switch[] = [
   },
   { id: 'always', label: 'みんなの場所', show: (rig) => (rig.pointAlways ? 'いつも出す' : '押すと10秒'), flip: (rig) => { rig.pointAlways = !rig.pointAlways; rig.pointing = 0 } },
   { id: 'heft', label: '引きの手ごたえ', show: (rig) => (rig.heft ? 'あり' : 'なし'), flip: (rig) => { rig.heft = !rig.heft } },
-  ...(TRIAL ? [{ id: 'trial', label: 'おためし（公開前だけ）', show: (rig: Rig) => (rig.trial ? '全部使う' : 'しない'), flip: (rig: Rig) => { rig.trial = !rig.trial; rig.refresh() } }] : []),
 ]
 
 /** The nearest value a slider can stand at, `t` of the way along it. */
@@ -103,6 +102,5 @@ export function resetOwn(rig: Rig): void {
   rig.nightLights = true
   rig.pointAlways = false
   rig.heft = true
-  rig.trial = false
   for (const f of rig.flights) f.session.sim.line.maxLength = Math.max(120, lineFor(f.design))
 }

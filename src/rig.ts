@@ -252,8 +252,6 @@ export interface Rig extends OfFlight {
   readonly feats: Set<string>
   /** Marks of the pictures the player has painted. */
   readonly painted: Set<number>
-  /** Everything can be used without having been earned, see TRIAL. */
-  trial: boolean
   /** On a flat screen the pull is to be seen in the picture, and felt where the phone can shake. */
   heft: boolean
   /** Deeds done, for the sound of it. */
@@ -305,7 +303,7 @@ export function createRig(sky: SkyId, speed: number): Rig {
     wind, flights: [] as Flight[], active: null as unknown as Flight, chosen: null as unknown as Flight, refresh: () => {}, root: null as Object3D | null,
     viewModel: false, inVR: false, sky, aimed: null, eye: new Vector3(0, 1.6, 1.6), hands: new Hands(), offHands: { left: new OffHand('left'), right: new OffHand('right') }, busy: false, lineHold: null, place: PLACES.field, land: null, pulls: new Map<Side | 'flat', Pull>(),
     get kite() { return this.active.design.shape },
-    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), trial: false, heft: true, cheers: 0, cuts: 0, want: null, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
+    inHand: [] as HeldTool[], get tool() { return this.inHand[this.inHand.length - 1]?.kind ?? null }, toolsHeld: new Set<string>(), cameras: 0, night: false, nightLights: true, tangles: new Map<string, Tangle>(), tangling: true, recall: { count: 0, reel: null, keep: null }, fresh: ARRIVING, lost: false, pointing: 0, pointAlways: false, shots: 0, shotFrom: 0, deeds: new Set<string>(), news: null as Rig['news'], feats: new Set<string>(), painted: new Set<number>(), heft: true, cheers: 0, cuts: 0, want: null, film: null, me: Math.floor(Math.random() * 1e6), maker: Math.floor(Math.random() * 1e6), peers: new Map(),
     others: 0, publish: null, revision: 0,
     goal: { ...SKIES[sky].weather, speed }, custom: false, unbreakable: false, lineScale: 1,
   }
@@ -415,9 +413,6 @@ export const neverSnaps = (rig: Rig): boolean => rig.unbreakable
 export const isPlain = (rig: Rig): boolean => !neverSnaps(rig) && Math.abs(rig.lineScale - 1) < 0.01
 /** And neither is the sky changed. */
 export const isFair = (rig: Rig): boolean => !rig.custom && isPlain(rig)
-
-/** Whether the settings offer to try out everything. To be taken out when the world goes public. */
-export const TRIAL = true
 
 export const announce = (rig: Rig, text: string, seconds = 7): void => { rig.news = { text, until: performance.now() / 1000 + seconds } }
 export const newsOf = (rig: Rig): string => (rig.news && performance.now() / 1000 < rig.news.until ? rig.news.text : '')

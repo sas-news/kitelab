@@ -14,8 +14,6 @@ function fly(wind: GustyWind | Weather, change: (s: FlightSession) => void, line
   s.take()
   const steps = Math.round(seconds / FRAME)
   for (let i = 0; i < steps; i += 1) {
-    // The helper lets out the first length; from there on the reel is asked for more.
-    if (s.phase === 'flying' && s.reel === 'hold' && s.sim.lineLength > 31 && s.sim.lineLength < line - 1) s.letOut(true)
     if (s.reel === 'out' && s.sim.lineLength >= line) s.letOut(false)
     s.moveHand(HAND)
     s.update(FRAME)

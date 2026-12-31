@@ -52,7 +52,11 @@ describe('things tied into the line', () => {
   });
 
   it('a camera can be tied on and taken off in flight', () => {
-    const { s } = fly({}), before = s.height;
+    const { s } = fly({});
+    // At the height of a line that stays as it is.
+    s.letOut(false);
+    for (let i = 0; i < 600; i += 1) s.update(1 / 60);
+    const before = s.height;
     s.refit(buildKite({ ...usualDesign('diamond'), camera: 'rod' }));
     for (let i = 0; i < 300; i += 1) s.update(1 / 60);
     s.refit(buildKite(usualDesign('diamond')));

@@ -14,12 +14,15 @@ await context.addInitScript(`window.addEventListener('mousemove', (e) => {
 }, true)`)
 const { page, errors } = await open(context)
 const get = <T>(code: string) => page.evaluate(`(() => { const r = window.kitelab, s = r.session; return ${code} })()`) as Promise<T>
-await page.mouse.click(320, 180)
-await page.waitForFunction('document.pointerLockElement', undefined, { timeout: 5000 })
-await page.waitForTimeout(500)
-// Only now: on this sky the click above would have launched the kite.
-for (let i = 0; i < 5 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(200) }
-await easy(page)
+const start = async () => {
+  await page.mouse.click(320, 180)
+  await page.waitForFunction('document.pointerLockElement', undefined, { timeout: 5000 })
+  await page.waitForTimeout(500)
+  // Only now: on this sky the click above would have launched the kite.
+  for (let i = 0; i < 5 && await get('r.sky') !== 'calm'; i += 1) { await push(page, 'kitelab-sky'); await page.waitForTimeout(200) }
+  await easy(page)
+}
+await start()
 
 /** Where the kite is on the screen (−1…1, up positive) and how far. */
 const aim = () => get<{ x: number; y: number; away: number }>(`(() => {
@@ -74,8 +77,16 @@ if (part === 'mend') {
 }
 
 if (part !== 'kite' && part !== 'mend') {
+  // By now one stands where the kite was, too far from the reel to reach its line: back to where one came in.
+  if (part !== 'line') {
+    await page.reload()
+    await page.waitForFunction('window.kitelab && window.kitelab.reel', undefined, { timeout: 60_000 })
+    await page.waitForTimeout(2000)
+    await start()
+  }
   await get('s.launch()')
-  await page.waitForFunction('window.kitelab.session.height > 9 && window.kitelab.session.reel === "hold"', undefined, { timeout: 60_000 })
+  await page.waitForFunction('window.kitelab.session.height > 9 && window.kitelab.session.lineOut > 31', undefined, { timeout: 60_000 })
+  await page.evaluate('window.kitelab.session.letOut(false)')
   const point = (at: string) => get<{ x: number; y: number; behind: boolean }>(`(() => {
     const cam = r.root.__r3f.root.getState().camera, w = r.root.localToWorld(${at})
     const behind = w.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; w.project(cam); return { x: w.x, y: w.y, behind } })()`)

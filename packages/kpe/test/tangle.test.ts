@@ -42,7 +42,7 @@ describe('Tangle', () => {
       const na = a.sim.getRenderState().nodes, nb = b.sim.getRenderState().nodes
       const on = up && tangle.update(na, nb, 1 / 60)
       a.sim.snags = on ? tangle.a : []; b.sim.snags = on ? tangle.b : []
-      a.update(1 / 60); b.update(1 / 60)
+      for (const f of [a, b]) { if (f.reel === 'out' && f.lineOut >= 32) f.letOut(false); f.update(1 / 60) }
       if (!on || tangle.a[0].grip < 1) continue
       caught += 1
       const spot = (n: Float32Array, along: number) => { const j = Math.min(23, Math.floor(along * 24)), t = along * 24 - j; return [0, 1, 2].map((k) => n[j * 3 + k]! * (1 - t) + n[j * 3 + 3 + k]! * t) }

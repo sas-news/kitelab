@@ -159,6 +159,11 @@ const pointedAt = (hand = false) => page.evaluate(`(() => {
   return Math.min(2.1, Math.max(0.2, 0.2 + 1.9 * (0.5 + (a.x + (b.x - a.x) * k) / 0.7)))
 })()`) as Promise<number>
 const choice = () => page.evaluate('window.kitelab.unbreakable ? 2.1 : window.kitelab.lineScale') as Promise<number>
+/** A busy machine may take a while to draw the frame in which a press is dealt with; one that is lost never comes. */
+const comesTo = async (wanted: number) => {
+  for (let i = 0; i < 40 && Math.abs(await choice() - wanted) >= 0.08; i += 1) await page.waitForTimeout(100)
+  return Math.abs(await choice() - wanted) < 0.08
+}
 // A slider of the player's own, on the second page.
 if (device !== 'mobile') { await push('kitelab-page'); await page.evaluate('(() => { const r = window.kitelab; r.unbreakable = false; r.lineScale = 0.5; r.revision += 1 })()'); await page.waitForTimeout(800) }
 if (device === 'desktop') {
@@ -186,8 +191,7 @@ if (device === 'desktop') {
   await shot('1b-aiming')
   const meant = await pointedAt()
   await page.mouse.click(400, 230)
-  await page.waitForTimeout(600)
-  check('a tap beside the knob brings it there, and does nothing to the reel', Math.abs(meant - 1.15) < 0.11 && Math.abs(await choice() - meant) < 0.08 && (await state()).phase === 'ready', [await choice(), meant])
+  check('a tap beside the knob brings it there, and does nothing to the reel', await comesTo(meant) && Math.abs(meant - 1.15) < 0.11 && (await state()).phase === 'ready', [await choice(), meant])
   // A hand's breadth to the right: where one points is where it goes.
   {
     const middle = await choice()
@@ -195,8 +199,7 @@ if (device === 'desktop') {
     await turnTo(0.09, 0)
     const wanted = await pointedAt()
     await page.mouse.click(400, 230)
-    await page.waitForTimeout(600)
-    check('and just there', wanted > middle + 0.2 && Math.abs(await choice() - wanted) < 0.08, [middle, await choice(), wanted])
+    check('and just there', await comesTo(wanted) && wanted > middle + 0.2, [middle, await choice(), wanted])
     await aim()
     await page.mouse.click(400, 230)
     await page.waitForTimeout(600)
@@ -224,9 +227,13 @@ if (device === 'desktop') {
   await page.waitForFunction('!window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)
   const deaf = (on: boolean) => page.evaluate(`(() => { let t = window.kitelab.root; while (t.parent) t = t.parent; t.traverse((o) => { if (o.userData.id === 'kitelab-strength') { window.pressed ??= o.userData.onInteract; o.userData.onInteract = ${on} ? () => {} : window.pressed } }) })()`)
   await aim(); await deaf(true)
+  const spot = await pointedAt()
+  await page.mouse.down()
+  // The knob comes to where it is pressed first, wherever it was before: from there on it is dragged.
+  check('with empty hands too the knob comes to where it is pressed', await comesTo(spot), [await choice(), spot])
   const free = await choice()
-  await page.mouse.down(); await page.waitForTimeout(400); await turnTo(0.09, 0.03); await page.waitForTimeout(300)
-  check('with empty hands it is dragged too', await choice() > free + 0.13, [free, await choice()])
+  await turnTo(0.09, 0.03); await page.waitForTimeout(300)
+  check('and is dragged', await choice() > free + 0.13, [free, await choice()])
   await turnTo(-0.05, 0); await page.mouse.up(); await deaf(false); await page.waitForTimeout(300)
   await page.keyboard.press('g')
   await page.waitForFunction('window.kitelab.held', undefined, { timeout: 5000 }).catch(() => undefined)

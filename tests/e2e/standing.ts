@@ -36,8 +36,7 @@ if (device === 'desktop') {
 }
 await easy(page)
 await get('(r.goal.turbulence = 0, r.goal.calm = 0, r.goal.squall = 0, s.launch())')
-check('the kite goes up from a reel left standing', await page.waitForFunction('window.kitelab.session.height > 6 && window.kitelab.session.reel === "hold"', undefined, { timeout: 60_000 }).then(() => true, () => false), await get('[s.phase, s.reel, s.height]'))
-await page.waitForTimeout(500)
+check('the kite goes up from a reel left standing, which goes on giving line', await page.waitForFunction('window.kitelab.session.lineOut > 34 && window.kitelab.session.reel === "out"', undefined, { timeout: 60_000 }).then(() => true, () => false), await get('[s.phase, s.reel, s.lineOut]'))
 /** A click in one go: at a few frames a second two round trips would be a long press. */
 const click = async () => {
   // Controllers are polled once a frame: let the pull be seen, and end it from within the page at once.
@@ -50,9 +49,9 @@ const click = async () => {
 }
 
 await click()
-check('a click gives line', await until('s.reel === "out"') && !(await get('r.held')), await get('s.reel'))
+check('a click stops it', await until('s.reel === "hold"') && !(await get('r.held')), await get('s.reel'))
 await click()
-check('another stops it', await until('s.reel === "hold"'), await get('s.reel'))
+check('another gives line', await until('s.reel === "out"'), await get('s.reel'))
 await down()
 check('held, it winds in', await until('s.reel === "in"'), await get('s.reel'))
 await up()

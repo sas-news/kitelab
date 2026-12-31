@@ -29,6 +29,8 @@ describe('hints', () => {
     s.take()
     expect(hintFor(s, words)).toContain('風を待って')
     run(s, 25)
+    // Up, the reel still gives line: stopped, one is told how to have more.
+    s.letOut(false)
     expect(hintFor(s, words)).toContain('糸を出す')
     s.press(); s.release()
     expect(reelLabel(s)).toContain('出しています')

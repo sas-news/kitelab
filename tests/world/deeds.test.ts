@@ -46,7 +46,7 @@ describe('deeds', () => {
   })
   it('some are not told of, and the board has room for the rest', () => {
     expect(OPEN).toHaveLength(18); expect(HIDDEN).toHaveLength(OPEN.length / 2 - 1); expect(HIDDEN.length + OPEN.length).toBe(DEEDS.length)
-    const rig = createRig('normal', 6); expect(canUse(rig, 'giant')).toBe(false); rig.trial = true; expect(canUse(rig, 'giant')).toBe(true); expect(rig.deeds.size).toBe(0)
+    const rig = createRig('normal', 6); expect(canUse(rig, 'giant')).toBe(false);
   })
   it('the hidden ones can be done', () => {
     const { rig, s } = flying(), w = new Witness(), seen = new Set<string>(), look = (n = 1) => { for (let i = 0; i < n; i += 1) w.watch(rig, 0.5, () => false).forEach((d) => seen.add(d)) }

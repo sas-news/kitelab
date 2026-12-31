@@ -12,8 +12,6 @@ const touch: Contact = { depth: 0, nx: 0, ny: 0, nz: 0 };
 export type ReelState = 'hold' | 'out' | 'in';
 
 export const LAUNCH_LENGTH = 12;
-/** Line the reel lets out by itself after a launch, so that the kite can climb. */
-export const FIRST_LENGTH = 32;
 /** A press shorter than this is a tap. */
 export const TAP_SECONDS = 0.3;
 /** Axial stiffness of a line for each newton it bears. */
@@ -82,7 +80,6 @@ export class FlightSession {
   private readonly swing: Vec3 = { x: 0, y: 0, z: 0 };
 
   private letting = false;
-  private outLimit: number;
   private pressed = false;
   private pressTime = 0;
   private winding = false;
@@ -104,7 +101,6 @@ export class FlightSession {
 
   constructor(wind: WindField, hand: Vec3) {
     this.sim = new KiteSimulation({ wind });
-    this.outLimit = this.sim.line.maxLength;
     this.hand = { ...hand };
     this.yaw = wind.heading;
     this.reset();
@@ -172,11 +168,6 @@ export class FlightSession {
     this.launchQueued = false;
     this.stopReel();
     this.setPhase('flying');
-  }
-
-  /** Enough line for the kite and all that hangs below it to be well up. */
-  private get firstLength(): number {
-    return Math.min(this.sim.line.maxLength, FIRST_LENGTH + Math.max(0, ...(this.sim.kite.loads ?? []).map((l) => l.at)));
   }
 
   /** Line between the reel and the hand the kite pulls on. */
@@ -423,14 +414,13 @@ export class FlightSession {
     this.setPhase('flying');
     const { x, y, z } = this.swing, speed = Math.hypot(x, y, z), k = Math.min(1, MAX_THROW / Math.max(speed, 1e-6));
     this.sim.letGo({ x: x * k, y: y * k, z: z * k });
-    this.payOut(Math.max(this.firstLength, Math.min(this.sim.line.maxLength, this.lineOut + LAUNCH_LENGTH)));
+    this.letOut(true);
   }
 
   /** Continuous controls for the buttons on the sign, which cannot be held down. */
   letOut(on: boolean): void {
     this.winding = false;
     this.letting = on;
-    this.outLimit = this.sim.line.maxLength;
   }
 
   windIn(on: boolean): void {
@@ -525,13 +515,8 @@ export class FlightSession {
     this.airTime = 0;
     this.setPhase('flying');
     this.sim.letGo();
-    this.payOut(this.firstLength);
-  }
-
-  /** A kite just let go needs line to climb: the reel gives it, up to this much. */
-  private payOut(length: number): void {
-    this.letting = true;
-    this.outLimit = length;
+    // It needs line to climb: the reel gives it until it is stopped.
+    this.letOut(true);
   }
 
   /** The helper walks round as the wind settles in a new direction, but ignores puffs. */
@@ -576,7 +561,7 @@ export class FlightSession {
     } else if (this.letting) {
       // A free spool gives line only when the kite pulls for it, so it never tangles.
       sim.reelSpeed = Math.min(6, Math.max(0, (sim.tension - 1 - 13 * (sim.kite.mass + sim.kite.tailMass)) * 0.4));
-      if (this.lineOut >= this.outLimit && this.grips.length === 0) this.stopReel();
+      if (this.lineOut >= sim.line.maxLength && this.grips.length === 0) this.stopReel();
     }
   }
 
@@ -642,7 +627,6 @@ export class FlightSession {
     this.letting = false;
     this.winding = false;
     this.pressed = false;
-    this.outLimit = this.sim.line.maxLength;
   }
 
   private setPhase(phase: FlightPhase): void {

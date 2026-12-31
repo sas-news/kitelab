@@ -45,7 +45,7 @@ export const REWARDS: readonly { id: Reward; name: string; how: string; open: (d
   { id: 'gold', name: '金の凧', how: '「また来た」を達成', open: (d) => d.has('days') },
 ]
 export const OPEN = DEEDS.filter((d) => !d.hidden), HIDDEN = DEEDS.filter((d) => d.hidden)
-export const canUse = (rig: Rig, id: string): boolean => rig.trial || isOpen(rig.deeds, id)
+export const canUse = (rig: Rig, id: string): boolean => isOpen(rig.deeds, id)
 export const isOpen = (done: ReadonlySet<string>, id: string): boolean => REWARDS.find((r) => r.id === id)?.open(done) ?? true
 
 /** Earned, and not tried yet: to be pointed out where it is to be had. */

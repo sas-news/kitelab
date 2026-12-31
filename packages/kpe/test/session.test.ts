@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_LENGTH, FlightSession, GustyWind, LAUNCH_LENGTH } from '../src/index.js';
+import { FlightSession, GustyWind, LAUNCH_LENGTH } from '../src/index.js';
 
 const make = (speed = 5.5, seed = 7) => new FlightSession(new GustyWind({ speed, seed }), { x: 0, y: 1.2, z: 0 });
 const run = (s: FlightSession, seconds: number) => {
   for (let i = 0; i < seconds * 60; i += 1) s.update(1 / 60);
+};
+/** Goes up, and has the reel stopped at 32 m of line. */
+const climb = (s: FlightSession, seconds: number) => {
+  for (let i = 0; i < seconds * 60; i += 1) { if (s.reel === 'out' && s.lineOut >= 32) s.letOut(false); s.update(1 / 60); }
 };
 
 describe('FlightSession', () => {
@@ -20,21 +24,22 @@ describe('FlightSession', () => {
       s.take();
       run(s, 60);
       expect(s.phase).toBe('flying');
-      expect(s.sim.lineLength).toBeGreaterThan(FIRST_LENGTH - 0.1);
-      expect(s.reel).toBe('hold');
+      // Nobody stops it, so the reel goes on giving line, to the end of it if there is wind enough.
+      expect(s.sim.lineLength).toBeGreaterThan(40);
+      expect(s.reel).toBe(s.lineOut < s.sim.line.maxLength ? 'out' : 'hold');
       expect(s.height).toBeGreaterThan(8);
     });
 
   it('holding winds in and climbs in angle; letting go stops', () => {
     const s = make();
     s.take();
-    run(s, 40);
+    climb(s, 40);
     s.press();
     run(s, 3);
     expect(s.reel).toBe('in');
     s.release();
     const length = s.sim.lineLength;
-    expect(length).toBeLessThan(FIRST_LENGTH - 3);
+    expect(length).toBeLessThan(29);
     run(s, 2);
     expect(s.reel).toBe('hold');
     expect(s.sim.lineLength).toBeCloseTo(length, 5);
@@ -43,7 +48,7 @@ describe('FlightSession', () => {
   it('a tap lets line out, another tap stops it', () => {
     const s = make();
     s.take();
-    run(s, 40);
+    climb(s, 40);
     const tap = () => { s.press(); run(s, 0.1); s.release(); };
     const before = s.sim.lineLength;
     tap();
@@ -109,7 +114,7 @@ describe('FlightSession', () => {
   it('goes on with a flight taken over from somebody else', () => {
     const s = make(), other = make();
     s.take();
-    run(s, 30);
+    climb(s, 30);
     const { sim } = s, state = sim.getRenderState();
     other.sim.time = sim.time;
     other.adopt({ position: { ...state.position }, quaternion: { ...state.quaternion }, velocity: { ...sim.velocity }, nodes: state.nodes, length: s.lineOut });
@@ -163,7 +168,7 @@ describe('FlightSession', () => {
   it('pulling the pinched line tugs the kite, and letting go gives every metre back', () => {
     const s = make();
     s.take();
-    run(s, 40);
+    climb(s, 40);
     const line = s.lineOut;
     expect(s.pinch(0.5)).toBe(true);
     expect(s.lineOut).toBeCloseTo(line, 6);
@@ -185,7 +190,7 @@ describe('FlightSession', () => {
     for (const along of [0.5, 6, 20]) {
       const s = make();
       s.take();
-      run(s, 40);
+      climb(s, 40);
       s.putDown();
       const before = s.sim.tension, line = s.lineOut, at = { x: 0, y: 0, z: 0 };
       s.pointAt(along, at);
