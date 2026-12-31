@@ -102,3 +102,11 @@ xrift logout       # ログアウト
 
 - **Skybox**: `src/components/Skybox/index.tsx`
 - **メインワールド**: `src/World.tsx`
+
+## dev での扱い
+
+風を読んで凧を揚げる XRift のワールド
+
+- 状態: 公開に向けて作業中
+- ポート: 5212
+- 動かす `just dev` / 検査 `just check`
