@@ -107,7 +107,8 @@ xrift logout       # ログアウト
 
 風を読んで凧を揚げる XRift のワールド
 
-- 状態: 2027-01-02 のリリース分は `main` に入った。残りは XRift への upload（CLI のログインと、前に上げたワールドの ID が入った `.xrift/world.json` が要る。無いまま上げると別のワールドが新しくできる）と、一般公開の設定、X での告知（動画は `docs/assets/kitelab-pv.mp4`）
+- 状態: 2027-01-02 のリリース分を `main` に入れ、XRift に上げた（バージョン38、https://app.xrift.net/world/9d55da72-8a8e-43c2-b86a-d0f877e9d627 ）。残りは、XRift 上と実機での確認、XRift の画面で限定公開から一般公開への切り替え、X での告知（動画は `docs/assets/kitelab-pv.mp4`）
+- 上げ方: `npx @xrift/cli upload world`。`.xrift/world.json`（Git には入らない）の `id` が上のワールドの ID であること。無いと別のワールドが新しくできる
 - 決めたこと: 凧を放したリールは止めるまで糸を出しつづける（途中で勝手に止まるとやりにくい）。凧の文字は Potta One（太くて遠くから読め、漢字がそろう）。太い糸の重さは太さの1.5乗（太い糸ばかりが得にならないように）。置いたリールの長押しは `src/standing.ts` で自前で測る（XRift は押した時間を教えない）
 - ポート: 5212
 - 動かす `just dev` / 検査 `just check`
